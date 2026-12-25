@@ -85,10 +85,6 @@ export class DiscardPile {
     this.push(id, face, now, now);
   }
 
-  abandonFlights(): void {
-    this.airborne.clear();
-  }
-
   /** Lets the pile match the snapshot once nothing is in the air. Returns true when something changed. */
   settle(now: number): boolean {
     if (this.airborne.size > 0 || this.hold) return false;

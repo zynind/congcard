@@ -214,8 +214,15 @@ export class CardMesh {
   commit(): void {
     this.mesh.count = this.used;
     this.mesh.visible = this.used > 0;
+    if (this.used === 0) return;
+    this.mesh.instanceMatrix.clearUpdateRanges();
+    this.mesh.instanceMatrix.addUpdateRange(0, this.used * 16);
     this.mesh.instanceMatrix.needsUpdate = true;
+    this.cells.clearUpdateRanges();
+    this.cells.addUpdateRange(0, this.used * 4);
     this.cells.needsUpdate = true;
+    this.look.clearUpdateRanges();
+    this.look.addUpdateRange(0, this.used * 2);
     this.look.needsUpdate = true;
   }
 

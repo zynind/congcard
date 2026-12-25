@@ -131,6 +131,7 @@ class TableScene3d implements Table3d {
   private pixelRatio = 1;
   private pixelRatioCap = Infinity;
   private box: TableBox | null = null;
+  private hostRect: DOMRect | null = null;
   private builtKey = "";
   private cardWidth = 0;
   private drawSlot: Slot | null = null;
@@ -156,6 +157,7 @@ class TableScene3d implements Table3d {
   private lastFrameAt = 0;
   private measureDue = true;
   private drawDue = true;
+  private cardsDirty = true;
   private stateKey = "";
   private layoutKey = "";
   private restless = false;
@@ -208,6 +210,8 @@ class TableScene3d implements Table3d {
     this.ready = false;
     // The next sync loads the pictures of the new state before the table is shown.
     this.artReady = false;
+    this.cardsDirty = true;
+    this.hostRect = null;
     this.stateKey = "";
     this.layoutKey = "";
     options.host.appendChild(this.renderer.domElement);
@@ -253,9 +257,12 @@ class TableScene3d implements Table3d {
     const stateKey = `${state.roundKey}|${state.holdDiscard ? 1 : 0}|${state.drawPileCount}|${drawTop}|${top ? `${top.id}:${top.face.color ?? ""}:${top.face.value}:${top.face.side ?? ""}` : ""}`;
     if (stateKey !== this.stateKey) {
       this.stateKey = stateKey;
+      this.cardsDirty = true;
       this.requestFrame();
+      this.requestMeasure();
+    } else if (!this.box) {
+      this.requestMeasure();
     }
-    this.requestMeasure();
   }
 
   fly(spec: TableFlight): boolean {
@@ -279,6 +286,7 @@ class TableScene3d implements Table3d {
       trailLeft: spec.trail ? TRAIL_CHIPS : 0
     };
     this.flights.push(flight);
+    this.cardsDirty = true;
     if (document.hidden) this.finishFlights(now);
     else this.requestFrame();
     return true;
@@ -446,6 +454,7 @@ class TableScene3d implements Table3d {
 
     this.observe(host);
     const hostRect = host.getBoundingClientRect();
+    this.hostRect = hostRect;
     this.box = this.readTableBox(hostRect);
     this.drawSlot = this.readSlot(hostRect, "draw");
     this.discardSlot = this.readSlot(hostRect, "discard");
@@ -460,6 +469,7 @@ class TableScene3d implements Table3d {
     const layoutKey = `${width}|${height}|${ratio}|${this.cardWidth}|${b ? `${b.cx},${b.cy},${b.halfWidth},${b.halfHeight},${b.radiusX},${b.radiusY}` : ""}|${dr ? `${dr.x},${dr.y}` : ""}|${di ? `${di.x},${di.y}` : ""}`;
     if (layoutKey === this.layoutKey) return false;
     this.layoutKey = layoutKey;
+    this.cardsDirty = true;
     return true;
   }
 
@@ -552,7 +562,8 @@ class TableScene3d implements Table3d {
     if (key === "discard" && this.discardSlot) return this.discardSlot;
     const element = anchorElement(key);
     if (!element || !this.options) return null;
-    return this.toPlane(this.options.host.getBoundingClientRect(), element.getBoundingClientRect());
+    const hostRect = this.hostRect ?? this.options.host.getBoundingClientRect();
+    return this.toPlane(hostRect, element.getBoundingClientRect());
   }
 
   private createPath(spec: TableFlight): FlightPath | null {
@@ -589,22 +600,30 @@ class TableScene3d implements Table3d {
   /** Returns true while something still moves. */
   private draw(now: number): boolean {
     let busy = this.applyTheme(now);
-    if (this.discard.settle(now)) {
+    const settled = this.discard.settle(now);
+    if (settled) {
       for (const card of this.discard.cards) this.atlas.ensure(card.face);
     }
-    busy = this.advanceFlights(now) || busy;
+    const hadFlights = this.flights.length > 0;
+    const flightsActive = this.advanceFlights(now);
+    busy = flightsActive || busy;
+    const pilesMoving = this.pilesMove(now);
+    busy = pilesMoving || busy;
 
-    this.cards.begin();
-    this.shadows.begin();
-    this.addFloorShadow();
-    this.addDrawPile(now);
-    this.addDiscardPile(now);
-    for (const flight of this.flights) {
-      if (now >= flight.startsAt) this.addFlight(flight, now);
+    // Skip rebuilding and uploading card/shadow instance buffers on particle-only frames.
+    if (this.cardsDirty || settled || hadFlights || flightsActive || pilesMoving) {
+      this.cardsDirty = false;
+      this.cards.begin();
+      this.shadows.begin();
+      this.addFloorShadow();
+      this.addDrawPile(now);
+      this.addDiscardPile(now);
+      for (const flight of this.flights) {
+        if (now >= flight.startsAt) this.addFlight(flight, now);
+      }
+      this.cards.commit();
+      this.shadows.commit();
     }
-    this.cards.commit();
-    this.shadows.commit();
-    busy = this.pilesMove(now) || busy;
 
     const seconds = now / 1_000;
     for (let index = this.bursts.length - 1; index >= 0; index -= 1) {
@@ -632,6 +651,7 @@ class TableScene3d implements Table3d {
       this.theme = this.nextTheme;
       this.atlas.setDark(this.theme === "dark");
       this.rebuildTable();
+      this.cardsDirty = true;
     }
     const light = progress >= 1 ? 1 : 1 - 0.7 * Math.sin(Math.PI * progress);
     this.spot.intensity = 2.5 * light;
@@ -712,7 +732,7 @@ class TableScene3d implements Table3d {
 
   private spawnBurst(options: BurstOptions, seconds: number): void {
     if (!this.options) return;
-    const host = this.options.host.getBoundingClientRect();
+    const host = this.hostRect ?? this.options.host.getBoundingClientRect();
     const x = options.x - host.left - this.view.width / 2;
     const y = this.view.height / 2 - (options.y - host.top);
     this.particles.burst({ x, y, z: 0, radiusX: 24, radiusY: 24 }, options, seconds, Math.random);

@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { AnimatePresence, m as motion } from "framer-motion";
 import { useTranslations } from "next-intl";
-import type { Card, Color, GameSnapshot } from "@congcard/shared";
-import { canPlayCard } from "@/lib/rules";
+import type { Card, Color, GameSnapshot } from "@congcard/shared/protocol";
+import { canPlayOwnedWithCache, getRuleCache } from "@/lib/rules";
 import { groupHand, shouldUseGroupedHand, type HandGroup, type HandGroupId } from "@/lib/handGroups";
 import { springCurve, useListSlide } from "@/lib/listSlide";
 import { CardView } from "./CardView";
@@ -121,6 +121,58 @@ export function Hand({
 
 const ROW_SLIDE = springCurve(380, 28);
 const GROUP_SLIDE = springCurve(400, 30);
+const CARD_SPRING = { type: "spring" as const, stiffness: 380, damping: 28 };
+const FAN_INITIAL = { y: 70, opacity: 0 };
+const FAN_EXIT = { y: -90, opacity: 0, scale: 0.85 };
+
+const FanCard = memo(function FanCard({
+  card,
+  y,
+  rotate,
+  marginLeft,
+  zIndex,
+  compact,
+  playable,
+  dimmed,
+  drawnLabel,
+  onPlay
+}: {
+  card: Card;
+  y: number;
+  rotate: number;
+  marginLeft: number;
+  zIndex: number;
+  compact: boolean;
+  playable: boolean;
+  dimmed: boolean;
+  drawnLabel: string | null;
+  onPlay: (card: Card) => void;
+}) {
+  return (
+    <motion.div
+      initial={FAN_INITIAL}
+      animate={{ y, rotate, opacity: 1 }}
+      exit={FAN_EXIT}
+      transition={CARD_SPRING}
+      className="relative"
+      style={{ marginLeft, transformOrigin: "center", zIndex }}
+    >
+      {drawnLabel ? (
+        <span className="display absolute -top-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-[var(--gold)] px-2 py-0.5 text-[10px] font-black text-black">
+          {drawnLabel}
+        </span>
+      ) : null}
+      <CardView
+        card={card}
+        small={compact}
+        playable={playable}
+        dimmed={dimmed}
+        disabled={!playable}
+        onPlayCard={onPlay}
+      />
+    </motion.div>
+  );
+});
 
 function FanHand({
   snapshot,
@@ -141,7 +193,7 @@ function FanHand({
   const slideRef = useListSlide(ROW_SLIDE);
   const hand = snapshot.self?.hand ?? [];
   const drawnId = snapshot.self?.drawnCardId;
-  const drawnCount = drawnId ? 1 : 0;
+  const drawnLabel = drawnId ? t("board.drawnBadge", { count: 1 }) : null;
   const count = hand.length;
   const compact = count > 24;
   const cardWidth = isNarrow
@@ -151,11 +203,13 @@ function FanHand({
   const maxPerRow = Math.max(1, Math.floor((usableWidth - cardWidth) / MIN_VISIBLE_STEP) + 1);
   const rowCountBySize = count <= 12 ? 1 : count <= 24 ? 2 : 3;
   const rowCount = Math.min(4, Math.max(rowCountBySize, Math.ceil(count / maxPerRow)));
-  const rows = chunkCards(hand, rowCount);
+  const rows = useMemo(() => chunkCards(hand, rowCount), [hand, rowCount]);
   const longestRow = rows.reduce((max, row) => Math.max(max, row.length), 1);
   const step =
     longestRow > 1 ? Math.min(cardWidth - MIN_OVERLAP, (usableWidth - cardWidth) / (longestRow - 1)) : 0;
   const overlap = longestRow > 1 ? Math.max(0, cardWidth - step) : 0;
+  const ruleCache = getRuleCache(snapshot);
+  const hasActiveTurn = Boolean(snapshot.currentPlayerId);
 
   return (
     <div ref={stackRef} className="hand-stack pb-2 pt-5">
@@ -168,43 +222,24 @@ function FanHand({
           <div key={rowIndex} ref={slideRef} className="hand-row">
             <AnimatePresence initial={false}>
               {row.map((card, index) => {
-                const playable = !actionLocked && canPlayCard(snapshot, card);
+                const playable = !actionLocked && canPlayOwnedWithCache(ruleCache, card);
                 const isDrawn = card.id === drawnId;
-                const cardIndex = rowIndex * 100 + index;
-                const layer = cardIndex + (playable ? 1000 : 0) + (isDrawn ? 1000 : 0);
+                const layer = rowIndex * 100 + index + (playable ? 1000 : 0) + (isDrawn ? 1000 : 0);
 
                 return (
-                  <motion.div
+                  <FanCard
                     key={card.id}
-                    initial={{ y: 70, opacity: 0 }}
-                    animate={{
-                      y: Math.abs(index - center) * arcPx,
-                      rotate: (index - center) * spreadDeg,
-                      opacity: 1
-                    }}
-                    exit={{ y: -90, opacity: 0, scale: 0.85 }}
-                    transition={{ type: "spring", stiffness: 380, damping: 28 }}
-                    className="relative"
-                    style={{
-                      marginLeft: index === 0 ? 0 : -overlap,
-                      transformOrigin: "center",
-                      zIndex: layer
-                    }}
-                  >
-                    {isDrawn ? (
-                      <span className="display absolute -top-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-[var(--gold)] px-2 py-0.5 text-[10px] font-black text-black">
-                        {t("board.drawnBadge", { count: drawnCount })}
-                      </span>
-                    ) : null}
-                    <CardView
-                      card={card}
-                      small={compact}
-                      playable={playable}
-                      dimmed={actionLocked || (!playable && Boolean(snapshot.currentPlayerId))}
-                      disabled={!playable}
-                      onClick={() => onPlay(card)}
-                    />
-                  </motion.div>
+                    card={card}
+                    y={Math.abs(index - center) * arcPx}
+                    rotate={(index - center) * spreadDeg}
+                    marginLeft={index === 0 ? 0 : -overlap}
+                    zIndex={layer}
+                    compact={compact}
+                    playable={playable}
+                    dimmed={actionLocked || (!playable && hasActiveTurn)}
+                    drawnLabel={isDrawn ? drawnLabel : null}
+                    onPlay={onPlay}
+                  />
                 );
               })}
             </AnimatePresence>
@@ -228,7 +263,7 @@ function GroupedHand({
   const [hoveredGroup, setHoveredGroup] = useState<HandGroupId | null>(null);
   const [pinnedGroup, setPinnedGroup] = useState<HandGroupId | null>(null);
   const [closedDefaultKey, setClosedDefaultKey] = useState<string | null>(null);
-  const groups = groupHand(snapshot, actionLocked).filter((group) => group.count > 0);
+  const groups = useMemo(() => groupHand(snapshot, actionLocked).filter((group) => group.count > 0), [actionLocked, snapshot]);
   const groupIds = groups.map((group) => group.id).join("|");
   const defaultKey = `${snapshot.activeColor ?? "none"}:${groups
     .map((group) => `${group.id}:${group.cards.map((item) => item.card.id).join(",")}`)
@@ -361,46 +396,46 @@ function ExpandedGroup({
     >
       {group ? (
         <>
-      <div className="hand-group-expanded-header">
-        <div>
-          <h3 className="display text-base font-black">{label}</h3>
-          <p className="text-xs font-bold text-[var(--muted)]">
-            {t("board.groupCards", { count: group.count })}
-            {group.playableCount > 0 ? ` / ${t("board.groupPlayable", { count: group.playableCount })}` : ""}
-          </p>
-        </div>
-        <button type="button" className="button secondary !min-h-8 !px-3 text-xs" onClick={onClose}>
-          {t("board.groupAll")}
-        </button>
-      </div>
+          <div className="hand-group-expanded-header">
+            <div>
+              <h3 className="display text-base font-black">{label}</h3>
+              <p className="text-xs font-bold text-[var(--muted)]">
+                {t("board.groupCards", { count: group.count })}
+                {group.playableCount > 0 ? ` / ${t("board.groupPlayable", { count: group.playableCount })}` : ""}
+              </p>
+            </div>
+            <button type="button" className="button secondary !min-h-8 !px-3 text-xs" onClick={onClose}>
+              {t("board.groupAll")}
+            </button>
+          </div>
 
-      <div ref={slideRef} className="hand-group-expanded-cards thin-scroll">
-        <AnimatePresence initial={false}>
-          {group.cards.map((item) => (
-            <motion.div
-              key={item.card.id}
-              className="hand-group-card"
-              initial={{ opacity: 0, y: 22, scale: 0.92 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -18, scale: 0.9 }}
-              transition={{ type: "spring", stiffness: 400, damping: 30 }}
-            >
-              {item.drawn ? (
-                <span className="display absolute -top-3 left-1/2 z-30 -translate-x-1/2 rounded-full bg-[var(--gold)] px-2 py-0.5 text-[10px] font-black text-black">
-                  {t("board.drawnBadge", { count: drawnCount })}
-                </span>
-              ) : null}
-              <CardView
-                card={item.card}
-                playable={item.playable}
-                dimmed={actionLocked || !item.playable}
-                disabled={!item.playable}
-                onClick={() => onPlay(item.card)}
-              />
-            </motion.div>
-          ))}
-        </AnimatePresence>
-      </div>
+          <div ref={slideRef} className="hand-group-expanded-cards thin-scroll">
+            <AnimatePresence initial={false}>
+              {group.cards.map((item) => (
+                <motion.div
+                  key={item.card.id}
+                  className="hand-group-card"
+                  initial={{ opacity: 0, y: 22, scale: 0.92 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -18, scale: 0.9 }}
+                  transition={{ type: "spring", stiffness: 400, damping: 30 }}
+                >
+                  {item.drawn ? (
+                    <span className="display absolute -top-3 left-1/2 z-30 -translate-x-1/2 rounded-full bg-[var(--gold)] px-2 py-0.5 text-[10px] font-black text-black">
+                      {t("board.drawnBadge", { count: drawnCount })}
+                    </span>
+                  ) : null}
+                  <CardView
+                    card={item.card}
+                    playable={item.playable}
+                    dimmed={actionLocked || !item.playable}
+                    disabled={!item.playable}
+                    onPlayCard={onPlay}
+                  />
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          </div>
         </>
       ) : null}
     </motion.div>
@@ -409,8 +444,10 @@ function ExpandedGroup({
 
 function chunkCards(cards: Card[], rowCount: number): Card[][] {
   const perRow = Math.ceil(cards.length / rowCount);
-
-  return Array.from({ length: rowCount }, (_, index) => cards.slice(index * perRow, (index + 1) * perRow)).filter(
-    (row) => row.length > 0
-  );
+  const rows: Card[][] = [];
+  for (let index = 0; index < rowCount; index += 1) {
+    const slice = cards.slice(index * perRow, (index + 1) * perRow);
+    if (slice.length > 0) rows.push(slice);
+  }
+  return rows;
 }

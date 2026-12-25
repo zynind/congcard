@@ -34,10 +34,13 @@ void main() {
   center.z = max(center.z, 1.5);
   float turn = aChip.z + aChip.y * glide * 2.0;
   float tip = turn * 1.7 * air;
+  float cTip = cos(tip);
+  float cTurn = cos(turn);
+  float sTurn = sin(turn);
   vec2 flat_ = position.xy * vec2(aChip.x, aChip.x * 0.66);
-  vec3 bent = vec3(flat_.x, flat_.y * cos(tip), flat_.y * sin(tip));
-  vec3 spun = vec3(bent.x * cos(turn) - bent.y * sin(turn), bent.x * sin(turn) + bent.y * cos(turn), bent.z);
-  vTint = aTint * (0.62 + 0.38 * abs(cos(tip)));
+  vec3 bent = vec3(flat_.x, flat_.y * cTip, flat_.y * sin(tip));
+  vec3 spun = vec3(bent.x * cTurn - bent.y * sTurn, bent.x * sTurn + bent.y * cTurn, bent.z);
+  vTint = aTint * (0.62 + 0.38 * abs(cTip));
   vAlpha = 1.0 - smoothstep(0.62, 1.0, age / life);
   gl_Position = projectionMatrix * viewMatrix * vec4(center + spun, 1.0);
 }
@@ -60,6 +63,7 @@ export class ParticleMesh {
   private readonly scratch = new Float32Array(PARTICLE_CAPACITY * PARTICLE_STRIDE);
   private readonly color = new Color();
   private head = 0;
+  private activeCount = 0;
   private aliveUntil = -1;
 
   constructor() {
@@ -73,7 +77,7 @@ export class ParticleMesh {
     geometry.setAttribute("aVelocity", new InterleavedBufferAttribute(this.rows, 4, 4));
     geometry.setAttribute("aChip", new InterleavedBufferAttribute(this.rows, 4, 8));
     geometry.setAttribute("aTint", this.tints);
-    geometry.instanceCount = PARTICLE_CAPACITY;
+    geometry.instanceCount = 0;
     this.mesh = new Mesh(
       geometry,
       new ShaderMaterial({
@@ -92,7 +96,9 @@ export class ParticleMesh {
 
   burst(origin: ParticleOrigin, options: BurstOptions, seconds: number, random: () => number): void {
     const count = seedBurst(this.scratch, origin, options, seconds, random);
+    if (count === 0) return;
     const rows = this.rows.array as Float32Array;
+    const startHead = this.head;
     for (let index = 0; index < count; index += 1) {
       const from = index * PARTICLE_STRIDE;
       const to = this.head * PARTICLE_STRIDE;
@@ -102,6 +108,18 @@ export class ParticleMesh {
       this.aliveUntil = Math.max(this.aliveUntil, this.scratch[from + 3]! + this.scratch[from + 7]!);
       this.head = (this.head + 1) % PARTICLE_CAPACITY;
     }
+    this.activeCount = Math.min(PARTICLE_CAPACITY, this.activeCount + count);
+    this.mesh.geometry.instanceCount = this.activeCount;
+    this.rows.clearUpdateRanges();
+    this.tints.clearUpdateRanges();
+    const firstChunk = Math.min(count, PARTICLE_CAPACITY - startHead);
+    this.rows.addUpdateRange(startHead * PARTICLE_STRIDE, firstChunk * PARTICLE_STRIDE);
+    this.tints.addUpdateRange(startHead * 3, firstChunk * 3);
+    if (firstChunk < count) {
+      const wrapChunk = count - firstChunk;
+      this.rows.addUpdateRange(0, wrapChunk * PARTICLE_STRIDE);
+      this.tints.addUpdateRange(0, wrapChunk * 3);
+    }
     this.rows.needsUpdate = true;
     this.tints.needsUpdate = true;
   }
@@ -110,12 +128,20 @@ export class ParticleMesh {
   update(seconds: number): boolean {
     const alive = seconds < this.aliveUntil;
     this.mesh.visible = alive;
+    if (!alive && this.activeCount > 0) {
+      this.activeCount = 0;
+      this.head = 0;
+      this.mesh.geometry.instanceCount = 0;
+    }
     this.mesh.material.uniforms.uTime!.value = seconds;
     return alive;
   }
 
   clear(): void {
     this.aliveUntil = -1;
+    this.activeCount = 0;
+    this.head = 0;
+    this.mesh.geometry.instanceCount = 0;
     this.mesh.visible = false;
   }
 

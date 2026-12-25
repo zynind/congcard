@@ -41,12 +41,6 @@ export function frustumPlanes(view: TableView): FrustumPlanes {
   };
 }
 
-export function pixelToPlane(view: TableView, px: number, py: number, out: Point2 = { x: 0, y: 0 }): Point2 {
-  out.x = px - view.width / 2;
-  out.y = view.height / 2 - py;
-  return out;
-}
-
 /** Canvas pixel where a world point appears. */
 export function projectToPixel(
   view: TableView,

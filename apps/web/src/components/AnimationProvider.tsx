@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { type GraphicsTier, PRESETS, detectGraphicsTier, type AnimationPreset } from "@/lib/animationPresets";
 import { safeGet, safeSet } from "@/lib/storage";
 
@@ -49,12 +49,15 @@ export function AnimationProvider({ children }: { children: ReactNode }) {
     document.documentElement.classList.toggle("low-graphics", tier === "low");
   }, [tier]);
 
-  const value: GraphicsContextValue = {
-    tier,
-    preset: PRESETS[tier],
-    setTier,
-    autoDetected,
-  };
+  const value = useMemo<GraphicsContextValue>(
+    () => ({
+      tier,
+      preset: PRESETS[tier],
+      setTier,
+      autoDetected,
+    }),
+    [autoDetected, setTier, tier]
+  );
 
   return (
     <GraphicsContext.Provider value={value}>

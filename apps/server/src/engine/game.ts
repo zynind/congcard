@@ -14,6 +14,7 @@ import type {
   GameSnapshotDelta,
   HandSwapKind,
   LastStandPlacement,
+  OneWindow,
   OpponentCardFace,
   OppositeHandPatch,
   PendingBatchPlay,
@@ -926,7 +927,7 @@ export function playCard(
     throw new GameError("missing_color", "The active color is missing.");
   }
 
-  const handBefore = [...player.hand];
+  const handBefore = card.value === "wild3" || card.value === "wild4" ? [...player.hand] : player.hand;
   const stacking = jumpingIntoStack ? undefined : state.pendingStack;
   const answersStack = Boolean(stacking && stacking.targetPlayerId === player.id && canAnswerStack(state, card, stacking));
   const challengeStackResponse = Boolean(state.pendingChallenge && stacking?.challengeable && answersStack);
@@ -938,7 +939,7 @@ export function playCard(
     if (!answersStack) {
       throw new GameError("invalid_card", "That card cannot answer the pending draw penalty.");
     }
-  } else if (!mode.isPlayable(card, { playerId, activeColor: activeColor ?? "red", discardTop, hand: player.hand, playerCount: activePlayers(state).length })) {
+  } else if (!mode.isPlayable(card, { playerId, activeColor: activeColor ?? "red", discardTop, hand: player.hand, playerCount: activePlayerCount(state) })) {
     throw new GameError("invalid_card", "That card cannot be played now.");
   }
 
@@ -1597,7 +1598,7 @@ export interface DeltaBroadcastBatch {
 }
 
 function sameCard(a: Card, b: Card): boolean {
-  return a.id === b.id && a.color === b.color && a.value === b.value && a.side === b.side && a.deckIndex === b.deckIndex;
+  return a === b || (a.id === b.id && a.color === b.color && a.value === b.value && a.side === b.side && a.deckIndex === b.deckIndex);
 }
 
 function sameCardArray(a: Card[] | undefined, b: Card[] | undefined): boolean {
@@ -1610,7 +1611,7 @@ function sameCardArray(a: Card[] | undefined, b: Card[] | undefined): boolean {
 }
 
 function sameOppositeFace(a: OpponentCardFace, b: OpponentCardFace): boolean {
-  return a.trackingId === b.trackingId && a.color === b.color && a.value === b.value && a.side === b.side;
+  return a === b || (a.trackingId === b.trackingId && a.color === b.color && a.value === b.value && a.side === b.side);
 }
 
 function sameViewers(a: PublicViewer[], b: PublicViewer[]): boolean {
@@ -1626,7 +1627,19 @@ function sameViewers(a: PublicViewer[], b: PublicViewer[]): boolean {
   return true;
 }
 
-// Fast structural equality avoiding JSON.stringify heap allocations.
+function sameOneWindow(a: OneWindow | undefined, b: OneWindow | undefined): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.playerId === b.playerId &&
+    a.opensAt === b.opensAt &&
+    a.deadline === b.deadline &&
+    a.callPending === b.callPending &&
+    a.callResolvesAt === b.callResolvesAt
+  );
+}
+
+// Zero-allocation structural equality (avoids Object.keys arrays & JSON.stringify).
 function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (a === null || b === null || a === undefined || b === undefined) return false;
@@ -1641,36 +1654,46 @@ function deepEqual(a: unknown, b: unknown): boolean {
   if (Array.isArray(b)) return false;
   const objA = a as Record<string, unknown>;
   const objB = b as Record<string, unknown>;
-  const keysA = Object.keys(objA);
-  const keysB = Object.keys(objB);
-  if (keysA.length !== keysB.length) return false;
-  for (let i = 0; i < keysA.length; i += 1) {
-    const key = keysA[i]!;
-    if (!Object.prototype.hasOwnProperty.call(objB, key)) return false;
-    if (!deepEqual(objA[key], objB[key])) return false;
+  let countA = 0;
+  for (const key in objA) {
+    if (!Object.prototype.hasOwnProperty.call(objA, key)) continue;
+    countA += 1;
+    if (!Object.prototype.hasOwnProperty.call(objB, key) || !deepEqual(objA[key], objB[key])) return false;
   }
-  return true;
+  let countB = 0;
+  for (const key in objB) {
+    if (Object.prototype.hasOwnProperty.call(objB, key)) countB += 1;
+  }
+  return countA === countB;
 }
 
-// Computes an order-preserving card-level patch `{ remove?, add? }` if `next`
-// equals `[...prev.filter(notRemoved), ...added]` AND the patch is smaller than
-// sending `next` in full; returns null when full replacement is required or cheaper.
-function computeOppositeHandPatch(prev: OpponentCardFace[], next: OpponentCardFace[]): OppositeHandPatch | null {
+const getCardItemId = (card: Card): string => card.id;
+const getOppFaceId = (face: OpponentCardFace): string => face.trackingId;
+
+// Computes an order-preserving list patch `{ remove?, add? }` if `next` equals
+// `[...prev.filter(notRemoved), ...added]` AND the patch is smaller than `next`;
+// returns null when full replacement is required or cheaper.
+function computeOrderedListPatch<T>(
+  prev: T[],
+  next: T[],
+  sameItem: (a: T, b: T) => boolean,
+  getId: (item: T) => string
+): { remove?: string[]; add?: T[] } | null {
   const prevLen = prev.length;
   const nextLen = next.length;
   if (prevLen === 0 || nextLen === 0) return null;
 
-  // Fast path 1: 1 card removed (standard play in Flip/Peek) — zero Map allocation.
+  // Fast path 1: 1 item removed (standard play) — zero Map allocation.
   if (nextLen === prevLen - 1) {
     let removedId: string | null = null;
     let i = 0;
     let j = 0;
     while (i < prevLen && j < nextLen) {
-      if (sameOppositeFace(prev[i]!, next[j]!)) {
+      if (sameItem(prev[i]!, next[j]!)) {
         i += 1;
         j += 1;
       } else if (removedId === null) {
-        removedId = prev[i]!.trackingId;
+        removedId = getId(prev[i]!);
         i += 1;
       } else {
         removedId = null;
@@ -1678,40 +1701,39 @@ function computeOppositeHandPatch(prev: OpponentCardFace[], next: OpponentCardFa
       }
     }
     if (j === nextLen) {
-      if (removedId === null && i === prevLen - 1) removedId = prev[i]!.trackingId;
+      if (removedId === null && i === prevLen - 1) removedId = getId(prev[i]!);
       if (removedId !== null) return 1 < nextLen ? { remove: [removedId] } : null;
     }
   }
 
-  // Fast path 2: k cards appended at end (draw) — zero Map allocation.
+  // Fast path 2: k items appended at end (draw / penalty) — zero Map allocation.
   if (nextLen > prevLen) {
     let prefixMatches = true;
     for (let i = 0; i < prevLen; i += 1) {
-      if (!sameOppositeFace(prev[i]!, next[i]!)) {
+      if (!sameItem(prev[i]!, next[i]!)) {
         prefixMatches = false;
         break;
       }
     }
     if (prefixMatches) {
-      const addLen = nextLen - prevLen;
-      return addLen < nextLen ? { add: next.slice(prevLen) } : null;
+      return nextLen - prevLen < nextLen ? { add: next.slice(prevLen) } : null;
     }
   }
 
-  const nextById = new Map<string, OpponentCardFace>();
+  const nextById = new Map<string, T>();
   for (let i = 0; i < nextLen; i += 1) {
-    nextById.set(next[i]!.trackingId, next[i]!);
+    nextById.set(getId(next[i]!), next[i]!);
   }
 
   const remove: string[] = [];
   let keptCursor = 0;
   for (let i = 0; i < prevLen; i += 1) {
     const p = prev[i]!;
-    const match = nextById.get(p.trackingId);
-    if (!match) {
-      remove.push(p.trackingId);
+    const id = getId(p);
+    if (!nextById.has(id)) {
+      remove.push(id);
     } else {
-      if (keptCursor >= nextLen || !sameOppositeFace(p, next[keptCursor]!)) {
+      if (keptCursor >= nextLen || !sameItem(p, next[keptCursor]!)) {
         return null;
       }
       keptCursor += 1;
@@ -1719,17 +1741,17 @@ function computeOppositeHandPatch(prev: OpponentCardFace[], next: OpponentCardFa
   }
 
   const add = keptCursor < nextLen ? next.slice(keptCursor) : [];
-  if (remove.length === 0 && add.length === 0) {
-    return {};
-  }
-  if (remove.length + add.length >= nextLen) {
-    return null;
-  }
+  if (remove.length === 0 && add.length === 0) return {};
+  if (remove.length + add.length >= nextLen) return null;
 
-  return {
-    ...(remove.length > 0 ? { remove } : {}),
-    ...(add.length > 0 ? { add } : {})
-  };
+  const patch: { remove?: string[]; add?: T[] } = {};
+  if (remove.length > 0) patch.remove = remove;
+  if (add.length > 0) patch.add = add;
+  return patch;
+}
+
+function computeOppositeHandPatch(prev: OpponentCardFace[], next: OpponentCardFace[]): OppositeHandPatch | null {
+  return computeOrderedListPatch(prev, next, sameOppositeFace, getOppFaceId);
 }
 
 function computeSelfHandPatch(
@@ -1738,89 +1760,15 @@ function computeSelfHandPatch(
   prevDrawnId: string | undefined,
   nextDrawnId: string | undefined
 ): SelfHandPatch | null {
-  const prevLen = prevCards.length;
-  const nextLen = nextCards.length;
-  if (prevLen === 0 && nextLen === 0) {
+  if (prevCards.length === 0 && nextCards.length === 0) {
     return prevDrawnId === nextDrawnId ? null : { drawnCardId: nextDrawnId ?? null };
   }
-  if (prevLen === 0 || nextLen === 0) return null;
-
-  // Fast path 1: 1 card removed (playCard) — zero Map allocation.
-  if (nextLen === prevLen - 1) {
-    let removedId: string | null = null;
-    let i = 0;
-    let j = 0;
-    while (i < prevLen && j < nextLen) {
-      if (sameCard(prevCards[i]!, nextCards[j]!)) {
-        i += 1;
-        j += 1;
-      } else if (removedId === null) {
-        removedId = prevCards[i]!.id;
-        i += 1;
-      } else {
-        removedId = null;
-        break;
-      }
-    }
-    if (j === nextLen) {
-      if (removedId === null && i === prevLen - 1) removedId = prevCards[i]!.id;
-      if (removedId !== null) {
-        if (1 >= nextLen) return null;
-        return prevDrawnId !== nextDrawnId
-          ? { remove: [removedId], drawnCardId: nextDrawnId ?? null }
-          : { remove: [removedId] };
-      }
-    }
+  const patch = computeOrderedListPatch(prevCards, nextCards, sameCard, getCardItemId);
+  if (!patch) return null;
+  if (prevDrawnId !== nextDrawnId) {
+    return { ...patch, drawnCardId: nextDrawnId ?? null };
   }
-
-  // Fast path 2: k cards appended at end (drawCard / penalty) — zero Map allocation.
-  if (nextLen > prevLen) {
-    let prefixMatches = true;
-    for (let i = 0; i < prevLen; i += 1) {
-      if (!sameCard(prevCards[i]!, nextCards[i]!)) {
-        prefixMatches = false;
-        break;
-      }
-    }
-    if (prefixMatches) {
-      const addLen = nextLen - prevLen;
-      if (addLen >= nextLen) return null;
-      return prevDrawnId !== nextDrawnId
-        ? { add: nextCards.slice(prevLen), drawnCardId: nextDrawnId ?? null }
-        : { add: nextCards.slice(prevLen) };
-    }
-  }
-
-  const nextById = new Map<string, Card>();
-  for (let i = 0; i < nextLen; i += 1) {
-    nextById.set(nextCards[i]!.id, nextCards[i]!);
-  }
-
-  const remove: string[] = [];
-  let keptCursor = 0;
-  for (let i = 0; i < prevLen; i += 1) {
-    const p = prevCards[i]!;
-    const match = nextById.get(p.id);
-    if (!match) {
-      remove.push(p.id);
-    } else {
-      if (keptCursor >= nextLen || !sameCard(p, nextCards[keptCursor]!)) {
-        return null;
-      }
-      keptCursor += 1;
-    }
-  }
-
-  const add = keptCursor < nextLen ? nextCards.slice(keptCursor) : [];
-  if (remove.length + add.length >= nextLen) {
-    return null;
-  }
-
-  return {
-    ...(remove.length > 0 ? { remove } : {}),
-    ...(add.length > 0 ? { add } : {}),
-    ...(prevDrawnId !== nextDrawnId ? { drawnCardId: nextDrawnId ?? null } : {})
-  };
+  return patch;
 }
 
 // O(players) fast path for coalesced ping-only flushes: skips all hand,
@@ -1972,7 +1920,7 @@ export function captureBroadcastFrame(
     : undefined;
 
   const currentPlayerId =
-    state.phase === "playing" && activePlayers(state).length > 0 ? currentPlayer(state).id : undefined;
+    state.phase === "playing" && activePlayerCount(state) > 0 ? currentPlayer(state).id : undefined;
   const publicBatch = state.pendingBatchPlay
     ? {
         id: state.pendingBatchPlay.id,
@@ -2251,7 +2199,7 @@ export function captureBroadcastFrame(
   };
 }
 
-function buildFullSnapshotFromFrame(frame: BroadcastFrame, playerId?: string): GameSnapshot {
+export function buildFullSnapshotFromFrame(frame: BroadcastFrame, playerId?: string): GameSnapshot {
   const selfIdx = playerId ? frame.playerIndexById.get(playerId) : undefined;
   let players = frame.playersWithAllOpposite;
   if (frame.hasOppositeHands && selfIdx !== undefined) {
@@ -2290,14 +2238,26 @@ function buildFullSnapshotFromFrame(frame: BroadcastFrame, playerId?: string): G
   return snapshot;
 }
 
-function diffOptionalField<K extends keyof GameSnapshotDelta>(
-  target: GameSnapshotDelta,
-  key: K,
-  prevVal: unknown,
-  nextVal: unknown
-): void {
-  if (prevVal === nextVal || deepEqual(prevVal, nextVal)) return;
-  (target as unknown as Record<string, unknown>)[key as string] = nextVal === undefined ? null : nextVal;
+function stripOppositeFromPatch(patch: PlayerDelta): PlayerDelta | null {
+  const out: PlayerDelta = { id: patch.id };
+  let hasOther = false;
+  if (patch.nickname !== undefined) { out.nickname = patch.nickname; hasOther = true; }
+  if (patch.avatarId !== undefined) { out.avatarId = patch.avatarId; hasOther = true; }
+  if (patch.seat !== undefined) { out.seat = patch.seat; hasOther = true; }
+  if (patch.cardCount !== undefined) { out.cardCount = patch.cardCount; hasOther = true; }
+  if (patch.score !== undefined) { out.score = patch.score; hasOther = true; }
+  if (patch.connected !== undefined) { out.connected = patch.connected; hasOther = true; }
+  if (patch.away !== undefined) { out.away = patch.away; hasOther = true; }
+  if (patch.isHost !== undefined) { out.isHost = patch.isHost; hasOther = true; }
+  if (patch.ready !== undefined) { out.ready = patch.ready; hasOther = true; }
+  if (patch.calledOne !== undefined) { out.calledOne = patch.calledOne; hasOther = true; }
+  if (patch.autoPlay !== undefined) { out.autoPlay = patch.autoPlay; hasOther = true; }
+  if (patch.missedDisconnectedTurns !== undefined) { out.missedDisconnectedTurns = patch.missedDisconnectedTurns; hasOther = true; }
+  if (patch.ping !== undefined) { out.ping = patch.ping; hasOther = true; }
+  if (patch.finishedRank !== undefined) { out.finishedRank = patch.finishedRank; hasOther = true; }
+  if (patch.chaosBusted !== undefined) { out.chaosBusted = patch.chaosBusted; hasOther = true; }
+  if (patch.team !== undefined) { out.team = patch.team; hasOther = true; }
+  return hasOther ? out : null;
 }
 
 export function createDeltaBroadcaster(prevFrame: BroadcastFrame | null, nextFrame: BroadcastFrame): DeltaBroadcastBatch {
@@ -2332,24 +2292,44 @@ export function createDeltaBroadcaster(prevFrame: BroadcastFrame | null, nextFra
   if (prevBase.roundNumber !== nextBase.roundNumber) delta.roundNumber = nextBase.roundNumber;
   if (prevBase.drawPileCount !== nextBase.drawPileCount) delta.drawPileCount = nextBase.drawPileCount;
 
-  diffOptionalField(delta, "discardTop", prevBase.discardTop, nextBase.discardTop);
-  diffOptionalField(delta, "activeColor", prevBase.activeColor, nextBase.activeColor);
-  diffOptionalField(delta, "currentPlayerId", prevBase.currentPlayerId, nextBase.currentPlayerId);
-  diffOptionalField(delta, "turnDeadline", prevBase.turnDeadline, nextBase.turnDeadline);
-  diffOptionalField(delta, "pendingChallenge", prevBase.pendingChallenge, nextBase.pendingChallenge);
-  diffOptionalField(delta, "pendingStack", prevBase.pendingStack, nextBase.pendingStack);
-  diffOptionalField(delta, "pendingHandSwap", prevBase.pendingHandSwap, nextBase.pendingHandSwap);
-  diffOptionalField(delta, "pendingBatchPlay", prevBase.pendingBatchPlay, nextBase.pendingBatchPlay);
-  diffOptionalField(delta, "flipSide", prevBase.flipSide, nextBase.flipSide);
-  diffOptionalField(delta, "pendingFlip", prevBase.pendingFlip, nextBase.pendingFlip);
-  diffOptionalField(delta, "roundDeal", prevBase.roundDeal, nextBase.roundDeal);
-  diffOptionalField(delta, "pauseReason", prevBase.pauseReason, nextBase.pauseReason);
-  diffOptionalField(delta, "oneWindow", prevBase.oneWindow, nextBase.oneWindow);
-  diffOptionalField(delta, "drawPileBack", prevBase.drawPileBack, nextBase.drawPileBack);
-  diffOptionalField(delta, "roundWinnerId", prevBase.roundWinnerId, nextBase.roundWinnerId);
-  diffOptionalField(delta, "gameWinnerId", prevBase.gameWinnerId, nextBase.gameWinnerId);
-  diffOptionalField(delta, "lastStandPlacements", prevBase.lastStandPlacements, nextBase.lastStandPlacements);
-  diffOptionalField(delta, "roundScore", prevBase.roundScore, nextBase.roundScore);
+  if (prevBase.discardTop !== nextBase.discardTop && (!prevBase.discardTop || !nextBase.discardTop || !sameCard(prevBase.discardTop, nextBase.discardTop))) {
+    delta.discardTop = nextBase.discardTop ?? null;
+  }
+  if (prevBase.activeColor !== nextBase.activeColor) delta.activeColor = nextBase.activeColor ?? null;
+  if (prevBase.currentPlayerId !== nextBase.currentPlayerId) delta.currentPlayerId = nextBase.currentPlayerId ?? null;
+  if (prevBase.turnDeadline !== nextBase.turnDeadline) delta.turnDeadline = nextBase.turnDeadline ?? null;
+  if (prevBase.pendingChallenge !== nextBase.pendingChallenge && !deepEqual(prevBase.pendingChallenge, nextBase.pendingChallenge)) {
+    delta.pendingChallenge = nextBase.pendingChallenge ?? null;
+  }
+  if (prevBase.pendingStack !== nextBase.pendingStack && !deepEqual(prevBase.pendingStack, nextBase.pendingStack)) {
+    delta.pendingStack = nextBase.pendingStack ?? null;
+  }
+  if (prevBase.pendingHandSwap !== nextBase.pendingHandSwap && !deepEqual(prevBase.pendingHandSwap, nextBase.pendingHandSwap)) {
+    delta.pendingHandSwap = nextBase.pendingHandSwap ?? null;
+  }
+  if (prevBase.pendingBatchPlay !== nextBase.pendingBatchPlay && !deepEqual(prevBase.pendingBatchPlay, nextBase.pendingBatchPlay)) {
+    delta.pendingBatchPlay = nextBase.pendingBatchPlay ?? null;
+  }
+  if (prevBase.flipSide !== nextBase.flipSide) delta.flipSide = nextBase.flipSide ?? null;
+  if (prevBase.pendingFlip !== nextBase.pendingFlip && !deepEqual(prevBase.pendingFlip, nextBase.pendingFlip)) {
+    delta.pendingFlip = nextBase.pendingFlip ?? null;
+  }
+  if (prevBase.roundDeal !== nextBase.roundDeal && !deepEqual(prevBase.roundDeal, nextBase.roundDeal)) {
+    delta.roundDeal = nextBase.roundDeal ?? null;
+  }
+  if (prevBase.pauseReason !== nextBase.pauseReason) delta.pauseReason = nextBase.pauseReason ?? null;
+  if (!sameOneWindow(prevBase.oneWindow, nextBase.oneWindow)) delta.oneWindow = nextBase.oneWindow ?? null;
+  if (prevBase.drawPileBack !== nextBase.drawPileBack && (!prevBase.drawPileBack || !nextBase.drawPileBack || !sameOppositeFace(prevBase.drawPileBack, nextBase.drawPileBack))) {
+    delta.drawPileBack = nextBase.drawPileBack ?? null;
+  }
+  if (prevBase.roundWinnerId !== nextBase.roundWinnerId) delta.roundWinnerId = nextBase.roundWinnerId ?? null;
+  if (prevBase.gameWinnerId !== nextBase.gameWinnerId) delta.gameWinnerId = nextBase.gameWinnerId ?? null;
+  if (prevBase.lastStandPlacements !== nextBase.lastStandPlacements && !deepEqual(prevBase.lastStandPlacements, nextBase.lastStandPlacements)) {
+    delta.lastStandPlacements = nextBase.lastStandPlacements ?? null;
+  }
+  if (prevBase.roundScore !== nextBase.roundScore && !deepEqual(prevBase.roundScore, nextBase.roundScore)) {
+    delta.roundScore = nextBase.roundScore ?? null;
+  }
 
   // Action log incremental append (scan backwards from tail — usually 1 new entry)
   if (prevFrame.lastLogSeq !== nextFrame.lastLogSeq || prevBase.actionLog.length !== nextBase.actionLog.length) {
@@ -2611,9 +2591,9 @@ export function createDeltaBroadcaster(prevFrame: BroadcastFrame | null, nextFra
           filtered.push(patch);
           continue;
         }
-        const { oppositeHand: _omitted, oppositeHandPatch: _omittedPatch, ...rest } = patch;
-        if (Object.keys(rest).length > 1) {
-          filtered.push(rest);
+        const stripped = stripOppositeFromPatch(patch);
+        if (stripped !== null) {
+          filtered.push(stripped);
         }
       }
       if (filtered.length > 0) {
@@ -2786,13 +2766,20 @@ export function nextWakeAt(state: GameStateInternal, now = Date.now()): number |
 
   if (state.pendingChaos) {
     const chaos = state.pendingChaos;
-    const ts =
-      chaos.kind === "nuke" && chaos.phase === "countdown"
-        ? chaos.countdownEndsAt
-        : chaos.phase === "autoplay"
-          ? (chaos.nextAutoAt ?? now)
-          : chaos.resolvesAt;
-    if (ts !== undefined && ts < earliest) earliest = ts;
+    // Nuke countdown holds detonation while a draw/batch/flip is mid-flight; do not spin at 100 Hz on a past deadline.
+    const heldNuke =
+      chaos.kind === "nuke" &&
+      chaos.phase === "countdown" &&
+      Boolean(state.pendingDraw || state.pendingBatchPlay || state.pendingFlip);
+    if (!heldNuke) {
+      const ts =
+        chaos.kind === "nuke" && chaos.phase === "countdown"
+          ? chaos.countdownEndsAt
+          : chaos.phase === "autoplay"
+            ? (chaos.nextAutoAt ?? now)
+            : chaos.resolvesAt;
+      if (ts !== undefined && ts < earliest) earliest = ts;
+    }
   }
 
   if (state.pendingDraw) {
@@ -2815,8 +2802,10 @@ export function nextWakeAt(state: GameStateInternal, now = Date.now()): number |
   if (state.pendingOneCall && state.pendingOneCall.resolvesAt < earliest) earliest = state.pendingOneCall.resolvesAt;
 
   if (state.oneWindow) {
-    const exp = state.oneWindow.deadline + 1;
-    if (exp < earliest) earliest = exp;
+    if (state.pendingOneCall?.playerId !== state.oneWindow.playerId) {
+      const exp = state.oneWindow.deadline + 1;
+      if (exp < earliest) earliest = exp;
+    }
     if (state.settings.absentPlayerAction === "autoplay" && state.settings.autoPlayCallOne) {
       const owner = findPlayerFast(state, state.oneWindow.playerId);
       if (owner && isAutoControllable(state, owner) && !owner.calledOne && owner.hand.length === 1) {
@@ -2825,16 +2814,19 @@ export function nextWakeAt(state: GameStateInternal, now = Date.now()): number |
     }
   }
 
-  if (state.turnDeadline !== undefined && state.turnDeadline < earliest) earliest = state.turnDeadline;
+  const actionsBlocked =
+    Boolean(state.pendingBatchPlay) ||
+    Boolean(state.pendingFlip) ||
+    Boolean(state.pendingDraw) ||
+    Boolean(state.pendingOneCall) ||
+    effectBlocksActions(state) ||
+    Boolean(state.oneWindow);
 
-  if (
-    !state.pendingBatchPlay &&
-    !state.pendingFlip &&
-    !state.pendingDraw &&
-    !state.pendingOneCall &&
-    !effectBlocksActions(state) &&
-    !state.oneWindow
-  ) {
+  if (!actionsBlocked && state.turnDeadline !== undefined && state.turnDeadline < earliest) {
+    earliest = state.turnDeadline;
+  }
+
+  if (!actionsBlocked) {
     if (state.pendingChallenge) {
       const challenger = findPlayerFast(state, state.pendingChallenge.challengerId);
       if (challenger && isAutoControllable(state, challenger)) {
@@ -5444,20 +5436,63 @@ function advanceTurn(state: GameStateInternal, skippedPlayers = 0): void {
   setTurnDeadline(state);
 }
 
+function hasTwoAvailablePlayers(state: GameStateInternal): boolean {
+  const players = state.players;
+  let availableCount = 0;
+  for (let i = 0; i < players.length; i += 1) {
+    const player = players[i]!;
+    if (player.connected && !player.away && !player.finishedRank) {
+      availableCount += 1;
+      if (availableCount >= 2) return true;
+    }
+  }
+  return false;
+}
+
+function activePlayerCount(state: GameStateInternal): number {
+  const players = state.players;
+  if (state.phase !== "playing" || (!isLastStand(state) && state.settings.modeId !== "chaos")) {
+    return players.length;
+  }
+  let count = 0;
+  for (let i = 0; i < players.length; i += 1) {
+    if (!players[i]!.finishedRank) count += 1;
+  }
+  return count;
+}
+
 function seatAfter(state: GameStateInternal, seat: number, steps = 1): number {
   const players = activePlayers(state);
-  if (players.length === 0) {
+  const len = players.length;
+  if (len === 0) {
     return sortedPlayers(state)[0]?.seat ?? 0;
   }
 
-  const index = players.findIndex((player) => player.seat === seat);
+  let index = -1;
+  if (seat >= 0 && seat < len && players[seat]!.seat === seat) {
+    index = seat;
+  } else {
+    for (let i = 0; i < len; i += 1) {
+      if (players[i]!.seat === seat) {
+        index = i;
+        break;
+      }
+    }
+  }
   if (index < 0) {
-    const ordered = state.direction === 1 ? players : [...players].reverse();
-    const next = ordered.find((player) => (state.direction === 1 ? player.seat > seat : player.seat < seat));
-    return (next ?? ordered[0])?.seat ?? 0;
+    if (state.direction === 1) {
+      for (let i = 0; i < len; i += 1) {
+        if (players[i]!.seat > seat) return players[i]!.seat;
+      }
+      return players[0]!.seat;
+    }
+    for (let i = len - 1; i >= 0; i -= 1) {
+      if (players[i]!.seat < seat) return players[i]!.seat;
+    }
+    return players[len - 1]!.seat;
   }
 
-  const nextIndex = (index + state.direction * steps + players.length * steps) % players.length;
+  const nextIndex = (index + state.direction * steps + len * steps) % len;
   return players[nextIndex]!.seat;
 }
 
@@ -5530,7 +5565,7 @@ function buildSharedPendingChaosBase(state: GameStateInternal, pending: PendingC
   };
 }
 
-function chaosSelectableCard(card: Card): ChaosSelectableCard {
+export function chaosSelectableCard(card: Card): ChaosSelectableCard {
   return {
     id: card.id,
     trackingId: card.id,
@@ -6068,7 +6103,7 @@ function syncPauseState(state: GameStateInternal): { paused: boolean; changed: b
 
   const resolvingLastStandFinish =
     isLastStand(state) &&
-    activePlayers(state).length <= 1 &&
+    activePlayerCount(state) <= 1 &&
     Boolean(state.pendingChallenge || state.pendingStack || state.pendingDraw || state.pendingChaos || state.pendingHandSwap);
   if (resolvingLastStandFinish) {
     const changed = Boolean(state.pauseReason);
@@ -6076,7 +6111,7 @@ function syncPauseState(state: GameStateInternal): { paused: boolean; changed: b
     return { paused: false, changed };
   }
 
-  if (availablePlayers(state).length < 2) {
+  if (!hasTwoAvailablePlayers(state)) {
     const changed = state.pauseReason !== "notEnoughAvailablePlayers" || state.turnDeadline !== undefined;
     if (!state.pauseReason) {
       pushLog(state, "room", "Game paused until at least two active players return.", { kind: "pause" });
@@ -6280,7 +6315,7 @@ function emitPresentation(state: GameStateInternal, seed: PresentationEventSeed)
   });
 
   if (state.presentationEvents.length > PRESENTATION_EVENT_HISTORY) {
-    state.presentationEvents = state.presentationEvents.slice(-PRESENTATION_EVENT_HISTORY);
+    state.presentationEvents.splice(0, state.presentationEvents.length - PRESENTATION_EVENT_HISTORY);
   }
 }
 
@@ -6299,7 +6334,7 @@ function pushLog(
   });
 
   if (state.actionLog.length > 60) {
-    state.actionLog = state.actionLog.slice(-60);
+    state.actionLog.splice(0, state.actionLog.length - 60);
   }
 
   const fallbackKind = LOG_PRESENTATION_KIND[type];

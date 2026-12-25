@@ -59,6 +59,7 @@ import {
   type GameStateInternal
 } from "../engine/game.js";
 import { unregisterRoom } from "./directory.js";
+import { createFullSnapshotEncoder, type FullSnapshotEncoder } from "./snapshotEncoder.js";
 
 interface GameRoomOptions {
   code: string;
@@ -395,7 +396,7 @@ export class GameRoom extends Room {
     this.nextPingFlushAt = Date.now() + PING_FLUSH_INTERVAL_MS;
     const { frame: currentFrame, delta } = fast;
     let sharedBytes: Uint8Array | null = null;
-    let fallbackBatch: ReturnType<typeof createDeltaBroadcaster> | null = null;
+    let fullEncoder: FullSnapshotEncoder | null = null;
 
     for (const client of this.clients) {
       const id = client.sessionId;
@@ -403,8 +404,8 @@ export class GameRoom extends Room {
         sharedBytes ??= getMessageBytes.raw(Protocol.ROOM_DATA, "state.delta", delta);
         client.enqueueRaw(sharedBytes);
       } else {
-        fallbackBatch ??= createDeltaBroadcaster(null, currentFrame);
-        client.send("state", fallbackBatch.fullSnapshotFor(id));
+        fullEncoder ??= createFullSnapshotEncoder(currentFrame);
+        client.enqueueRaw(fullEncoder.encodeFor(id));
       }
       this.clientSyncedFrame.set(id, currentFrame.frameId);
     }
@@ -461,6 +462,7 @@ export class GameRoom extends Room {
     // Pre-encode the shared delta frame ONCE for all spectators and unaffected
     // players so crowded rooms avoid redundant MsgPack encoding per socket.
     let sharedDeltaBytes: Uint8Array | null = null;
+    let fullEncoder: FullSnapshotEncoder | null = null;
     for (const client of this.clients) {
       const id = client.sessionId;
       const canDelta =
@@ -477,7 +479,8 @@ export class GameRoom extends Room {
           client.send("state.delta", batch.deltaFor(id));
         }
       } else {
-        client.send("state", batch.fullSnapshotFor(id));
+        fullEncoder ??= createFullSnapshotEncoder(currentFrame);
+        client.enqueueRaw(fullEncoder.encodeFor(id));
       }
       this.clientSyncedFrame.set(id, currentFrame.frameId);
     }

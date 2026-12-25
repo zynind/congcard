@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { AVATARS } from "@congcard/shared";
+import { AVATARS } from "@congcard/shared/protocol";
 import { Avatar } from "./Avatar";
 
 interface AvatarGridProps {

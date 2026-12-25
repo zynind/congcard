@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { isSoundMuted, playSound, unlockSound } from "@/lib/sound";
+import { isSoundMuted, playUiSound, unlockSound } from "@/lib/uiSound";
 
 const INTERACTIVE_SELECTOR =
   'button, a[href], [role="button"], [data-sfx], input[type="button"], input[type="submit"], summary, label[for]';
@@ -30,7 +30,7 @@ export function UiSoundLayer() {
       if (now - lastHoverAt < 60) return;
       lastHover = element;
       lastHoverAt = now;
-      playSound("uiHover");
+      playUiSound("uiHover");
     }
 
     function onPointerOut(event: PointerEvent) {
@@ -49,7 +49,7 @@ export function UiSoundLayer() {
       const now = performance.now();
       if (now - lastClickAt < 80) return;
       lastClickAt = now;
-      playSound("uiClick");
+      playUiSound("uiClick");
     }
 
     document.addEventListener("pointerover", onPointerOver, true);

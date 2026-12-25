@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AnimatePresence, m as motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslations } from "next-intl";
-import type { Card, CardValue, Color, GameSnapshot } from "@congcard/shared";
-import { batchCardGroups, batchValueText, defaultBatchCardIds, groupBatchCardsByColor, orderedBatchCardsByColor } from "@/lib/batch";
+import { needsDeclaredColor, type Card, type CardValue, type Color, type GameSnapshot } from "@congcard/shared/protocol";
+import { batchCardGroups, batchValueText, defaultBatchCardIds, groupBatchCardsByColor } from "@/lib/batch";
 import { DEFAULT_SLIDE, useListSlide } from "@/lib/listSlide";
 import { ColorPicker } from "./ColorPicker";
 import { CardView } from "./CardView";
@@ -31,21 +31,26 @@ export function BatchSelector({ snapshot, actionLocked, shortcutCommand, onSelec
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [choosingColor, setChoosingColor] = useState(false);
   const group = groups.find((item) => item.value === value) ?? null;
+
   const colorGroups = useMemo(
-    () => groupBatchCardsByColor(group?.cards ?? [], snapshot.activeColor),
-    [group?.cards, snapshot.activeColor]
+    () => (group ? groupBatchCardsByColor(group.cards, snapshot.activeColor) : []),
+    [group, snapshot.activeColor]
   );
-  const orderedCards = useMemo(
-    () => orderedBatchCardsByColor(group?.cards ?? [], snapshot.activeColor),
-    [group?.cards, snapshot.activeColor]
-  );
+  const orderedCards = useMemo(() => colorGroups.flatMap((item) => item.cards), [colorGroups]);
+  const cardById = useMemo(() => new Map((group?.cards ?? []).map((card) => [card.id, card])), [group]);
   const allCardIds = useMemo(
     () => (group ? defaultBatchCardIds(colorGroups, group.playableStarterIds) : []),
     [colorGroups, group]
   );
-  const selectedCards = selectedIds
-    .map((id) => group?.cards.find((card) => card.id === id))
-    .filter((card): card is Card => Boolean(card));
+  const selectedOrder = useMemo(() => new Map(selectedIds.map((id, index) => [id, index])), [selectedIds]);
+  const selectedCards = useMemo(() => {
+    const out: Card[] = [];
+    for (const id of selectedIds) {
+      const card = cardById.get(id);
+      if (card) out.push(card);
+    }
+    return out;
+  }, [cardById, selectedIds]);
 
   useEffect(() => {
     if (groups.length === 0 || (value !== null && !groups.some((item) => item.value === value))) {
@@ -69,18 +74,12 @@ export function BatchSelector({ snapshot, actionLocked, shortcutCommand, onSelec
   }
 
   useEffect(() => {
-    if (!shortcutCommand) {
-      return;
-    }
-
+    if (!shortcutCommand) return;
     if (shortcutCommand.type === "close" || open || choosingColor) {
       close();
       return;
     }
-
-    if (groups.length > 0) {
-      setOpen(true);
-    }
+    if (groups.length > 0) setOpen(true);
   }, [shortcutCommand]);
 
   function chooseGroup(nextValue: CardValue) {
@@ -89,40 +88,28 @@ export function BatchSelector({ snapshot, actionLocked, shortcutCommand, onSelec
   }
 
   function toggleCard(card: Card) {
-    const selectedIndex = selectedIds.indexOf(card.id);
-    if (selectedIndex >= 0) {
+    if (selectedOrder.has(card.id)) {
       setSelectedIds((current) => current.filter((id) => id !== card.id));
       return;
     }
-
     if (selectedIds.length === 0 && !group?.playableStarterIds.has(card.id)) {
       return;
     }
-
     setSelectedIds((current) => [...current, card.id]);
   }
 
   function confirm() {
-    if (selectedCards.length < 2) {
-      return;
-    }
-
-    if (value === "wild" || value === "wild2" || value === "wild3" || value === "wild4" || value === "wildColor") {
+    if (selectedCards.length < 2) return;
+    if (needsDeclaredColor(selectedCards[0]!)) {
       setChoosingColor(true);
       return;
     }
-
     onPlay(selectedCards);
     close();
   }
 
   function playWild(color: Color) {
-    if (selectedCards.length < 2) {
-      close();
-      return;
-    }
-
-    onPlay(selectedCards, color);
+    if (selectedCards.length >= 2) onPlay(selectedCards, color);
     close();
   }
 
@@ -168,26 +155,24 @@ export function BatchSelector({ snapshot, actionLocked, shortcutCommand, onSelec
             ) : group ? (
               <>
                 <div ref={slideRef} className="batch-card-list thin-scroll" data-testid="batch-card-tray">
-                  <AnimatePresence initial={false}>
-                    {orderedCards.map((card) => {
-                      const order = selectedIds.indexOf(card.id);
-                      const disabled = selectedIds.length === 0 && !group.playableStarterIds.has(card.id);
-                      return (
-                        <motion.button
-                          key={card.id}
-                          type="button"
-                          className={`batch-card-choice ${order >= 0 ? "selected" : ""}`}
-                          aria-label={t("batch.selectCard", { card: `${card.color ?? "Wild"} ${batchValueText(card.value)}` })}
-                          disabled={disabled}
-                          onClick={() => toggleCard(card)}
-                          whileTap={{ scale: 0.95 }}
-                        >
-                          {order >= 0 ? <span className="batch-order-badge">{order + 1}</span> : null}
-                          <CardView card={card} dimmed={disabled} />
-                        </motion.button>
-                      );
-                    })}
-                  </AnimatePresence>
+                  {orderedCards.map((card) => {
+                    const order = selectedOrder.get(card.id) ?? -1;
+                    const disabled = selectedIds.length === 0 && !group.playableStarterIds.has(card.id);
+                    return (
+                      <motion.button
+                        key={card.id}
+                        type="button"
+                        className={`batch-card-choice ${order >= 0 ? "selected" : ""}`}
+                        aria-label={t("batch.selectCard", { card: `${card.color ?? "Wild"} ${batchValueText(card.value)}` })}
+                        disabled={disabled}
+                        onClick={() => toggleCard(card)}
+                        whileTap={{ scale: 0.95 }}
+                      >
+                        {order >= 0 ? <span className="batch-order-badge">{order + 1}</span> : null}
+                        <CardView card={card} dimmed={disabled} />
+                      </motion.button>
+                    );
+                  })}
                 </div>
                 <div className="flex flex-wrap justify-center gap-2" data-testid="batch-actions">
                   <button type="button" className="button secondary !min-h-9 !px-4 text-sm" onClick={() => chooseGroup(value)}>

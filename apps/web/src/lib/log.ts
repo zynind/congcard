@@ -5,10 +5,10 @@
 export type Translate = (key: string, values?: Record<string, string | number>) => string;
 
 interface Pattern {
-  hint?: string;
+  hint: string;
   re: RegExp;
   key: string;
-  values?: (match: RegExpMatchArray, t: Translate) => Record<string, string | number>;
+  values: (match: RegExpMatchArray, t: Translate) => Record<string, string | number>;
 }
 
 const CARD_VALUE_KEYS: Record<string, string> = {
@@ -95,7 +95,6 @@ const SUFFIX_BY_LAST_CHAR: Record<number, ReadonlyArray<readonly [string, string
     [" was skipped.", "skipped"],
     [" reconnected.", "reconnected"],
     [" disconnected.", "disconnected"],
-    [" returned to the table.", "returned"],
     [" auto-drew one card while disconnected.", "autoDrewOne"],
     [" auto-passed while disconnected.", "autoPassed"],
     [" finished last in Last Stand.", "lastStandLoser"],
@@ -119,11 +118,11 @@ const SUFFIX_BY_LAST_CHAR: Record<number, ReadonlyArray<readonly [string, string
     [" left the room.", "left"],
     [" was kicked from the room.", "kicked"]
   ],
-  112: [ // 'p'
-    [" auto-drew during Time Skip.", "chaosTimeskipDrew"]
-  ],
   110: [ // 'n'
     ["'s Time Skip returned the turn.", "chaosTimeskipReturned"]
+  ],
+  112: [ // 'p'
+    [" auto-drew during Time Skip.", "chaosTimeskipDrew"]
   ],
   114: [ // 'r'
     [" joined as a waiting player.", "joinedWaiting"],
@@ -150,43 +149,31 @@ const SUFFIX_BY_LAST_CHAR: Record<number, ReadonlyArray<readonly [string, string
   ]
 };
 
-const FALLBACK_PATTERNS: Pattern[] = [
-  { hint: " caught ", re: /^(.+) caught (.+)\.$/, key: "caught", values: (m) => ({ name: m[1]!, target: m[2]! }) },
-  { hint: " swapped hands with ", re: /^(.+) swapped hands with (.+)\.$/, key: "handsSwapped", values: (m) => ({ name: m[1]!, target: m[2]! }) },
-  { hint: " deflected ", re: /^(.+) deflected (\d+) cards? to (.+)\.$/, key: "deflected", values: (m) => ({ name: m[1]!, count: Number(m[2]), target: m[3]! }) },
-  { hint: " stacked cards.", re: /^(.+) drew (\d+) stacked cards\.$/, key: "drewStacked", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
+// Remaining rare parametric templates not already matched by hot paths 1-4.
+const FALLBACK_PATTERNS: readonly Pattern[] = [
   { hint: " after Steal.", re: /^(.+) drew (\d+) cards after Steal\.$/, key: "drewAfterSteal", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
   { hint: " to find ", re: /^(.+) drew (\d+) cards to find (?:\d+ )?(red|yellow|green|blue|orange|cyan|purple|pink)(?: cards?)?\.$/, key: "drewForColor", values: (m, t) => ({ name: m[1]!, count: Number(m[2]), color: t(`colors.${m[3]}`) }) },
-  { hint: " drew ", re: /^(.+) drew (\d+) cards\.$/, key: "drewCards", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
   { hint: " threw up ", re: /^(.+) threw up (\d+) cards?\.$/, key: "chaosThrowup", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
   { hint: " Nuke countdown ", re: /^(.+) took (\d+) Nuke countdown cards?\.$/, key: "chaosNukePenalty", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
   { hint: " busted out with ", re: /^(.+) busted out with (\d+) cards\.$/, key: "chaosBust", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
   { hint: " chose ", re: /^(.+) chose (.+) for (steal|favor)\.$/, key: "chaosChoseTarget", values: (m, t) => ({ name: m[1]!, target: m[2]!, value: cardName(undefined, m[3]!, t) }) },
   { hint: " received a card from ", re: /^(.+) received a card from (.+)\.$/, key: "chaosReceivedCard", values: (m) => ({ name: m[1]!, target: m[2]! }) },
   { hint: " flipped the deck ", re: /^(.+) flipped the deck (\d+) times?\.$/, key: "flipped", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
-  { hint: " won the round ", re: /^(.+) won the round with (\d+) points\.$/, key: "wonRound", values: (m) => ({ name: m[1]!, points: Number(m[2]) }) },
-  { hint: " dealing started.", re: /^Round (\d+) dealing started\.$/, key: "dealingStarted", values: (m) => ({ number: Number(m[1]) }) },
-  { hint: " started.", re: /^Round (\d+) started\.$/, key: "roundStarted", values: (m) => ({ number: Number(m[1]) }) },
   { hint: "fresh deck of ", re: /^A fresh deck of (\d+) cards was added to the draw pile\.$/, key: "freshDeckAdded", values: (m) => ({ count: Number(m[1]) }) },
   { hint: " players were skipped", re: /^(\d+) players were skipped by the batch\.$/, key: "batchSkipped", values: (m) => ({ count: Number(m[1]) }) },
   { hint: "Turn direction changed ", re: /^Turn direction changed (\d+) times\.$/, key: "batchReversed", values: (m) => ({ count: Number(m[1]) }) },
   { hint: " lost the challenge ", re: /^(.+) lost the challenge and drew (\d+) cards\.$/, key: "lostChallenge", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
   { hint: " took ", re: /^(.+) took (\d+) cards\.$/, key: "tookCards", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
   { hint: " must choose: challenge", re: /^(.+) must choose: challenge, stack, or accept (\d+) cards\.$/, key: "mustChallengeStack", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
-  { hint: " must stack or draw ", re: /^(.+) must stack or draw (\d+) cards\.$/, key: "mustStackOrDraw", values: (m) => ({ name: m[1]!, count: Number(m[2]) }) },
   { hint: " finished in place ", re: /^(.+) finished in place (\d+)\.$/, key: "lastStandFinished", values: (m) => ({ name: m[1]!, rank: Number(m[2]) }) }
 ];
 
 export function translateLog(message: string, t: Translate): string {
   const exactKey = EXACT_LOG_KEYS.get(message);
-  if (exactKey !== undefined) {
-    return t(`log.${exactKey}`, {});
-  }
+  if (exactKey !== undefined) return t(`log.${exactKey}`, {});
 
   const len = message.length;
-  if (len < 3 || message.charCodeAt(len - 1) !== 46 /* '.' */) {
-    return message;
-  }
+  if (len < 3 || message.charCodeAt(len - 1) !== 46 /* '.' */) return message;
 
   // Hot path 1: "<name> played a batch of <n> <val> cards." / "<name> played <card>."
   const playedIdx = message.indexOf(" played ");
@@ -223,10 +210,20 @@ export function translateLog(message: string, t: Translate): string {
   }
 
   // Hot path 3: high-frequency parametric templates without RegExp
-  if (lastChar === 100 /* 'd' */ && message.endsWith(" card.")) {
-    const findIdx = message.indexOf(" cards to find ");
-    if (findIdx > 0) {
-      const drewIdx = message.indexOf(" drew ");
+  if (message.startsWith("Active color is ")) {
+    const color = message.slice(16, len - 1);
+    if (VALID_COLORS.has(color)) return t("log.activeColor", { color: t(`colors.${color}`) });
+  }
+  if (lastChar === 100 /* 'd' */) {
+    if (message.startsWith("Round ")) {
+      if (message.endsWith(" started.")) {
+        const isDealing = message.endsWith(" dealing started.");
+        const number = parseNonNegInt(message.slice(6, len - (isDealing ? 17 : 9)));
+        if (number >= 0) return t(isDealing ? "log.dealingStarted" : "log.roundStarted", { number });
+      }
+    } else if (message.endsWith(" card.")) {
+      const findIdx = message.indexOf(" cards to find ");
+      const drewIdx = findIdx > 0 ? message.indexOf(" drew ") : -1;
       if (drewIdx > 0 && drewIdx < findIdx) {
         const count = parseNonNegInt(message.slice(drewIdx + 6, findIdx));
         const tail = message.slice(findIdx + 15, len - 6);
@@ -269,14 +266,9 @@ export function translateLog(message: string, t: Translate): string {
         return t("log.chaosTimeskipPlayed", { name: message.slice(0, apIdx), card: cardName(parsed.color, parsed.value, t) });
       }
     }
-  } else if (message.startsWith("Active color is ")) {
-    const color = message.slice(16, len - 1);
-    if (VALID_COLORS.has(color)) {
-      return t("log.activeColor", { color: t(`colors.${color}`) });
-    }
   }
 
-  // Hot path 4: "<name> caught <target>." / "<name> swapped hands with <target>." / "<name> deflected <n> cards to <target>."
+  // Hot path 4: two-player templates without RegExp
   const caughtIdx = message.indexOf(" caught ");
   if (caughtIdx > 0) {
     return t("log.caught", { name: message.slice(0, caughtIdx), target: message.slice(caughtIdx + 8, len - 1) });
@@ -301,13 +293,9 @@ export function translateLog(message: string, t: Translate): string {
 
   for (let i = 0; i < FALLBACK_PATTERNS.length; i += 1) {
     const pattern = FALLBACK_PATTERNS[i]!;
-    if (pattern.hint && !message.includes(pattern.hint)) {
-      continue;
-    }
+    if (!message.includes(pattern.hint)) continue;
     const match = message.match(pattern.re);
-    if (match) {
-      return t(`log.${pattern.key}`, pattern.values ? pattern.values(match, t) : { name: match[1]! });
-    }
+    if (match) return t(`log.${pattern.key}`, pattern.values(match, t));
   }
 
   return message;

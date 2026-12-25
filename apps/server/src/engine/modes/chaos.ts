@@ -1,4 +1,4 @@
-import type { ActiveChaosSpecialValue, Card, CardValue, GameMode, TurnContext } from "@congcard/shared/protocol";
+import type { ActiveChaosSpecialValue, Card, CardValue, Color, GameMode, TurnContext } from "@congcard/shared/protocol";
 import {
   ACTIVE_CHAOS_SPECIAL_VALUES,
   CHAOS_SPECIAL_VALUES,
@@ -14,37 +14,56 @@ const CHAOS_BOX_SIZE = 128;
 const CHAOS_ACTIONS: readonly CardValue[] = ["skip", "reverse", "draw1", "throwup"];
 const CHAOS_WILDS: readonly CardValue[] = ["wild", "wild2"];
 const CHAOS_SPECIAL_COPIES_PER_BOX = 2;
+const PRECOMPUTED_BOXES = 6;
 
-function fillChaosDeckBox(cards: Card[], startPos: number, deckIndex: number): number {
-  let pos = startPos;
+const CHAOS_COLORS: Array<Color | null> = new Array(CHAOS_BOX_SIZE);
+const CHAOS_VALUES: CardValue[] = new Array(CHAOS_BOX_SIZE);
+const CHAOS_SUFFIXES: string[] = new Array(CHAOS_BOX_SIZE);
+{
+  let pos = 0;
   for (let c = 0; c < 4; c += 1) {
     const color = LIGHT_COLORS[c]!;
-    const prefix = `${deckIndex}-${color}-`;
-    cards[pos++] = { id: `${prefix}0-0`, color, value: 0, deckIndex };
+    CHAOS_COLORS[pos] = color; CHAOS_VALUES[pos] = 0; CHAOS_SUFFIXES[pos++] = `-${color}-0-0`;
     for (let value = 1; value <= 9; value += 1) {
       const v = value as CardValue;
-      cards[pos++] = { id: `${prefix}${value}-0`, color, value: v, deckIndex };
-      cards[pos++] = { id: `${prefix}${value}-1`, color, value: v, deckIndex };
+      CHAOS_COLORS[pos] = color; CHAOS_VALUES[pos] = v; CHAOS_SUFFIXES[pos++] = `-${color}-${value}-0`;
+      CHAOS_COLORS[pos] = color; CHAOS_VALUES[pos] = v; CHAOS_SUFFIXES[pos++] = `-${color}-${value}-1`;
     }
     for (let a = 0; a < 4; a += 1) {
       const value = CHAOS_ACTIONS[a]!;
-      cards[pos++] = { id: `${prefix}${value}-0`, color, value, deckIndex };
-      cards[pos++] = { id: `${prefix}${value}-1`, color, value, deckIndex };
+      CHAOS_COLORS[pos] = color; CHAOS_VALUES[pos] = value; CHAOS_SUFFIXES[pos++] = `-${color}-${value}-0`;
+      CHAOS_COLORS[pos] = color; CHAOS_VALUES[pos] = value; CHAOS_SUFFIXES[pos++] = `-${color}-${value}-1`;
     }
   }
-  const wildPrefix = `${deckIndex}-wild-`;
   for (let w = 0; w < 2; w += 1) {
     const value = CHAOS_WILDS[w]!;
     for (let copy = 0; copy < 4; copy += 1) {
-      cards[pos++] = { id: `${wildPrefix}${value}-${copy}`, color: null, value, deckIndex };
+      CHAOS_COLORS[pos] = null; CHAOS_VALUES[pos] = value; CHAOS_SUFFIXES[pos++] = `-wild-${value}-${copy}`;
     }
   }
-  const specialPrefix = `${deckIndex}-special-`;
   for (let s = 0; s < ACTIVE_CHAOS_SPECIAL_VALUES.length; s += 1) {
     const value = ACTIVE_CHAOS_SPECIAL_VALUES[s]!;
     for (let copy = 0; copy < CHAOS_SPECIAL_COPIES_PER_BOX; copy += 1) {
-      cards[pos++] = { id: `${specialPrefix}${value}-${copy}`, color: null, value, deckIndex };
+      CHAOS_COLORS[pos] = null; CHAOS_VALUES[pos] = value; CHAOS_SUFFIXES[pos++] = `-special-${value}-${copy}`;
     }
+  }
+}
+
+const CHAOS_IDS_BY_DECK: string[][] = Array.from({ length: PRECOMPUTED_BOXES }, (_, deckIndex) =>
+  CHAOS_SUFFIXES.map((suffix) => `${deckIndex}${suffix}`)
+);
+
+function fillChaosDeckBox(cards: Card[], startPos: number, deckIndex: number): number {
+  const ids = deckIndex >= 0 && deckIndex < PRECOMPUTED_BOXES ? CHAOS_IDS_BY_DECK[deckIndex]! : null;
+  let pos = startPos;
+  if (ids) {
+    for (let i = 0; i < CHAOS_BOX_SIZE; i += 1) {
+      cards[pos++] = { id: ids[i]!, color: CHAOS_COLORS[i]!, value: CHAOS_VALUES[i]!, deckIndex };
+    }
+    return pos;
+  }
+  for (let i = 0; i < CHAOS_BOX_SIZE; i += 1) {
+    cards[pos++] = { id: `${deckIndex}${CHAOS_SUFFIXES[i]!}`, color: CHAOS_COLORS[i]!, value: CHAOS_VALUES[i]!, deckIndex };
   }
   return pos;
 }

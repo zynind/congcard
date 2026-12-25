@@ -97,8 +97,15 @@ export class ShadowMesh {
   commit(): void {
     this.mesh.geometry.instanceCount = this.used;
     this.mesh.visible = this.used > 0;
+    if (this.used === 0) return;
+    this.box.clearUpdateRanges();
+    this.box.addUpdateRange(0, this.used * 4);
     this.box.needsUpdate = true;
+    this.pose.clearUpdateRanges();
+    this.pose.addUpdateRange(0, this.used * 4);
     this.pose.needsUpdate = true;
+    this.soft.clearUpdateRanges();
+    this.soft.addUpdateRange(0, this.used * 2);
     this.soft.needsUpdate = true;
   }
 

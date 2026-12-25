@@ -1,7 +1,20 @@
 import { CHAOS_BUST_RESULT_SETTLE_MS, CHAOS_BUST_VFX_MS, type UiEvent } from "./events";
-import { audioAvailable, getSfxVolume, onSfxVolumeChange, sfxDestination, sharedAudioContext, unlockAudio } from "./audio";
+import { audioAvailable, getSfxVolume, onSfxVolumeChange, sharedAudioContext, unlockAudio } from "./audio";
 import { duckMusic } from "./music";
-import { safeGet, safeSet } from "./storage";
+import {
+  isSoundMuted,
+  noise,
+  onSoundMuteChange,
+  pick,
+  rand,
+  renderUiSound,
+  setSoundMuted,
+  tone,
+  unlockSound,
+  type ToneOptions
+} from "./uiSound";
+
+export { isSoundMuted, setSoundMuted, unlockSound };
 
 export type SoundName =
   | "turn"
@@ -38,17 +51,9 @@ export type SoundName =
   | "memeFavor"
   | "memeFavorOpen"
   | "memePeek"
-  | "memeVote"
-  | "memeChaos"
   | "memeTimeskip"
-  | "memeMirror"
-  | "memePandemic"
-  | "memeMagnet"
-  | "memeJackpot"
-  | "memeRoulette"
   | "memeNuke"
   | "memeNukeDeath"
-  | "memeMime"
   | "memeStealExecute"
   | "memeFavorExecute"
   | "memeNukeCountdown"
@@ -75,7 +80,6 @@ export type SoundName =
   | "chaosNukeDetonate"
   | "chaosNukeFinal";
 
-const STORAGE_KEY = "congcard:sound-muted";
 export const TURN_ALERT_SOUND: SoundName = "turnAlert";
 
 const SOUND_CLIPS: Partial<Record<SoundName, string>> = {
@@ -123,9 +127,12 @@ const DRAMATIC_CHAOS_KINDS = new Set(["throwup", "steal", "favor", "peek", "time
 type ActiveClip = {
   audio: HTMLAudioElement;
   baseVolume: number;
+  timer?: number;
+  isNukeCountdown?: boolean;
 };
 
 const activeClips = new Set<ActiveClip>();
+const activeNukeBedHandles = new Set<() => void>();
 
 function effectiveClipVolume(baseVolume: number): number {
   return isSoundMuted() ? 0 : Math.min(1, baseVolume * getSfxVolume());
@@ -138,16 +145,45 @@ function syncActiveClipVolumes(): void {
 }
 
 onSfxVolumeChange(syncActiveClipVolumes);
+onSoundMuteChange(syncActiveClipVolumes);
+
+/** Stops any in-flight 40s Nuke countdown MP3 clip and WebAudio drone bed. */
+export function stopNukeCountdownAudio(): void {
+  for (const stop of activeNukeBedHandles) {
+    try {
+      stop();
+    } catch {
+      // Oscillator may already have ended.
+    }
+  }
+  activeNukeBedHandles.clear();
+
+  for (const clip of [...activeClips]) {
+    if (!clip.isNukeCountdown) continue;
+    if (clip.timer !== undefined) window.clearTimeout(clip.timer);
+    try {
+      clip.audio.pause?.();
+      clip.audio.currentTime = 0;
+    } catch {
+      // Minimal audio mocks in tests may omit pause/currentTime.
+    }
+    activeClips.delete(clip);
+  }
+}
 
 function playClip(name: SoundName, startsInMs: number, level: number): boolean {
   const src = SOUND_CLIPS[name];
   if (!src || typeof Audio === "undefined") return false;
 
+  const isNukeCountdown = name === "memeNukeCountdown";
+  if (isNukeCountdown) stopNukeCountdownAudio();
+
   const audio = new Audio(src);
   const clipGain = CLIP_GAIN[name] ?? 1;
   const clip: ActiveClip = {
     audio,
-    baseVolume: Math.min(1, (0.58 + (Math.max(1, level) - 1) * 0.06) * clipGain)
+    baseVolume: Math.min(1, (0.58 + (Math.max(1, level) - 1) * 0.06) * clipGain),
+    ...(isNukeCountdown ? { isNukeCountdown: true } : {})
   };
   audio.volume = effectiveClipVolume(clip.baseVolume);
   audio.playbackRate = CLIP_PLAYBACK_RATE[name] ?? 1;
@@ -157,49 +193,31 @@ function playClip(name: SoundName, startsInMs: number, level: number): boolean {
   audio.addEventListener("ended", cleanup, { once: true });
   audio.addEventListener("error", cleanup, { once: true });
   const play = () => {
+    clip.timer = undefined;
     void audio.play().catch(cleanup);
   };
 
   if (startsInMs > 0) {
-    window.setTimeout(play, startsInMs);
+    clip.timer = window.setTimeout(play, startsInMs);
   } else {
     play();
   }
   return true;
 }
 
-export function isSoundMuted(): boolean {
-  if (typeof window === "undefined") return true;
-  return safeGet(STORAGE_KEY) === "1";
-}
-
-export function setSoundMuted(muted: boolean): void {
-  if (typeof window === "undefined") return;
-  safeSet(STORAGE_KEY, muted ? "1" : "0");
-  syncActiveClipVolumes();
-}
-
-export function unlockSound(): void {
-  if (typeof window === "undefined" || isSoundMuted()) return;
-  unlockAudio();
-}
-
 // Bell-style idle-turn alert. Playback still needs a prior user gesture.
 export function playTurnAlert(): void {
-  if (typeof window === "undefined" || isSoundMuted() || !audioAvailable()) return;
-  const ctx = sharedAudioContext();
-  unlockAudio();
-  const t0 = ctx.currentTime + 0.005;
-  render(TURN_ALERT_SOUND, ctx, t0, 1);
+  playSoundAt(TURN_ALERT_SOUND, 0, 1);
 }
 
 export function soundForEvent(event: UiEvent): SoundName | null {
   switch (event.type) {
     case "yourTurn": return "turn";
-    case "penalty": return "penalty";
+    case "penalty":
     case "drawResult": return "penalty";
     case "skip": return "skip";
-    case "reverse": return "reverse";
+    case "reverse":
+    case "deflect": return "reverse";
     case "chaosBust": return "chaosBust";
     case "colorChange": return "wild";
     case "stack": return "stack";
@@ -209,12 +227,12 @@ export function soundForEvent(event: UiEvent): SoundName | null {
     case "roundWon": return "win";
     case "roundLost": return "lose";
     case "jumpIn": return "jumpIn";
-    case "deflect": return "reverse";
     case "handSwap":
     case "handRotate": return "chaosFlashbangSwap";
     default: return null;
   }
 }
+
 export function playUiEventSounds(events: UiEvent[], clockOffset = 0): void {
   const serverNow = Date.now() + clockOffset;
   const bustEvent = events.find((event): event is Extract<UiEvent, { type: "chaosBust" }> => event.type === "chaosBust");
@@ -223,7 +241,11 @@ export function playUiEventSounds(events: UiEvent[], clockOffset = 0): void {
     : undefined;
 
   for (const event of events) {
+    if (event.type === "roundWon" || event.type === "roundLost") {
+      stopNukeCountdownAudio();
+    }
     if (event.type === "chaos") {
+      if (event.kind === "nuke" && event.phase === "detonating") stopNukeCountdownAudio();
       const startsInMs = event.startsAt ? Math.max(0, event.startsAt - serverNow) : 0;
       playChaosEventSounds(event, startsInMs);
       if (event.phase !== "chooseTarget" && event.phase !== "chooseCard") {
@@ -268,117 +290,77 @@ export interface ChaosSoundCue {
 export function chaosSoundTimeline(event: Extract<UiEvent, { type: "chaos" }>): ChaosSoundCue[] {
   const cues: ChaosSoundCue[] = [];
   const at = (sound: SoundName, offsetMs = 0, level = 1) => cues.push({ sound, offsetMs, level });
-  if (event.kind === "throwup" && event.phase === "sequence") {
-    at("opening");
-    at("chaosThrowupCharge");
-    at("memeThrowup", 650);
-    at("chaosThrowupImpact", 880);
-    for (let index = 0; index < Math.min(24, event.amount ?? 0); index += 1) {
-      at("chaosThrowupCard", 1_100 + index * 90, Math.min(8, index + 1));
-    }
-    return cues;
-  }
 
-  if (event.kind === "steal") {
-    if (event.phase === "opening") {
-      if (event.targetIds?.length) {
-        at("chaosStealLock");
-      } else {
+  switch (event.kind) {
+    case "throwup":
+      if (event.phase === "sequence") {
         at("opening");
-        at("chaosStealCharge");
-        at("memeSteal", 650);
+        at("chaosThrowupCharge");
+        at("memeThrowup", 650);
+        at("chaosThrowupImpact", 880);
+        for (let index = 0; index < Math.min(24, event.amount ?? 0); index += 1) {
+          at("chaosThrowupCard", 1_100 + index * 90, Math.min(8, index + 1));
+        }
       }
-    } else if (event.phase === "sequence") {
-      at("chaosStealImpact");
-      at("memeStealExecute", 120);
-    }
-    return cues;
-  }
-
-  if (event.kind === "favor") {
-    if (event.phase === "opening") {
-      if (event.targetIds?.length) {
-        at("chaosFavorOpen");
-        at("memeFavorOpen", 150);
-      } else {
+      return cues;
+    case "steal":
+      if (event.phase === "opening") {
+        if (event.targetIds?.length) at("chaosStealLock");
+        else { at("opening"); at("chaosStealCharge"); at("memeSteal", 650); }
+      } else if (event.phase === "sequence") {
+        at("chaosStealImpact");
+        at("memeStealExecute", 120);
+      }
+      return cues;
+    case "favor":
+      if (event.phase === "opening") {
+        if (event.targetIds?.length) { at("chaosFavorOpen"); at("memeFavorOpen", 150); }
+        else { at("opening"); at("chaosFavorCharge"); at("memeFavor", 650); }
+      } else if (event.phase === "sequence") {
+        at("chaosFavorImpact");
+        at("memeFavorExecute", 120);
+      }
+      return cues;
+    case "peek":
+      if (event.phase === "opening") { at("opening"); at("chaosPeekPrelude"); }
+      else if (event.phase === "reveal") { at("chaosPeekReveal"); at("memePeek"); at("chaosPeekClose", 4_100); }
+      return cues;
+    case "timeskip":
+      if (event.phase === "opening") { at("batchFinale"); at("chaosTimeCharge"); at("memeTimeskip", 650); }
+      else if (event.phase === "autoplay") {
+        for (let index = 0; index < (event.targetIds?.length ?? 0); index += 1) {
+          at("chaosTimeStep", index * 1_000, Math.min(8, index + 1));
+        }
+      } else if (event.phase === "sequence") at("chaosTimeReturn");
+      return cues;
+    case "flashbang":
+      if (event.phase === "sequence") {
         at("opening");
-        at("chaosFavorCharge");
-        at("memeFavor", 650);
+        at("chaosFlashbangCharge");
+        at("memeFlashbang", 400);
+        at("chaosFlashbangImpact", 400);
+        at("chaosFlashbangSwap", 4_050);
       }
-    } else if (event.phase === "sequence") {
-      at("chaosFavorImpact");
-      at("memeFavorExecute", 120);
-    }
-    return cues;
+      return cues;
+    case "nuke":
+      if (event.phase === "opening") { at("batchFinale"); at("chaosNukeArm"); at("memeNuke"); }
+      else if (event.phase === "countdown") { at("memeNukeCountdown"); at("chaosNukeCountdownBed"); }
+      else if (event.phase === "detonating") { at("memeNukeDeath"); at("chaosNukeDetonate"); at("chaosNukeFinal", 1_900); }
+      return cues;
+    default:
+      return cues;
   }
-
-  if (event.kind === "peek") {
-    if (event.phase === "opening") {
-      at("opening");
-      at("chaosPeekPrelude");
-    } else if (event.phase === "reveal") {
-      at("chaosPeekReveal");
-      at("memePeek");
-      at("chaosPeekClose", 4_100);
-    }
-    return cues;
-  }
-
-  if (event.kind === "timeskip") {
-    if (event.phase === "opening") {
-      at("batchFinale");
-      at("chaosTimeCharge");
-      at("memeTimeskip", 650);
-    } else if (event.phase === "autoplay") {
-      for (let index = 0; index < (event.targetIds?.length ?? 0); index += 1) {
-        at("chaosTimeStep", index * 1_000, Math.min(8, index + 1));
-      }
-    } else if (event.phase === "sequence") {
-      at("chaosTimeReturn");
-    }
-    return cues;
-  }
-
-  if (event.kind === "flashbang" && event.phase === "sequence") {
-    at("opening");
-    at("chaosFlashbangCharge");
-    at("memeFlashbang", 400);
-    at("chaosFlashbangImpact", 400);
-    at("chaosFlashbangSwap", 4_050);
-    return cues;
-  }
-
-  if (event.kind === "nuke") {
-    if (event.phase === "opening") {
-      at("batchFinale");
-      at("chaosNukeArm");
-      at("memeNuke");
-    } else if (event.phase === "countdown") {
-      at("memeNukeCountdown");
-      at("chaosNukeCountdownBed");
-    } else if (event.phase === "detonating") {
-      at("memeNukeDeath");
-      at("chaosNukeDetonate");
-      at("chaosNukeFinal", 1_900);
-    }
-    return cues;
-  }
-
-  return cues;
 }
 
 function playChaosEventSounds(event: Extract<UiEvent, { type: "chaos" }>, startsInMs: number): void {
-  const at = (sound: SoundName, offsetMs = 0, level = 1) => playSoundAt(sound, startsInMs + offsetMs, level);
-
   const dramaticTimeline = chaosSoundTimeline(event);
   if (dramaticTimeline.length > 0 || DRAMATIC_CHAOS_KINDS.has(event.kind)) {
     for (const cue of dramaticTimeline) {
-      at(cue.sound, cue.offsetMs, cue.level);
+      playSoundAt(cue.sound, startsInMs + cue.offsetMs, cue.level);
     }
     return;
   }
-
-  at(event.kind === "nuke" ? "batchFinale" : "opening");
+  playSoundAt("opening", startsInMs, 1);
 }
 
 function playSoundAt(name: SoundName, startsInMs: number, level = 1): void {
@@ -389,13 +371,9 @@ function playSoundAt(name: SoundName, startsInMs: number, level = 1): void {
   const t = ctx.currentTime + Math.max(0.005, startsInMs / 1000);
   render(name, ctx, t, level);
 }
+
 export function playSound(name: SoundName, level = 1): void {
-  if (typeof window === "undefined" || isSoundMuted() || !audioAvailable()) return;
-  if (playClip(name, 0, level)) return;
-  const ctx = sharedAudioContext();
-  unlockAudio();
-  const t0 = ctx.currentTime + 0.005;
-  render(name, ctx, t0, level);
+  playSoundAt(name, 0, level);
 }
 
 function pitchedLevel(level: number): { level: number; ratio: number } {
@@ -403,116 +381,27 @@ function pitchedLevel(level: number): { level: number; ratio: number } {
   return { level: capped, ratio: 2 ** (((capped - 1) * 2) / 12) };
 }
 
-function dest(): AudioNode {
-  return sfxDestination();
-}
-
-/** A musical "tone" with attack/decay envelope, optional detune layer, and lowpass shaping. */
-function tone(
-  ctx: AudioContext,
-  start: number,
-  opts: {
-    freq: number;
-    dur: number;
-    type?: OscillatorType;
-    gain?: number;
-    detune?: number;
-    sweepTo?: number;
-    lp?: number;
-    attack?: number;
-  }
-): void {
-  const { freq, dur, type = "sine", gain = 0.25, detune = 0, sweepTo, lp = 6000, attack = 0.008 } = opts;
-  const osc = ctx.createOscillator();
-  const g = ctx.createGain();
-  const filter = ctx.createBiquadFilter();
-  filter.type = "lowpass";
-  filter.frequency.value = lp;
-  osc.type = type;
-  osc.frequency.setValueAtTime(freq, start);
-  if (sweepTo) osc.frequency.exponentialRampToValueAtTime(Math.max(20, sweepTo), start + dur);
-  if (detune) osc.detune.value = detune;
-  g.gain.setValueAtTime(0.0001, start);
-  g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), start + attack);
-  g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-  osc.connect(filter);
-  filter.connect(g);
-  g.connect(dest());
-  osc.start(start);
-  osc.stop(start + dur + 0.03);
-}
-
-const noiseBufferCache = new WeakMap<AudioContext, AudioBuffer>();
-
-function sharedNoiseBuffer(ctx: AudioContext): AudioBuffer {
-  let buf = noiseBufferCache.get(ctx);
-  if (buf) return buf;
-  const frames = Math.max(1, Math.floor(ctx.sampleRate));
-  buf = ctx.createBuffer(1, frames, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < frames; i++) {
-    data[i] = Math.random() * 2 - 1;
-  }
-  noiseBufferCache.set(ctx, buf);
-  return buf;
-}
-
-/** Short percussive noise burst (clap/snare-like). */
-function noise(
-  ctx: AudioContext,
-  start: number,
-  opts: { dur: number; gain?: number; lp?: number; hp?: number }
-): void {
-  const { dur, gain = 0.3, lp = 6000, hp = 200 } = opts;
-  const buf = sharedNoiseBuffer(ctx);
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  src.loop = dur > 1;
-  const hpF = ctx.createBiquadFilter();
-  hpF.type = "highpass";
-  hpF.frequency.value = hp;
-  const lpF = ctx.createBiquadFilter();
-  lpF.type = "lowpass";
-  lpF.frequency.value = lp;
-  const g = ctx.createGain();
-  g.gain.setValueAtTime(0.0001, start);
-  g.gain.exponentialRampToValueAtTime(gain, start + 0.005);
-  g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-  src.connect(hpF);
-  hpF.connect(lpF);
-  lpF.connect(g);
-  g.connect(dest());
-  const maxOffset = Math.max(0, buf.duration - Math.min(dur, buf.duration));
-  src.start(start, maxOffset > 0 ? Math.random() * maxOffset : 0, dur + 0.02);
-}
-
-function echoTone(
-  ctx: AudioContext,
-  start: number,
-  opts: Parameters<typeof tone>[2],
-  repeats = 3,
-  delay = 0.11,
-  decay = 0.52
-): void {
+function echoTone(ctx: AudioContext, start: number, opts: ToneOptions, repeats = 3, delay = 0.11, decay = 0.52): void {
   for (let index = 0; index < repeats; index += 1) {
-    tone(ctx, start + index * delay, {
-      ...opts,
-      gain: (opts.gain ?? 0.25) * decay ** index
-    });
+    tone(ctx, start + index * delay, { ...opts, gain: (opts.gain ?? 0.25) * decay ** index });
   }
 }
 
-// Small helpers for tasteful per-event variation. We keep musical intent intact
-// (same chord shape, same envelope feel) and only nudge cents/timing/volume so
-// repeated triggers don't feel like a soundboard.
-const rand = (min: number, max: number) => min + Math.random() * (max - min);
-const pick = <T,>(arr: readonly T[]): T => arr[Math.floor(Math.random() * arr.length)];
-
-// Declarative synth steps for deterministic cues (preserves exact tone/noise/echo parameters).
 type ToneStep = readonly ["t", number, number, number, OscillatorType, number, number?, number?, number?, number?];
 type NoiseStep = readonly ["n", number, number, number, number, number];
 type EchoStep = readonly ["e", number, number, number, OscillatorType, number, number, number, number, number, number?];
 type SoundStep = ToneStep | NoiseStep | EchoStep;
+
+const arpeggio = (
+  freqs: readonly number[],
+  start: number,
+  stepSec: number,
+  dur: number,
+  type: OscillatorType,
+  gain: number,
+  lp: number,
+  attack?: number
+): ToneStep[] => freqs.map((f, i) => ["t", start + i * stepSec, f, dur, type, gain, lp, undefined, attack]);
 
 const STATIC_RECIPES: Partial<Record<SoundName, readonly SoundStep[]>> = {
   turnAlert: [
@@ -549,9 +438,7 @@ const STATIC_RECIPES: Partial<Record<SoundName, readonly SoundStep[]>> = {
     ["n", 0.08, 0.06, 0.09, 2200, 8200]
   ],
   dealComplete: [
-    ["t", 0, 523, 0.3, "triangle", 0.14, 6000],
-    ["t", 0.07, 659, 0.3, "triangle", 0.14, 6000],
-    ["t", 0.14, 784, 0.3, "triangle", 0.14, 6000],
+    ...arpeggio([523, 659, 784], 0, 0.07, 0.3, "triangle", 0.14, 6000),
     ["t", 0.14, 1046, 0.42, "sine", 0.1, 7600]
   ],
   jumpIn: [
@@ -578,10 +465,7 @@ const STATIC_RECIPES: Partial<Record<SoundName, readonly SoundStep[]>> = {
   ],
   chaosFlashbangSwap: [
     ["n", 0, 0.28, 0.07, 420, 6800],
-    ["t", 0, 392, 0.36, "triangle", 0.045, 5800, undefined, 0.004],
-    ["t", 0.045, 523, 0.36, "triangle", 0.045, 5800, undefined, 0.004],
-    ["t", 0.09, 659, 0.36, "triangle", 0.045, 5800, undefined, 0.004],
-    ["t", 0.135, 988, 0.36, "triangle", 0.045, 5800, undefined, 0.004]
+    ...arpeggio([392, 523, 659, 988], 0, 0.045, 0.36, "triangle", 0.045, 5800, 0.004)
   ],
   chaosNukeArm: [
     ["t", 0, 38, 3.05, "sine", 0.075, 180, 56, 0.08],
@@ -590,10 +474,6 @@ const STATIC_RECIPES: Partial<Record<SoundName, readonly SoundStep[]>> = {
     ["t", 1.05, 610, 0.12, "square", 0.035, 2900, undefined, 0.003],
     ["t", 1.68, 700, 0.12, "square", 0.035, 2900, undefined, 0.003],
     ["t", 2.2, 790, 0.12, "square", 0.035, 2900, undefined, 0.003]
-  ],
-  chaosNukeCountdownBed: [
-    ["t", 0, 34, 39.9, "sine", 0.022, 150, 46, 0.3],
-    ["t", 30, 58, 9.8, "sawtooth", 0.02, 420, 128, 0.18]
   ],
   chaosNukeDetonate: [
     ["n", 0, 0.58, 0.18, 45, 9000],
@@ -640,19 +520,13 @@ const STATIC_RECIPES: Partial<Record<SoundName, readonly SoundStep[]>> = {
     ["t", 0.08, 72, 1.45, "sine", 0.11, 260, 48, 0.025]
   ],
   chaosFavorOpen: [
-    ["e", 0, 523, 0.3, "triangle", 0.07, 7200, 2, 0.16, 0.42],
-    ["e", 0.08, 659, 0.3, "triangle", 0.07, 7200, 2, 0.16, 0.42],
-    ["e", 0.16, 784, 0.3, "triangle", 0.07, 7200, 2, 0.16, 0.42],
-    ["e", 0.24, 1046, 0.3, "triangle", 0.07, 7200, 2, 0.16, 0.42],
-    ["e", 0.32, 1318, 0.3, "triangle", 0.07, 7200, 2, 0.16, 0.42],
+    ...[523, 659, 784, 1046, 1318].map((f, i): EchoStep => ["e", i * 0.08, f, 0.3, "triangle", 0.07, 7200, 2, 0.16, 0.42]),
     ["t", 0.35, 64, 1.1, "sine", 0.09, 240, 46, 0.02]
   ],
   chaosFavorImpact: [
     ["n", 0, 0.18, 0.13, 300, 5200],
     ["t", 0, 392, 0.62, "triangle", 0.075, 6500, undefined, 0.006],
-    ["t", 0.045, 523, 0.62, "sine", 0.075, 6500, undefined, 0.006],
-    ["t", 0.09, 659, 0.62, "sine", 0.075, 6500, undefined, 0.006],
-    ["t", 0.135, 988, 0.62, "sine", 0.075, 6500, undefined, 0.006],
+    ...arpeggio([523, 659, 988], 0.045, 0.045, 0.62, "sine", 0.075, 6500, 0.006),
     ["t", 0, 92, 0.64, "sine", 0.15, 320, 46, 0.004]
   ],
   chaosPeekPrelude: [
@@ -663,9 +537,7 @@ const STATIC_RECIPES: Partial<Record<SoundName, readonly SoundStep[]>> = {
   chaosPeekReveal: [
     ["n", 0, 0.16, 0.18, 1300, 10500],
     ["t", 0, 54, 1.15, "sine", 0.17, 240, 29, 0.004],
-    ["e", 0.18, 880, 0.3, "triangle", 0.06, 7600, 3, 0.17, 0.45],
-    ["e", 0.26, 1175, 0.3, "triangle", 0.06, 7600, 3, 0.17, 0.45],
-    ["e", 0.34, 1568, 0.3, "triangle", 0.06, 7600, 3, 0.17, 0.45]
+    ...[880, 1175, 1568].map((f, i): EchoStep => ["e", 0.18 + i * 0.08, f, 0.3, "triangle", 0.06, 7600, 3, 0.17, 0.45])
   ],
   chaosPeekClose: [
     ["n", 0, 0.09, 0.2, 1800, 10000],
@@ -675,117 +547,13 @@ const STATIC_RECIPES: Partial<Record<SoundName, readonly SoundStep[]>> = {
   chaosTimeReturn: [
     ["n", 0, 0.34, 0.18, 250, 7600],
     ["t", 0, 1400, 0.5, "sawtooth", 0.08, 3200, 96, 0.004],
-    ["t", 0.18, 392, 0.48, "triangle", 0.075, 6200],
-    ["t", 0.235, 523, 0.48, "triangle", 0.075, 6200],
-    ["t", 0.29, 659, 0.48, "triangle", 0.075, 6200],
-    ["t", 0.345, 784, 0.48, "triangle", 0.075, 6200],
+    ...arpeggio([392, 523, 659, 784], 0.18, 0.055, 0.48, "triangle", 0.075, 6200),
     ["t", 0.16, 62, 0.75, "sine", 0.17, 240, 31, 0.004]
   ],
-  memeFlashbang: [
-    ["n", 0, 0.35, 0.5, 200, 12000],
-    ["n", 0.08, 0.2, 0.3, 2000, 8000],
-    ["t", 0, 2000, 0.25, "sawtooth", 0.1, 3000, 300],
-    ["t", 0.02, 3500, 0.15, "square", 0.06, 4000, 500, undefined, -20]
-  ],
-  memeThrowup: [
-    ["t", 0, 200, 0.2, "square", 0.12, 1200, 80],
-    ["t", 0.1, 180, 0.2, "square", 0.12, 1200, 80],
-    ["t", 0.2, 160, 0.2, "square", 0.12, 1200, 80],
-    ["t", 0.3, 140, 0.2, "square", 0.12, 1200, 80],
-    ["n", 0.15, 0.25, 0.18, 100, 800]
-  ],
-  memeSteal: [
-    ["t", 0, 400, 0.08, "square", 0.14, 2000],
-    ["t", 0.07, 500, 0.08, "square", 0.16, 2200],
-    ["t", 0.14, 600, 0.08, "square", 0.18, 2400],
-    ["t", 0.21, 800, 0.14, "triangle", 0.12, 5000],
-    ["n", 0.05, 0.04, 0.08, 3000, 9000],
-    ["n", 0.18, 0.04, 0.08, 3000, 9000]
-  ],
-  memeFavor: [
-    ["t", 0, 500, 0.18, "triangle", 0.12, 4000, 750],
-    ["t", 0.12, 750, 0.16, "sine", 0.1, 3000, 400],
-    ["t", 0.22, 600, 0.18, "triangle", 0.12, 4000, 900],
-    ["t", 0.34, 900, 0.16, "sine", 0.1, 3000, 480],
-    ["t", 0.4, 700, 0.25, "sine", 0.08, 3500, 400]
-  ],
-  memePeek: [
-    ["n", 0, 0.06, 0.15, 1500, 7000],
-    ["t", 0.01, 260, 0.12, "square", 0.16, 1800],
-    ["t", 0.08, 320, 0.1, "square", 0.14, 2000],
-    ["t", 0.16, 220, 0.2, "triangle", 0.08, 1500],
-    ["t", 0.2, 180, 0.25, "sine", 0.06, 1200]
-  ],
-  memeVote: [
-    ["t", 0, 400, 0.05, "square", 0.08, 3000],
-    ["t", 0.06, 480, 0.05, "square", 0.08, 3000],
-    ["t", 0.12, 560, 0.05, "square", 0.08, 3000],
-    ["t", 0.18, 640, 0.05, "square", 0.08, 3000],
-    ["t", 0.24, 720, 0.05, "square", 0.08, 3000],
-    ["t", 0.35, 600, 0.18, "triangle", 0.14, 4000]
-  ],
-  memeTimeskip: [
-    ["t", 0, 600, 0.06, "triangle", 0.1, 4000],
-    ["t", 0.08, 500, 0.06, "triangle", 0.1, 4000],
-    ["t", 0.16, 400, 0.06, "triangle", 0.1, 4000],
-    ["t", 0.24, 300, 0.06, "triangle", 0.1, 4000],
-    ["t", 0.4, 1200, 0.15, "sine", 0.08, 5000]
-  ],
-  memeMirror: [
-    ["t", 0, 300, 0.06, "sine", 0.1, 3000],
-    ["t", 0.05, 300, 0.06, "sine", 0.08, 3000, undefined, undefined, -10],
-    ["t", 0.1, 300, 0.06, "sine", 0.06, 3000, undefined, undefined, 10],
-    ["t", 0.2, 600, 0.12, "triangle", 0.1, 4000],
-    ["n", 0.15, 0.08, 0.06, 3000, 10000]
-  ],
-  memePandemic: [
-    ["n", 0, 0.2, 0.15, 200, 3000],
-    ["t", 0, 250, 0.1, "square", 0.08, 1500],
-    ["t", 0.15, 220, 0.1, "square", 0.08, 1500],
-    ["t", 0.3, 190, 0.1, "square", 0.08, 1500]
-  ],
-  memeMagnet: [
-    ["t", 0, 150, 0.3, "sawtooth", 0.08, 2000, 600],
-    ["t", 0.15, 200, 0.2, "sine", 0.06, 3000, 500],
-    ["t", 0.35, 800, 0.08, "triangle", 0.12, 4000]
-  ],
-  memeJackpot: [
-    ["t", 0, 300, 0.05, "square", 0.1, 3500],
-    ["t", 0.07, 380, 0.05, "square", 0.1, 3500],
-    ["t", 0.14, 460, 0.05, "square", 0.1, 3500],
-    ["t", 0.21, 540, 0.05, "square", 0.1, 3500],
-    ["t", 0.28, 620, 0.05, "square", 0.1, 3500],
-    ["t", 0.35, 700, 0.05, "square", 0.1, 3500],
-    ["t", 0.5, 900, 0.2, "sine", 0.14, 5000]
-  ],
-  memeRoulette: [
-    ["t", 0, 200, 0.04, "square", 0.06, 2000],
-    ["t", 0.06, 320, 0.04, "square", 0.06, 2000],
-    ["t", 0.12, 440, 0.04, "square", 0.06, 2000],
-    ["t", 0.18, 560, 0.04, "square", 0.06, 2000],
-    ["t", 0.24, 300, 0.12, "triangle", 0.1, 3000]
-  ],
-  memeNuke: [
-    ["n", 0, 0.4, 0.35, 50, 12000],
-    ["t", 0, 40, 0.5, "sine", 0.2, 200],
-    ["t", 0.1, 60, 0.3, "sawtooth", 0.08, 500],
-    ["t", 0.4, 2000, 0.1, "sine", 0.06, 8000]
-  ],
   memeNukeDeath: [
-    ["t", 0, 988, 0.12, "square", 0.16, 2600, undefined, 0.002],
-    ["t", 0.075, 740, 0.12, "square", 0.146, 2600, undefined, 0.002],
-    ["t", 0.15, 554, 0.12, "square", 0.132, 2600, undefined, 0.002],
-    ["t", 0.225, 415, 0.12, "square", 0.118, 2600, undefined, 0.002],
-    ["t", 0.3, 311, 0.12, "square", 0.104, 2600, undefined, 0.002],
-    ["t", 0.375, 233, 0.12, "square", 0.09, 2600, undefined, 0.002],
+    ...[988, 740, 554, 415, 311, 233].map((f, i): ToneStep => ["t", i * 0.075, f, 0.12, "square", 0.16 - i * 0.014, 2600, undefined, 0.002]),
     ["n", 0.34, 0.12, 0.08, 800, 3200],
     ["t", 0.42, 123, 0.28, "square", 0.12, 1400, 82, 0.003]
-  ],
-  memeMime: [
-    ["t", 0, 500, 0.1, "triangle", 0.06, 3000],
-    ["t", 0.1, 550, 0.1, "triangle", 0.05, 3000],
-    ["t", 0.2, 600, 0.15, "sine", 0.08, 4000],
-    ["n", 0.18, 0.06, 0.05, 2000, 6000]
   ]
 };
 
@@ -808,14 +576,7 @@ function playRecipe(ctx: AudioContext, t: number, steps: readonly SoundStep[]): 
       echoTone(
         ctx,
         t + step[1],
-        {
-          freq: step[2],
-          dur: step[3],
-          type: step[4],
-          gain: step[5],
-          lp: step[6],
-          ...(step[10] !== undefined ? { detune: step[10] } : {})
-        },
+        { freq: step[2], dur: step[3], type: step[4], gain: step[5], lp: step[6], ...(step[10] !== undefined ? { detune: step[10] } : {}) },
         step[7],
         step[8],
         step[9]
@@ -832,9 +593,13 @@ function render(name: SoundName, ctx: AudioContext, t: number, level = 1): void 
   }
 
   switch (name) {
+    case "chaosNukeCountdownBed": {
+      tone(ctx, t, { freq: 34, dur: 39.9, type: "sine", gain: 0.022, lp: 150, sweepTo: 46, attack: 0.3, trackCancel: activeNukeBedHandles });
+      tone(ctx, t + 30, { freq: 58, dur: 9.8, type: "sawtooth", gain: 0.02, lp: 420, sweepTo: 128, attack: 0.18, trackCancel: activeNukeBedHandles });
+      break;
+    }
     case "turn": {
-      const motifs: Array<[number, number]> = [[523.25, 659.25], [587.33, 739.99], [493.88, 622.25]];
-      const [a, b] = pick(motifs);
+      const [a, b] = pick([[523.25, 659.25], [587.33, 739.99], [493.88, 622.25]] as const);
       const cents = rand(-6, 6);
       const vol = rand(0.2, 0.26);
       tone(ctx, t, { freq: a, dur: 0.18, type: "sine", gain: vol, lp: 4000, detune: cents });
@@ -850,9 +615,7 @@ function render(name: SoundName, ctx: AudioContext, t: number, level = 1): void 
       noise(ctx, t, { dur: rand(0.07, 0.11), gain: rand(0.36, 0.48), hp: crack ? 1600 : 900, lp: crack ? 8000 : 5500 });
       tone(ctx, t + 0.02, { freq: rand(400, 500), dur: 0.18, type: "sawtooth", gain: rand(0.2, 0.26), sweepTo: rand(150, 210), lp: 1800 });
       tone(ctx, t + rand(0.16, 0.2), { freq: rand(200, 240), dur: 0.18, type: "square", gain: rand(0.14, 0.18), lp: 1400 });
-      if (Math.random() < 0.4) {
-        tone(ctx, t + 0.32, { freq: rand(700, 900), dur: 0.07, type: "triangle", gain: 0.1, lp: 3500 });
-      }
+      if (Math.random() < 0.4) tone(ctx, t + 0.32, { freq: rand(700, 900), dur: 0.07, type: "triangle", gain: 0.1, lp: 3500 });
       break;
     }
     case "wild": {
@@ -863,7 +626,7 @@ function render(name: SoundName, ctx: AudioContext, t: number, level = 1): void 
       scale.forEach((f, i) => {
         tone(ctx, t + i * step, { freq: f * transpose * (1 + rand(-0.003, 0.003)), dur: 0.16, type: "sine", gain: rand(0.15, 0.2), lp: 5000 });
       });
-      const tail = scale[scale.length - 1] * transpose * (Math.random() < 0.5 ? 2 : 3);
+      const tail = scale[scale.length - 1]! * transpose * (Math.random() < 0.5 ? 2 : 3);
       tone(ctx, t + 0.2, { freq: tail, dur: rand(0.34, 0.46), type: "triangle", gain: rand(0.06, 0.1), lp: 6000 });
       break;
     }
@@ -943,17 +706,14 @@ function render(name: SoundName, ctx: AudioContext, t: number, level = 1): void 
       const { level: size, ratio } = pitchedLevel(level);
       const root = 523.25 * ratio;
       const grand = 0.18 + size * 0.02;
-      const run = [root * 0.5, root * 0.63, root * 0.75, root];
-      run.forEach((freq, i) => {
+      [root * 0.5, root * 0.63, root * 0.75, root].forEach((freq, i) => {
         tone(ctx, t + i * 0.05, { freq, dur: 0.12, type: "triangle", gain: 0.14 + i * 0.02, lp: 6000, attack: 0.004 });
       });
-      const chordStart = t + run.length * 0.05;
+      const chordStart = t + 0.2;
       [root, root * 1.25, root * 1.5, root * 2].forEach((freq, i) => {
         tone(ctx, chordStart, { freq, dur: 0.55 + i * 0.05, type: "triangle", gain: grand * (1 - i * 0.12), lp: 7500, detune: rand(-5, 5), attack: 0.006 });
       });
-      if (size >= 3) {
-        tone(ctx, chordStart, { freq: root * 0.5, dur: 0.6, type: "sine", gain: grand * 0.5, lp: 3000 });
-      }
+      if (size >= 3) tone(ctx, chordStart, { freq: root * 0.5, dur: 0.6, type: "sine", gain: grand * 0.5, lp: 3000 });
       tone(ctx, chordStart + 0.06, { freq: root * 3, dur: 0.5, type: "sine", gain: 0.07 + size * 0.008, lp: 9000 });
       tone(ctx, chordStart + 0.12, { freq: root * 4, dur: 0.4, type: "sine", gain: 0.05, lp: 9500 });
       noise(ctx, t, { dur: 0.1, gain: 0.08, hp: 3000, lp: 9000 });
@@ -997,9 +757,7 @@ function render(name: SoundName, ctx: AudioContext, t: number, level = 1): void 
       const root = deep ? rand(95, 115) : rand(120, 140);
       tone(ctx, t, { freq: root, dur: 0.28, type: "sawtooth", gain: rand(0.28, 0.34), sweepTo: root * 0.5, lp: 700 });
       tone(ctx, t + rand(0.04, 0.07), { freq: root * 0.66, dur: 0.32, type: "square", gain: rand(0.16, 0.2), lp: 600 });
-      if (Math.random() < 0.35) {
-        tone(ctx, t + 0.02, { freq: rand(180, 240), dur: 0.18, type: "square", gain: 0.08, lp: 1800, detune: 14 });
-      }
+      if (Math.random() < 0.35) tone(ctx, t + 0.02, { freq: rand(180, 240), dur: 0.18, type: "square", gain: 0.08, lp: 1800, detune: 14 });
       break;
     }
     case "skip": {
@@ -1027,19 +785,10 @@ function render(name: SoundName, ctx: AudioContext, t: number, level = 1): void 
       noise(ctx, t + 0.34, { dur: 0.16, gain: 0.08, hp: 2600, lp: 8500 });
       break;
     }
-    case "uiHover": {
-      const root = pick([1480, 1568, 1660, 1760]);
-      tone(ctx, t, { freq: root, dur: 0.06, type: "sine", gain: rand(0.045, 0.07), lp: 7000, attack: 0.003 });
-      tone(ctx, t + 0.008, { freq: root * 1.5, dur: 0.05, type: "triangle", gain: rand(0.02, 0.035), lp: 8000 });
+    case "uiHover":
+    case "uiClick":
+      renderUiSound(name, ctx, t);
       break;
-    }
-    case "uiClick": {
-      noise(ctx, t, { dur: 0.025, gain: rand(0.18, 0.24), hp: 3200, lp: 9000 });
-      const root = pick([880, 988, 1046, 1175]);
-      tone(ctx, t + 0.005, { freq: root, dur: 0.09, type: "triangle", gain: rand(0.14, 0.18), lp: 5500, attack: 0.003 });
-      tone(ctx, t + 0.012, { freq: root * 2, dur: 0.16, type: "sine", gain: rand(0.06, 0.09), lp: 7500 });
-      break;
-    }
     case "chaosThrowupCard": {
       const { ratio } = pitchedLevel(level);
       tone(ctx, t, { freq: 150 * ratio, dur: 0.09, type: "triangle", gain: 0.075, sweepTo: 82 * ratio, lp: 1300, attack: 0.002 });
@@ -1059,14 +808,6 @@ function render(name: SoundName, ctx: AudioContext, t: number, level = 1): void 
       noise(ctx, t, { dur: 0.12, gain: 0.15, hp: 900, lp: 8800 });
       tone(ctx, t, { freq: 110 * ratio, dur: 0.45, type: "sine", gain: 0.15, sweepTo: 46 * ratio, lp: 420, attack: 0.004 });
       echoTone(ctx, t + 0.04, { freq: 920 * ratio, dur: 0.13, type: "triangle", gain: 0.07, lp: 6500 }, 3, 0.1, 0.45);
-      break;
-    }
-    case "memeChaos": {
-      for (let i = 0; i < 8; i += 1) {
-        tone(ctx, t + i * 0.04, { freq: 300 + Math.random() * 400, dur: 0.04, type: "sawtooth", gain: 0.06, lp: 5000 });
-      }
-      noise(ctx, t, { dur: 0.35, gain: 0.2, hp: 500, lp: 9000 });
-      tone(ctx, t + 0.3, { freq: 800, dur: 0.12, type: "sine", gain: 0.1, sweepTo: 200, lp: 3000 });
       break;
     }
   }

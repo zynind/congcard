@@ -6,8 +6,8 @@ import dynamic from "next/dynamic";
 import { AnimatePresence, m as motion } from "framer-motion";
 import { useTranslations } from "next-intl";
 import { Client, Room } from "@colyseus/sdk";
-import type { Card, ChaosSelectableCard, Color, EmoteMessage, GameSnapshot, GameSnapshotDelta, ParticipantRole, RoomSettings } from "@congcard/shared";
-import { AVATARS, getChaosSpecialSpawnMode, getChaosSpecialSpawnPercent, supportsTeams, TEAM_PLAYER_COUNT } from "@congcard/shared";
+import type { Card, ChaosSelectableCard, Color, EmoteMessage, GameSnapshot, GameSnapshotDelta, ParticipantRole, RoomSettings } from "@congcard/shared/protocol";
+import { AVATARS, getChaosSpecialSpawnMode, getChaosSpecialSpawnPercent, supportsTeams, TEAM_PLAYER_COUNT } from "@congcard/shared/protocol";
 import {
   Accessibility,
   Bot,
@@ -42,19 +42,14 @@ import { useNowAt, useSecondsLeft } from "@/lib/useNow";
 import { ChallengeModal } from "./ChallengeModal";
 import { CardView } from "./CardView";
 import { ColorPicker } from "./ColorPicker";
-import { FlipTransitionLayer } from "./FlipTransitionLayer";
 import { HandSwapPanel } from "./HandSwapPanel";
 import { LanguageToggle } from "./LanguageToggle";
 import { MusicLayer } from "./MusicLayer";
 import { AudioControls } from "./AudioControls";
-import { RoundEndOverlay } from "./RoundEndOverlay";
-import { RoundDealBoard } from "./RoundDealBoard";
-import { RulesModal } from "./RulesModal";
 import { TableScene } from "./TableScene";
 import { TurnBanner } from "./TurnBanner";
 import { TurnAlertLayer } from "./TurnAlertLayer";
 import { NotifyToggle } from "./NotifyToggle";
-import { CardsModal } from "./CardsModal";
 import { UnoButton } from "./UnoButton";
 import { useGraphicsPreset } from "./AnimationProvider";
 import type { BatchShortcutCommand } from "./BatchSelector";
@@ -63,6 +58,11 @@ import { ReactionAnnouncer, ReactionBubble, ReactionMenu, useReactionSender, typ
 import { TeamBadge, TEAMS, teamLetter } from "./TeamBadge";
 import { unlockSound } from "@/lib/sound";
 
+const CardsModal = dynamic(() => import("./CardsModal").then((m) => ({ default: m.CardsModal })));
+const RulesModal = dynamic(() => import("./RulesModal").then((m) => ({ default: m.RulesModal })));
+const RoundDealBoard = dynamic(() => import("./RoundDealBoard").then((m) => ({ default: m.RoundDealBoard })));
+const RoundEndOverlay = dynamic(() => import("./RoundEndOverlay").then((m) => ({ default: m.RoundEndOverlay })));
+const FlipTransitionLayer = dynamic(() => import("./FlipTransitionLayer").then((m) => ({ default: m.FlipTransitionLayer })));
 const FlightLayer = dynamic(() => import("./FlightLayer").then((m) => ({ default: m.FlightLayer })));
 const GameEventOverlay = dynamic(() => import("./GameEventOverlay").then((m) => ({ default: m.GameEventOverlay })));
 const Hand = dynamic(() => import("./Hand").then((m) => ({ default: m.Hand })));
@@ -336,7 +336,9 @@ export function RoomClient({ code }: RoomClientProps) {
   return (
     <main className={`app-shell py-3 md:py-5 ${snapshot?.settings.modeId === "flip" ? `flip-${snapshot.flipSide ?? "light"}` : ""}`}>
       <MusicLayer snapshot={snapshot} />
-      {snapshot ? <FlipTransitionLayer snapshot={snapshot} /> : null}
+      {snapshot?.settings.modeId === "flip" ? (
+        <Suspense fallback={null}><FlipTransitionLayer snapshot={snapshot} /></Suspense>
+      ) : null}
       <header className={`room-header mb-3 ${snapshot && snapshot.phase !== "lobby" ? "is-playing" : ""}`}>
         <div className="room-title-row">
           <img src="/icon.svg" alt="" className="h-11 w-11 rounded-xl" />
@@ -402,21 +404,29 @@ export function RoomClient({ code }: RoomClientProps) {
 
       <ErrorToast />
 
-      <RulesModal open={showRules} onClose={() => setShowRules(false)} settings={snapshot?.settings} />
-      <CardsModal
-        key={`${localModeId || snapshot?.settings.modeId || "standard"}-${snapshot?.settings.deckBoxes ?? 1}`}
-        open={showCards}
-        onClose={() => setShowCards(false)}
-        modeId={localModeId || snapshot?.settings.modeId || "standard"}
-        settings={snapshot?.settings}
-      />
+      {showRules ? (
+        <Suspense fallback={null}>
+          <RulesModal open={showRules} onClose={() => setShowRules(false)} settings={snapshot?.settings} />
+        </Suspense>
+      ) : null}
+      {showCards ? (
+        <Suspense fallback={null}>
+          <CardsModal
+            key={`${localModeId || snapshot?.settings.modeId || "standard"}-${snapshot?.settings.deckBoxes ?? 1}`}
+            open={showCards}
+            onClose={() => setShowCards(false)}
+            modeId={localModeId || snapshot?.settings.modeId || "standard"}
+            settings={snapshot?.settings}
+          />
+        </Suspense>
+      ) : null}
 
       {!snapshot ? (
         <div className="panel grid min-h-[420px] place-items-center p-6 text-[var(--muted)]">{t("room.connecting")}</div>
       ) : snapshot.phase === "lobby" ? (
         <Lobby snapshot={snapshot} code={code} send={send} localModeId={localModeId} setLocalModeId={setLocalModeId} />
       ) : snapshot.phase === "dealing" ? (
-        <RoundDealBoard snapshot={snapshot} send={send} />
+        <Suspense fallback={null}><RoundDealBoard snapshot={snapshot} send={send} /></Suspense>
       ) : (
         <Board
           snapshot={snapshot}
@@ -1255,15 +1265,16 @@ export function Board({
     }
   }, [finished, isPlayer, playerAway, selectedCard, setSelectedCard, snapshot]);
 
-  function play(card: Card) {
+  // Stable callback refs keep memoized FanCard and RoundTable children from
+  // re-rendering on unrelated snapshot updates such as ping ticks.
+  const playActionRef = useRef((_card: Card) => {});
+  playActionRef.current = (card: Card) => {
     if (!isPlayer || finished || playerAway || eventLocked || batchSelecting || batchResolving || drawResolving || effectBlocking) {
       return;
     }
 
     const playable = playableCardInHand(snapshot, card);
-    if (!playable) {
-      return;
-    }
+    if (!playable) return;
 
     if (needsColor(playable)) {
       setSelectedCard(playable);
@@ -1271,7 +1282,8 @@ export function Board({
     }
 
     send("game.playCard", { cardId: playable.id });
-  }
+  };
+  const play = useCallback((card: Card) => playActionRef.current(card), []);
 
   function chooseColor(color: Color) {
     if (eventLocked || playerAway || batchResolving || drawResolving || effectBlocking) {
@@ -1288,7 +1300,8 @@ export function Board({
     setSelectedCard(null);
   }
 
-  function playBatch(cards: Card[], declaredColor?: Color) {
+  const playBatchRef = useRef((_cards: Card[], _declaredColor?: Color) => {});
+  playBatchRef.current = (cards: Card[], declaredColor?: Color) => {
     if (!isPlayer || finished || playerAway || eventLocked || batchResolving || drawResolving || effectBlocking) {
       return;
     }
@@ -1297,7 +1310,10 @@ export function Board({
       cardIds: cards.map((card) => card.id),
       ...(declaredColor ? { declaredColor } : {})
     });
-  }
+  };
+  const playBatch = useCallback((cards: Card[], declaredColor?: Color) => playBatchRef.current(cards, declaredColor), []);
+  const handleDraw = useCallback(() => send("game.drawCard"), [send]);
+  const handlePassDrawn = useCallback(() => send("game.playDrawn", { play: false }), [send]);
 
   return (
     <>
@@ -1313,7 +1329,7 @@ export function Board({
       <section className={`board${selfColorDraw ? " board--color-draw" : ""}`}>
         <TableScene snapshot={snapshot} />
         <div className="board-zone relative">
-          <Suspense fallback={null}><RoundTable snapshot={snapshot} isMyTurn={isMyTurn} canDraw={canDraw} onDraw={() => send("game.drawCard")} /></Suspense>
+          <Suspense fallback={null}><RoundTable snapshot={snapshot} isMyTurn={isMyTurn} canDraw={canDraw} onDraw={handleDraw} /></Suspense>
           {snapshot.pendingDraw ? <DrawProgress snapshot={snapshot} /> : null}
           {snapshot.pendingChaos ? <ChaosChoicePanel snapshot={snapshot} send={send} /> : null}
           <HandSwapPanel snapshot={snapshot} send={send} />
@@ -1391,7 +1407,7 @@ export function Board({
                     onPlay={play}
                     onPlayBatch={playBatch}
                     onBatchSelectionChange={setBatchSelecting}
-                    onPassDrawn={() => send("game.playDrawn", { play: false })}
+                    onPassDrawn={handlePassDrawn}
                   />
                 </Suspense>
               </>
@@ -1406,7 +1422,11 @@ export function Board({
       <TurnBanner />
       <TurnAlertLayer isMyTurn={isMyTurn} isAway={playerAway} roomCode={snapshot.code} />
       <Suspense fallback={null}><GameEventOverlay /></Suspense>
-      <RoundEndOverlay snapshot={snapshot} send={send} onLeave={onLeave} reactions={reactions} />
+      {snapshot.phase === "roundEnd" || snapshot.phase === "gameEnd" ? (
+        <Suspense fallback={null}>
+          <RoundEndOverlay snapshot={snapshot} send={send} onLeave={onLeave} reactions={reactions} />
+        </Suspense>
+      ) : null}
       <AnimatePresence>
         {selectedCard ? <ColorPicker disabled={eventLocked} flipSide={snapshot.flipSide} onPick={chooseColor} onCancel={() => setSelectedCard(null)} /> : null}
       </AnimatePresence>

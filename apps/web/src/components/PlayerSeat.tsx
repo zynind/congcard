@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslations } from "next-intl";
-import type { OpponentCardFace, PublicPlayer } from "@congcard/shared";
+import type { OpponentCardFace, PublicPlayer } from "@congcard/shared/protocol";
 import { anchorRef } from "@/lib/anchors";
 import { useRoomStore } from "@/lib/store";
-import { useNow } from "@/lib/useNow";
+import { useNowAt } from "@/lib/useNow";
 import { Avatar } from "./Avatar";
 import { CardView } from "./CardView";
 import { PingBadge } from "./PingBadge";
@@ -17,18 +17,25 @@ interface PlayerSeatProps {
   active?: boolean;
   isSelf?: boolean;
   oneOpen?: boolean;
+  selfTeam?: number | null;
+  swapping?: boolean;
   turnDeadline?: number;
   turnTimeoutSec?: number;
-  onOppositeEnter?: () => void;
+  onOppositeEnter?: (playerId: string) => void;
   onOppositeLeave?: () => void;
-  onOppositeToggle?: () => void;
+  onOppositeToggle?: (playerId: string) => void;
 }
 
-export function PlayerSeat({
+const TIMER_RADIUS = 26;
+const TIMER_CIRCUMFERENCE = 2 * Math.PI * TIMER_RADIUS;
+
+export const PlayerSeat = memo(function PlayerSeat({
   player,
   active,
   isSelf,
   oneOpen,
+  selfTeam: selfTeamProp,
+  swapping: swappingProp,
   turnDeadline,
   turnTimeoutSec,
   onOppositeEnter,
@@ -38,8 +45,16 @@ export function PlayerSeat({
   const t = useTranslations();
   const prevCount = useRef<number | null>(null);
   const [shaking, setShaking] = useState(false);
-  const selfTeam = useRoomStore((state) => state.snapshot?.players.find((item) => item.id === state.snapshot?.self?.id)?.team);
-  const swapping = useRoomStore((state) => Boolean(state.snapshot?.pendingHandSwap));
+  // When RoundTable passes selfTeam/swapping as props, these selectors short-circuit
+  // in O(1) so seats do not re-render on unrelated store updates; standalone tests still read the store.
+  const selfTeam = useRoomStore((state) =>
+    selfTeamProp !== undefined
+      ? (selfTeamProp ?? undefined)
+      : state.snapshot?.players.find((item) => item.id === state.snapshot?.self?.id)?.team
+  );
+  const swapping = useRoomStore((state) =>
+    swappingProp !== undefined ? swappingProp : Boolean(state.snapshot?.pendingHandSwap)
+  );
   const wasSwapping = useRef(swapping);
 
   const cardCount = player?.cardCount ?? 0;
@@ -70,27 +85,28 @@ export function PlayerSeat({
   const busted = Boolean(player.chaosBusted);
   const seatActive = Boolean(active && !finished);
   const partner = !isSelf && player.team !== undefined && player.team === selfTeam;
+  const playerId = player.id;
 
   return (
     <div
-      ref={anchorRef(`seat:${player.id}`)}
+      ref={anchorRef(`seat:${playerId}`)}
       className={`tableseat ${seatActive ? "active" : ""} ${oneOpen && !finished && !partner ? "pulse-red" : ""} ${
         !player.connected ? "offline" : player.away ? "away" : ""
       } ${busted ? "busted" : ""} ${shaking ? "shake" : ""}`}
-      onMouseEnter={onOppositeEnter}
+      onMouseEnter={onOppositeEnter ? () => onOppositeEnter(playerId) : undefined}
       onMouseLeave={onOppositeLeave}
-      onClick={onOppositeToggle}
+      onClick={onOppositeToggle ? () => onOppositeToggle(playerId) : undefined}
       onKeyDown={(event) => {
         if (onOppositeToggle && (event.key === "Enter" || event.key === " ")) {
           event.preventDefault();
-          onOppositeToggle();
+          onOppositeToggle(playerId);
         }
       }}
       role={onOppositeToggle ? "button" : undefined}
       tabIndex={onOppositeToggle ? 0 : undefined}
       aria-label={onOppositeToggle ? `${player.nickname}, ${player.cardCount} cards` : undefined}
     >
-      <ReactionBubble playerId={player.id} />
+      <ReactionBubble playerId={playerId} />
       <div className="relative mx-auto h-14 w-14">
         {seatActive && turnDeadline && turnTimeoutSec ? <TimerRing deadline={turnDeadline} totalSec={turnTimeoutSec} /> : null}
         <Avatar
@@ -142,31 +158,39 @@ export function PlayerSeat({
       {player.connected && player.away ? <div className="mt-0.5 text-center text-[10px] font-bold text-[var(--gold)]">{t("lobby.away")}</div> : null}
     </div>
   );
-}
+});
 
 function TimerRing({ deadline, totalSec }: { deadline: number; totalSec: number }) {
-  // Ten steps a second move the end by about a pixel; a transition in between would repaint every frame.
-  const now = useNow(100);
+  // Wakes only once when entering the 5-second urgent threshold; CSS drives smooth drain.
+  const now = useNowAt(deadline - 5_000, deadline);
+  const totalMs = Math.max(1, totalSec * 1000);
   const remaining = Math.max(0, deadline - now);
-  const fraction = Math.min(1, remaining / (totalSec * 1000));
-  const radius = 26;
-  const circumference = 2 * Math.PI * radius;
-  const urgent = remaining < 5000;
+  const startOffset = TIMER_CIRCUMFERENCE * (1 - Math.min(1, remaining / totalMs));
+  const urgent = remaining < 5_000;
 
   return (
     <svg className="absolute inset-0 h-14 w-14 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
-      <circle cx="28" cy="28" r={radius} fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="3" />
+      <circle cx="28" cy="28" r={TIMER_RADIUS} fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="3" />
       <circle
+        key={deadline}
         cx="28"
         cy="28"
-        r={radius}
+        r={TIMER_RADIUS}
         fill="none"
         stroke={urgent ? "var(--red)" : "var(--gold)"}
         strokeWidth="3"
         strokeLinecap="round"
-        strokeDasharray={circumference}
-        strokeDashoffset={circumference * (1 - fraction)}
-        style={{ transition: "stroke 300ms ease" }}
+        strokeDasharray={TIMER_CIRCUMFERENCE}
+        strokeDashoffset={startOffset}
+        className="timer-ring-progress"
+        style={
+          {
+            "--timer-from": startOffset,
+            "--timer-to": TIMER_CIRCUMFERENCE,
+            "--timer-dur": `${remaining}ms`,
+            transition: "stroke 300ms ease"
+          } as CSSProperties
+        }
       />
     </svg>
   );

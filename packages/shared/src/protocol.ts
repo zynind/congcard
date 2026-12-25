@@ -677,18 +677,8 @@ export interface GameSnapshotDelta {
 const SNAPSHOT_ACTION_LOG_LIMIT = 30;
 const SNAPSHOT_PRESENTATION_EVENT_LIMIT = 32;
 
-function applyOptionalField<T extends object, K extends keyof T>(
-  target: T,
-  key: K,
-  value: T[K] | null | undefined
-): void {
-  if (value === undefined) return;
-  if (value === null) {
-    delete target[key];
-  } else {
-    target[key] = value;
-  }
-}
+const getCardId = (card: Card): string => card.id;
+const getTrackingId = (face: OpponentCardFace): string => face.trackingId;
 
 function applyListPatch<T>(
   base: readonly T[],
@@ -696,21 +686,45 @@ function applyListPatch<T>(
   add: readonly T[] | undefined,
   getId: (item: T) => string
 ): T[] {
+  const baseLen = base.length;
   const addLen = add?.length ?? 0;
   const remLen = remove?.length ?? 0;
 
   if (remLen === 0) {
     if (addLen === 0) return base.slice();
-    const out = new Array<T>(base.length + addLen);
-    for (let i = 0; i < base.length; i += 1) out[i] = base[i]!;
-    for (let i = 0; i < addLen; i += 1) out[base.length + i] = add![i]!;
+    const out = new Array<T>(baseLen + addLen);
+    for (let i = 0; i < baseLen; i += 1) out[i] = base[i]!;
+    for (let i = 0; i < addLen; i += 1) out[baseLen + i] = add![i]!;
     return out;
   }
 
   if (remLen === 1) {
     const rmId = remove![0]!;
+    let rmIdx = -1;
+    for (let i = 0; i < baseLen; i += 1) {
+      if (getId(base[i]!) === rmId) {
+        rmIdx = i;
+        break;
+      }
+    }
+    if (rmIdx >= 0) {
+      let hasDup = false;
+      for (let i = rmIdx + 1; i < baseLen; i += 1) {
+        if (getId(base[i]!) === rmId) {
+          hasDup = true;
+          break;
+        }
+      }
+      if (!hasDup) {
+        const out = new Array<T>(baseLen - 1 + addLen);
+        for (let i = 0; i < rmIdx; i += 1) out[i] = base[i]!;
+        for (let i = rmIdx + 1; i < baseLen; i += 1) out[i - 1] = base[i]!;
+        for (let i = 0; i < addLen; i += 1) out[baseLen - 1 + i] = add![i]!;
+        return out;
+      }
+    }
     const out: T[] = [];
-    for (let i = 0; i < base.length; i += 1) {
+    for (let i = 0; i < baseLen; i += 1) {
       const item = base[i]!;
       if (getId(item) !== rmId) out.push(item);
     }
@@ -720,7 +734,7 @@ function applyListPatch<T>(
 
   const removeSet = new Set(remove);
   const out: T[] = [];
-  for (let i = 0; i < base.length; i += 1) {
+  for (let i = 0; i < baseLen; i += 1) {
     const item = base[i]!;
     if (!removeSet.has(getId(item))) out.push(item);
   }
@@ -729,51 +743,61 @@ function applyListPatch<T>(
 }
 
 function appendBounded<T>(base: readonly T[], extra: readonly T[], limit: number): T[] {
-  const total = base.length + extra.length;
+  const baseLen = base.length;
+  const extraLen = extra.length;
+  const total = baseLen + extraLen;
   if (total <= limit) {
     const out = new Array<T>(total);
-    for (let i = 0; i < base.length; i += 1) out[i] = base[i]!;
-    for (let i = 0; i < extra.length; i += 1) out[base.length + i] = extra[i]!;
+    for (let i = 0; i < baseLen; i += 1) out[i] = base[i]!;
+    for (let i = 0; i < extraLen; i += 1) out[baseLen + i] = extra[i]!;
     return out;
   }
-  if (extra.length >= limit) {
-    return extra.slice(extra.length - limit);
+  if (extraLen >= limit) {
+    return extra.slice(extraLen - limit);
   }
-  const keepBase = limit - extra.length;
-  const baseStart = base.length - keepBase;
+  const keepBase = limit - extraLen;
+  const baseStart = baseLen - keepBase;
   const out = new Array<T>(limit);
   for (let i = 0; i < keepBase; i += 1) out[i] = base[baseStart + i]!;
-  for (let i = 0; i < extra.length; i += 1) out[keepBase + i] = extra[i]!;
+  for (let i = 0; i < extraLen; i += 1) out[keepBase + i] = extra[i]!;
   return out;
 }
 
 function applyPlayerPatch(player: PublicPlayer, patch: PlayerDelta): PublicPlayer {
-  const nextPlayer: PublicPlayer = { ...player };
-  if (patch.nickname !== undefined) nextPlayer.nickname = patch.nickname;
-  if (patch.avatarId !== undefined) nextPlayer.avatarId = patch.avatarId;
-  if (patch.seat !== undefined) nextPlayer.seat = patch.seat;
-  if (patch.cardCount !== undefined) nextPlayer.cardCount = patch.cardCount;
-  if (patch.score !== undefined) nextPlayer.score = patch.score;
-  if (patch.connected !== undefined) nextPlayer.connected = patch.connected;
-  if (patch.away !== undefined) nextPlayer.away = patch.away;
-  if (patch.isHost !== undefined) nextPlayer.isHost = patch.isHost;
-  if (patch.ready !== undefined) nextPlayer.ready = patch.ready;
-  if (patch.calledOne !== undefined) nextPlayer.calledOne = patch.calledOne;
-  if (patch.autoPlay !== undefined) nextPlayer.autoPlay = patch.autoPlay;
-  if (patch.missedDisconnectedTurns !== undefined) nextPlayer.missedDisconnectedTurns = patch.missedDisconnectedTurns;
-  if (patch.ping !== undefined) nextPlayer.ping = patch.ping;
-  applyOptionalField(nextPlayer, "finishedRank", patch.finishedRank);
-  applyOptionalField(nextPlayer, "chaosBusted", patch.chaosBusted);
-  applyOptionalField(nextPlayer, "team", patch.team);
+  const nextPlayer: PublicPlayer = {
+    id: player.id,
+    nickname: patch.nickname !== undefined ? patch.nickname : player.nickname,
+    avatarId: patch.avatarId !== undefined ? patch.avatarId : player.avatarId,
+    seat: patch.seat !== undefined ? patch.seat : player.seat,
+    cardCount: patch.cardCount !== undefined ? patch.cardCount : player.cardCount,
+    score: patch.score !== undefined ? patch.score : player.score,
+    connected: patch.connected !== undefined ? patch.connected : player.connected,
+    away: patch.away !== undefined ? patch.away : player.away,
+    isHost: patch.isHost !== undefined ? patch.isHost : player.isHost,
+    ready: patch.ready !== undefined ? patch.ready : player.ready,
+    calledOne: patch.calledOne !== undefined ? patch.calledOne : player.calledOne,
+    autoPlay: patch.autoPlay !== undefined ? patch.autoPlay : player.autoPlay,
+    missedDisconnectedTurns:
+      patch.missedDisconnectedTurns !== undefined ? patch.missedDisconnectedTurns : player.missedDisconnectedTurns,
+    ping: patch.ping !== undefined ? patch.ping : player.ping
+  };
+  const finishedRank = patch.finishedRank !== undefined ? patch.finishedRank : player.finishedRank;
+  if (finishedRank != null) nextPlayer.finishedRank = finishedRank;
+  const chaosBusted = patch.chaosBusted !== undefined ? patch.chaosBusted : player.chaosBusted;
+  if (chaosBusted != null) nextPlayer.chaosBusted = chaosBusted;
+  const team = patch.team !== undefined ? patch.team : player.team;
+  if (team != null) nextPlayer.team = team;
   if (patch.oppositeHand !== undefined) {
-    applyOptionalField(nextPlayer, "oppositeHand", patch.oppositeHand);
-  } else if (patch.oppositeHandPatch && nextPlayer.oppositeHand) {
+    if (patch.oppositeHand !== null) nextPlayer.oppositeHand = patch.oppositeHand;
+  } else if (patch.oppositeHandPatch && player.oppositeHand) {
     nextPlayer.oppositeHand = applyListPatch(
-      nextPlayer.oppositeHand,
+      player.oppositeHand,
       patch.oppositeHandPatch.remove,
       patch.oppositeHandPatch.add,
-      (face) => face.trackingId
+      getTrackingId
     );
+  } else if (player.oppositeHand !== undefined) {
+    nextPlayer.oppositeHand = player.oppositeHand;
   }
   return nextPlayer;
 }
@@ -789,35 +813,48 @@ export function applySnapshotDelta(base: GameSnapshot | null, delta: GameSnapsho
   } else if (delta.playerPatches && delta.playerPatches.length > 0) {
     const patches = delta.playerPatches;
     const basePlayers = base.players;
-    const nextPlayers = new Array<PublicPlayer>(basePlayers.length);
+    const pLen = basePlayers.length;
     if (patches.length === 1) {
       const single = patches[0]!;
       const singleId = single.id;
-      for (let i = 0; i < basePlayers.length; i += 1) {
-        const player = basePlayers[i]!;
-        nextPlayers[i] = player.id === singleId ? applyPlayerPatch(player, single) : player;
+      const nextPlayers = basePlayers.slice();
+      for (let i = 0; i < pLen; i += 1) {
+        if (basePlayers[i]!.id === singleId) {
+          nextPlayers[i] = applyPlayerPatch(basePlayers[i]!, single);
+          break;
+        }
       }
+      players = nextPlayers;
     } else if (patches.length === 2) {
       const p0 = patches[0]!;
       const p1 = patches[1]!;
-      for (let i = 0; i < basePlayers.length; i += 1) {
+      const nextPlayers = basePlayers.slice();
+      let found = 0;
+      for (let i = 0; i < pLen; i += 1) {
         const player = basePlayers[i]!;
-        nextPlayers[i] =
-          player.id === p0.id ? applyPlayerPatch(player, p0) : player.id === p1.id ? applyPlayerPatch(player, p1) : player;
+        if (player.id === p0.id) {
+          nextPlayers[i] = applyPlayerPatch(player, p0);
+          if (++found === 2) break;
+        } else if (player.id === p1.id) {
+          nextPlayers[i] = applyPlayerPatch(player, p1);
+          if (++found === 2) break;
+        }
       }
+      players = nextPlayers;
     } else {
       const patchById = new Map<string, PlayerDelta>();
       for (let i = 0; i < patches.length; i += 1) {
         const patch = patches[i]!;
         patchById.set(patch.id, patch);
       }
-      for (let i = 0; i < basePlayers.length; i += 1) {
+      const nextPlayers = new Array<PublicPlayer>(pLen);
+      for (let i = 0; i < pLen; i += 1) {
         const player = basePlayers[i]!;
         const patch = patchById.get(player.id);
         nextPlayers[i] = patch ? applyPlayerPatch(player, patch) : player;
       }
+      players = nextPlayers;
     }
-    players = nextPlayers;
   }
 
   let actionLog = base.actionLog;
@@ -838,58 +875,83 @@ export function applySnapshotDelta(base: GameSnapshot | null, delta: GameSnapsho
     );
   }
 
+  // Construct fresh fast-mode object without spread or `delete` so V8 never degrades snapshots to dictionary mode.
   const next: GameSnapshot = {
-    ...base,
     seq: delta.seq,
     frameId: delta.frameId,
     serverNow: delta.serverNow,
+    code: base.code,
+    phase: delta.phase !== undefined ? delta.phase : base.phase,
+    settings: delta.settings !== undefined ? delta.settings : base.settings,
     players,
+    viewers: delta.viewers !== undefined ? delta.viewers : base.viewers,
+    direction: delta.direction !== undefined ? delta.direction : base.direction,
+    roundNumber: delta.roundNumber !== undefined ? delta.roundNumber : base.roundNumber,
+    drawPileCount: delta.drawPileCount !== undefined ? delta.drawPileCount : base.drawPileCount,
     actionLog
   };
-  if (presentationEvents !== undefined) {
-    next.presentationEvents = presentationEvents;
-  }
 
-  if (delta.phase !== undefined) next.phase = delta.phase;
-  if (delta.settings !== undefined) next.settings = delta.settings;
-  if (delta.viewers !== undefined) next.viewers = delta.viewers;
-  if (delta.direction !== undefined) next.direction = delta.direction;
-  if (delta.roundNumber !== undefined) next.roundNumber = delta.roundNumber;
-  if (delta.drawPileCount !== undefined) next.drawPileCount = delta.drawPileCount;
+  if (presentationEvents !== undefined) next.presentationEvents = presentationEvents;
 
   if (delta.self !== undefined) {
-    applyOptionalField(next, "self", delta.self);
-  } else if (delta.selfHandPatch && next.self) {
+    if (delta.self !== null) next.self = delta.self;
+  } else if (delta.selfHandPatch && base.self) {
+    const baseSelf = base.self;
     const hand = applyListPatch(
-      next.self.hand,
+      baseSelf.hand,
       delta.selfHandPatch.remove,
       delta.selfHandPatch.add,
-      (card) => card.id
+      getCardId
     );
-    const nextSelf: PrivatePlayerState = { ...next.self, hand };
-    applyOptionalField(nextSelf, "drawnCardId", delta.selfHandPatch.drawnCardId);
+    const nextSelf: PrivatePlayerState = { id: baseSelf.id, role: baseSelf.role, hand };
+    const drawnCardId = delta.selfHandPatch.drawnCardId !== undefined ? delta.selfHandPatch.drawnCardId : baseSelf.drawnCardId;
+    if (drawnCardId != null) nextSelf.drawnCardId = drawnCardId;
+    if (baseSelf.resumeToken !== undefined) nextSelf.resumeToken = baseSelf.resumeToken;
     next.self = nextSelf;
+  } else if (base.self !== undefined) {
+    next.self = base.self;
   }
-  applyOptionalField(next, "discardTop", delta.discardTop);
-  applyOptionalField(next, "activeColor", delta.activeColor);
-  applyOptionalField(next, "currentPlayerId", delta.currentPlayerId);
-  applyOptionalField(next, "turnDeadline", delta.turnDeadline);
-  applyOptionalField(next, "pendingChallenge", delta.pendingChallenge);
-  applyOptionalField(next, "pendingStack", delta.pendingStack);
-  applyOptionalField(next, "pendingBatchPlay", delta.pendingBatchPlay);
-  applyOptionalField(next, "pendingChaos", delta.pendingChaos);
-  applyOptionalField(next, "pendingHandSwap", delta.pendingHandSwap);
-  applyOptionalField(next, "pendingDraw", delta.pendingDraw);
-  applyOptionalField(next, "flipSide", delta.flipSide);
-  applyOptionalField(next, "pendingFlip", delta.pendingFlip);
-  applyOptionalField(next, "roundDeal", delta.roundDeal);
-  applyOptionalField(next, "pauseReason", delta.pauseReason);
-  applyOptionalField(next, "oneWindow", delta.oneWindow);
-  applyOptionalField(next, "drawPileBack", delta.drawPileBack);
-  applyOptionalField(next, "roundWinnerId", delta.roundWinnerId);
-  applyOptionalField(next, "gameWinnerId", delta.gameWinnerId);
-  applyOptionalField(next, "lastStandPlacements", delta.lastStandPlacements);
-  applyOptionalField(next, "roundScore", delta.roundScore);
+
+  const discardTop = delta.discardTop !== undefined ? delta.discardTop : base.discardTop;
+  if (discardTop != null) next.discardTop = discardTop;
+  const activeColor = delta.activeColor !== undefined ? delta.activeColor : base.activeColor;
+  if (activeColor != null) next.activeColor = activeColor;
+  const currentPlayerId = delta.currentPlayerId !== undefined ? delta.currentPlayerId : base.currentPlayerId;
+  if (currentPlayerId != null) next.currentPlayerId = currentPlayerId;
+  const turnDeadline = delta.turnDeadline !== undefined ? delta.turnDeadline : base.turnDeadline;
+  if (turnDeadline != null) next.turnDeadline = turnDeadline;
+  const pendingChallenge = delta.pendingChallenge !== undefined ? delta.pendingChallenge : base.pendingChallenge;
+  if (pendingChallenge != null) next.pendingChallenge = pendingChallenge;
+  const pendingStack = delta.pendingStack !== undefined ? delta.pendingStack : base.pendingStack;
+  if (pendingStack != null) next.pendingStack = pendingStack;
+  const pendingBatchPlay = delta.pendingBatchPlay !== undefined ? delta.pendingBatchPlay : base.pendingBatchPlay;
+  if (pendingBatchPlay != null) next.pendingBatchPlay = pendingBatchPlay;
+  const pendingChaos = delta.pendingChaos !== undefined ? delta.pendingChaos : base.pendingChaos;
+  if (pendingChaos != null) next.pendingChaos = pendingChaos;
+  const pendingHandSwap = delta.pendingHandSwap !== undefined ? delta.pendingHandSwap : base.pendingHandSwap;
+  if (pendingHandSwap != null) next.pendingHandSwap = pendingHandSwap;
+  const pendingDraw = delta.pendingDraw !== undefined ? delta.pendingDraw : base.pendingDraw;
+  if (pendingDraw != null) next.pendingDraw = pendingDraw;
+  const flipSide = delta.flipSide !== undefined ? delta.flipSide : base.flipSide;
+  if (flipSide != null) next.flipSide = flipSide;
+  const pendingFlip = delta.pendingFlip !== undefined ? delta.pendingFlip : base.pendingFlip;
+  if (pendingFlip != null) next.pendingFlip = pendingFlip;
+  const roundDeal = delta.roundDeal !== undefined ? delta.roundDeal : base.roundDeal;
+  if (roundDeal != null) next.roundDeal = roundDeal;
+  const pauseReason = delta.pauseReason !== undefined ? delta.pauseReason : base.pauseReason;
+  if (pauseReason != null) next.pauseReason = pauseReason;
+  const oneWindow = delta.oneWindow !== undefined ? delta.oneWindow : base.oneWindow;
+  if (oneWindow != null) next.oneWindow = oneWindow;
+  const drawPileBack = delta.drawPileBack !== undefined ? delta.drawPileBack : base.drawPileBack;
+  if (drawPileBack != null) next.drawPileBack = drawPileBack;
+  const roundWinnerId = delta.roundWinnerId !== undefined ? delta.roundWinnerId : base.roundWinnerId;
+  if (roundWinnerId != null) next.roundWinnerId = roundWinnerId;
+  const gameWinnerId = delta.gameWinnerId !== undefined ? delta.gameWinnerId : base.gameWinnerId;
+  if (gameWinnerId != null) next.gameWinnerId = gameWinnerId;
+  const lastStandPlacements = delta.lastStandPlacements !== undefined ? delta.lastStandPlacements : base.lastStandPlacements;
+  if (lastStandPlacements != null) next.lastStandPlacements = lastStandPlacements;
+  const roundScore = delta.roundScore !== undefined ? delta.roundScore : base.roundScore;
+  if (roundScore != null) next.roundScore = roundScore;
 
   return next;
 }
@@ -900,7 +962,27 @@ interface PenaltyTable {
 }
 
 function neighbourId(fromId: string, step: number, table: PenaltyTable): string | null {
-  const seated = table.players.filter((player) => !player.finishedRank).sort((a, b) => a.seat - b.seat);
+  const players = table.players;
+  const len = players.length;
+  if (len < 2) return null;
+
+  // Fast path: players already sorted by ascending seat with no finishedRank (99% of calls).
+  let allActiveAndSorted = !players[0]!.finishedRank;
+  let fromIdx = players[0]!.id === fromId ? 0 : -1;
+  for (let i = 1; i < len; i += 1) {
+    const p = players[i]!;
+    if (p.id === fromId) fromIdx = i;
+    if (p.finishedRank || p.seat < players[i - 1]!.seat) {
+      allActiveAndSorted = false;
+      break;
+    }
+  }
+  if (allActiveAndSorted) {
+    if (fromIdx < 0) return null;
+    return players[(fromIdx + step + len) % len]?.id ?? null;
+  }
+
+  const seated = players.filter((player) => !player.finishedRank).sort((a, b) => a.seat - b.seat);
   const from = seated.findIndex((player) => player.id === fromId);
   if (from < 0 || seated.length < 2) return null;
   return seated[(from + step + seated.length) % seated.length]?.id ?? null;

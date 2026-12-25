@@ -12,10 +12,15 @@ interface FlipFace {
 export interface FlipCardInternal extends Card {
   flipFaces?: Record<FlipSide, FlipFace>;
   trackingId?: string;
+  _pubLight?: Card;
+  _pubDark?: Card;
+  _oppLight?: OpponentCardFace;
+  _oppDark?: OpponentCardFace;
 }
 
 const DEFAULT_DARK_FOR_LIGHT: readonly (typeof DARK_COLORS)[number][] = ["orange", "cyan", "purple", "pink"];
 const FLIP_BOX_SIZE = 116;
+const LIGHT_FLIP_COUNT = 8; // 4 colors * 2 flip cards
 const ID_BYTES = 12;
 const ID_CHARS = 16; // 12 bytes = 96 bits = 16 base64url chars (3-byte aligned)
 const ID_POOL_BOXES = 8;
@@ -26,29 +31,34 @@ const DET_ACTION_PAIRS: readonly [CardValue, CardValue][] = [
   ["draw2", "draw5"],
   ["flip", "flip"]
 ];
-const LIGHT_ACTIONS: readonly CardValue[] = ["skip", "reverse", "draw2", "flip"];
-const DARK_ACTIONS: readonly CardValue[] = ["skip", "reverse", "draw5", "flip"];
 
-// Static face templates reused for deterministic boxes (read-only face descriptors).
+// Static read-only face descriptors reused across deterministic and randomized boxes.
 const DET_LIGHT_FACES: FlipFace[] = [];
 const DET_DARK_FACES: FlipFace[] = [];
+const DARK_SAFE_FACES: FlipFace[] = [];
+const DARK_UNSAFE_FACES: FlipFace[] = [];
 for (let c = 0; c < 4; c += 1) {
   const lc = LIGHT_COLORS[c]!;
   const dc = DEFAULT_DARK_FOR_LIGHT[c]!;
+  const d0: FlipFace = { color: dc, value: 0 };
   DET_LIGHT_FACES.push({ color: lc, value: 0 });
-  DET_DARK_FACES.push({ color: dc, value: 0 });
+  DET_DARK_FACES.push(d0);
+  DARK_SAFE_FACES.push(d0);
   for (let v = 1; v <= 9; v += 1) {
-    const lf = { color: lc, value: v as CardValue };
-    const df = { color: dc, value: v as CardValue };
+    const lf: FlipFace = { color: lc, value: v as CardValue };
+    const df: FlipFace = { color: dc, value: v as CardValue };
     DET_LIGHT_FACES.push(lf, lf);
     DET_DARK_FACES.push(df, df);
+    DARK_SAFE_FACES.push(df, df);
   }
   for (let p = 0; p < 4; p += 1) {
     const [lv, dv] = DET_ACTION_PAIRS[p]!;
-    const lf = { color: lc, value: lv };
-    const df = { color: dc, value: dv };
+    const lf: FlipFace = { color: lc, value: lv };
+    const df: FlipFace = { color: dc, value: dv };
     DET_LIGHT_FACES.push(lf, lf);
     DET_DARK_FACES.push(df, df);
+    if (dv === "flip") DARK_UNSAFE_FACES.push(df, df);
+    else DARK_SAFE_FACES.push(df, df);
   }
 }
 const WILD_FACE: FlipFace = { color: null, value: "wild" };
@@ -57,6 +67,7 @@ const WILDCOLOR_FACE: FlipFace = { color: null, value: "wildColor" };
 for (let copy = 0; copy < 4; copy += 1) {
   DET_LIGHT_FACES.push(WILD_FACE, WILD3_FACE);
   DET_DARK_FACES.push(WILD_FACE, WILDCOLOR_FACE);
+  DARK_UNSAFE_FACES.push(WILD_FACE, WILDCOLOR_FACE);
 }
 
 let idPoolEncoded = "";
@@ -99,44 +110,20 @@ function fillFlipDeckBox(cards: FlipCardInternal[], startPos: number, deckIndex:
     return pos;
   }
 
-  const lightFaces = DET_LIGHT_FACES;
-  const darkFaces: FlipFace[] = [];
-  for (let c = 0; c < 4; c += 1) {
-    const color = DARK_COLORS[c]!;
-    darkFaces.push({ color, value: 0 });
-    for (let value = 1; value <= 9; value += 1) {
-      const f = { color, value: value as CardValue };
-      darkFaces.push(f, f);
-    }
-    for (let a = 0; a < 4; a += 1) {
-      const f = { color, value: DARK_ACTIONS[a]! };
-      darkFaces.push(f, f);
-    }
-  }
-  for (let copy = 0; copy < 4; copy += 1) {
-    darkFaces.push(WILD_FACE, WILDCOLOR_FACE);
-  }
-
-  shuffleInPlace(darkFaces);
-  const darkWildFaces: FlipFace[] = [];
-  const darkFlipSafeFaces: FlipFace[] = [];
-  const darkFlipFaces: FlipFace[] = [];
-  for (let i = 0; i < darkFaces.length; i += 1) {
-    const face = darkFaces[i]!;
-    if (face.value === "wild" || face.value === "wildColor") darkWildFaces.push(face);
-    else if (face.value === "flip") darkFlipFaces.push(face);
-    else darkFlipSafeFaces.push(face);
-  }
-
-  const lightFlipCount = 8; // 4 colors × 2 flip cards
-  const reservedForFlip = darkFlipSafeFaces.slice(0, lightFlipCount);
-  const remainderForOthers = shuffleInPlace([...darkFlipSafeFaces.slice(lightFlipCount), ...darkFlipFaces, ...darkWildFaces]);
+  // Exact uniform distribution matching the 2-stage partition: pick 8 safe dark faces
+  // uniformly without replacement for light flip cards, then uniformly shuffle the remaining 108.
+  const safePool = shuffleInPlace(DARK_SAFE_FACES.slice());
+  const remainder = new Array<FlipFace>(FLIP_BOX_SIZE - LIGHT_FLIP_COUNT);
+  const remSafeCount = safePool.length - LIGHT_FLIP_COUNT;
+  for (let i = 0; i < remSafeCount; i += 1) remainder[i] = safePool[LIGHT_FLIP_COUNT + i]!;
+  for (let i = 0; i < DARK_UNSAFE_FACES.length; i += 1) remainder[remSafeCount + i] = DARK_UNSAFE_FACES[i]!;
+  shuffleInPlace(remainder);
 
   let flipIndex = 0;
   let otherIndex = 0;
   for (let i = 0; i < FLIP_BOX_SIZE; i += 1) {
-    const light = lightFaces[i]!;
-    const dark = light.value === "flip" ? reservedForFlip[flipIndex++]! : remainderForOthers[otherIndex++]!;
+    const light = DET_LIGHT_FACES[i]!;
+    const dark = light.value === "flip" ? safePool[flipIndex++]! : remainder[otherIndex++]!;
     const id = `flip-${encoded.slice(offset, offset + ID_CHARS)}`;
     offset += ID_CHARS;
     const trackingId = `back-${encoded.slice(offset, offset + ID_CHARS)}`;
@@ -169,10 +156,29 @@ export function applyFlipSide(card: Card, side: FlipSide): void {
 }
 
 export function publicCard(card: Card): Card {
-  if (card.side !== undefined) {
-    return { id: card.id, color: card.color, value: card.value, deckIndex: card.deckIndex, side: card.side };
+  const internal = card as FlipCardInternal;
+  if (internal.flipFaces === undefined && internal.trackingId === undefined) {
+    return card;
   }
-  return { id: card.id, color: card.color, value: card.value, deckIndex: card.deckIndex };
+  const isDark = card.side === "dark";
+  const cached = isDark ? internal._pubDark : internal._pubLight;
+  if (
+    cached &&
+    cached.id === card.id &&
+    cached.color === card.color &&
+    cached.value === card.value &&
+    cached.side === card.side &&
+    cached.deckIndex === card.deckIndex
+  ) {
+    return cached;
+  }
+  const out: Card =
+    card.side !== undefined
+      ? { id: card.id, color: card.color, value: card.value, deckIndex: card.deckIndex, side: card.side }
+      : { id: card.id, color: card.color, value: card.value, deckIndex: card.deckIndex };
+  if (isDark) internal._pubDark = out;
+  else internal._pubLight = out;
+  return out;
 }
 
 export function visibleCardFace(card: Card): VisibleCardFace {
@@ -187,12 +193,19 @@ export function oppositeCardFace(card: Card, activeSide: FlipSide): OpponentCard
   const oppositeSide: FlipSide = activeSide === "light" ? "dark" : "light";
   const face = internal.flipFaces?.[oppositeSide];
   if (!face || !internal.trackingId) return undefined;
-  return {
+  const cached = oppositeSide === "dark" ? internal._oppDark : internal._oppLight;
+  if (cached && cached.trackingId === internal.trackingId && cached.color === face.color && cached.value === face.value) {
+    return cached;
+  }
+  const out: OpponentCardFace = {
     trackingId: internal.trackingId,
     color: face.color,
     value: face.value,
     side: oppositeSide
   };
+  if (oppositeSide === "dark") internal._oppDark = out;
+  else internal._oppLight = out;
+  return out;
 }
 
 export function flipColors(side: FlipSide): readonly Color[] {

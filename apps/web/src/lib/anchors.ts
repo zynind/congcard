@@ -3,17 +3,27 @@
 const anchors = new Map<string, HTMLElement>();
 const announced = new Map<string, HTMLElement>();
 const listeners = new Set<() => void>();
+const refCallbacks = new Map<string, (element: HTMLElement | null) => void>();
 let checkQueued = false;
 
-export function anchorRef(key: string) {
-  return (element: HTMLElement | null) => {
-    if (element) {
-      anchors.set(key, element);
-    } else {
-      anchors.delete(key);
-    }
-    queueCheck();
-  };
+// Stable per-key ref callbacks prevent React from detaching/re-attaching every
+// anchor on every render.
+export function anchorRef(key: string): (element: HTMLElement | null) => void {
+  let cb = refCallbacks.get(key);
+  if (!cb) {
+    cb = (element: HTMLElement | null) => {
+      if (element) {
+        if (anchors.get(key) === element) return;
+        anchors.set(key, element);
+      } else {
+        if (!anchors.has(key)) return;
+        anchors.delete(key);
+      }
+      queueCheck();
+    };
+    refCallbacks.set(key, cb);
+  }
+  return cb;
 }
 
 export function anchorElement(key: string): HTMLElement | null {
@@ -41,8 +51,13 @@ function queueCheck(): void {
   queueMicrotask(() => {
     checkQueued = false;
     let changed = anchors.size !== announced.size;
-    for (const [key, element] of anchors) {
-      if (announced.get(key) !== element) changed = true;
+    if (!changed) {
+      for (const [key, element] of anchors) {
+        if (announced.get(key) !== element) {
+          changed = true;
+          break;
+        }
+      }
     }
     if (!changed) return;
     announced.clear();

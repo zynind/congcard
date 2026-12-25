@@ -1,20 +1,21 @@
-import type { CardValue, Color } from "@congcard/shared";
+import type { CardValue, Color } from "@congcard/shared/protocol";
+import { MEME_ART_SRC } from "@/lib/cardMeta";
 import { cardText, isMemeValue, isSpecialValue } from "@/lib/rules";
 import { paintLayers } from "./paint";
-import { BACK_LAYERS, CARD_LAYERS, SHEEN_LAYERS, SPECIAL_LAYERS, WILD_LAYERS } from "./palette";
+import { BACK_LAYERS, CARD_LAYERS, SHEEN_LAYERS, SPECIAL_LAYERS, WILD_LAYERS, type PaintLayer } from "./palette";
 import type { CardFace } from "./types";
 
 type Context = CanvasRenderingContext2D;
 
-const MEME_ART: Partial<Record<CardValue, string>> = {
-  throwup: "/memes/gag-cat.webp",
-  steal: "/memes/muhehehe-cat.webp",
-  flashbang: "/memes/flashbang-cat.webp",
-  favor: "/memes/awowo-cat.webp",
-  peek: "/memes/acumalaka-frog.webp",
-  timeskip: "/memes/timeskip-cat.webp",
-  nuke: "/memes/nuke-cat.webp"
-};
+const CARTOUCHE_WILD_LAYERS: readonly PaintLayer[] = [
+  { kind: "ellipse", rx: 0.8, ry: 0.7, cx: 0.5, cy: 0.08, stops: [["rgba(255, 230, 158, 0.18)", 0], ["transparent", 0.6]] },
+  { kind: "linear", angle: 180, stops: [["rgba(28, 31, 44, 0.78)", 0], ["rgba(5, 7, 14, 0.52)", 1]] }
+];
+
+const CARTOUCHE_NORMAL_LAYERS: readonly PaintLayer[] = [
+  { kind: "ellipse", rx: 0.9, ry: 0.7, cx: 0.5, cy: 0.08, stops: [["rgba(255, 255, 255, 0.22)", 0], ["transparent", 0.58]] },
+  { kind: "linear", angle: 180, stops: [["rgba(255, 255, 255, 0.1)", 0], ["rgba(0, 0, 0, 0.1)", 1]] }
+];
 
 const SPECIAL_ICONS: Partial<Record<CardValue, string>> = {
   vote: "icon-meme-vote",
@@ -86,7 +87,7 @@ export function faceNeeds(face: CardFace | null): FaceNeeds {
   const needs: FaceNeeds = { icons: [], images: [] };
   if (!face) return needs;
   const ink = inkOf(face);
-  const art = MEME_ART[face.value];
+  const art = MEME_ART_SRC[String(face.value)];
   if (art) {
     needs.images.push(art);
     return needs;
@@ -213,21 +214,7 @@ function paintCartouche(ctx: Context, face: CardFace, width: number, height: num
   roundedPath(ctx, x, y, w, h, radius);
   ctx.clip();
   ctx.translate(x, y);
-  paintLayers(
-    ctx,
-    wild
-      ? [
-          { kind: "ellipse", rx: 0.8, ry: 0.7, cx: 0.5, cy: 0.08, stops: [["rgba(255, 230, 158, 0.18)", 0], ["transparent", 0.6]] },
-          { kind: "linear", angle: 180, stops: [["rgba(28, 31, 44, 0.78)", 0], ["rgba(5, 7, 14, 0.52)", 1]] }
-        ]
-      : [
-          { kind: "ellipse", rx: 0.9, ry: 0.7, cx: 0.5, cy: 0.08, stops: [["rgba(255, 255, 255, 0.22)", 0], ["transparent", 0.58]] },
-          { kind: "linear", angle: 180, stops: [["rgba(255, 255, 255, 0.1)", 0], ["rgba(0, 0, 0, 0.1)", 1]] }
-        ],
-    w,
-    h,
-    unit
-  );
+  paintLayers(ctx, wild ? CARTOUCHE_WILD_LAYERS : CARTOUCHE_NORMAL_LAYERS, w, h, unit);
   ctx.restore();
 
   ctx.lineWidth = 1.25 * unit;
@@ -249,7 +236,7 @@ function paintCenter(
   const cy = height / 2;
   const ink = inkOf(face);
   const gap = 4 * unit;
-  const art = MEME_ART[face.value];
+  const art = MEME_ART_SRC[String(face.value)];
 
   if (art && (face.color || isSpecialValue(face.value))) {
     const picture = assets.image(art);

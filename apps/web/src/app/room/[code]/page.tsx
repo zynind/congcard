@@ -1,4 +1,4 @@
-import { normalizeRoomCode } from "@congcard/shared";
+import { normalizeRoomCode } from "@congcard/shared/protocol";
 import { RoomClient } from "@/components/RoomClient";
 
 export default async function RoomPage({ params }: { params: Promise<{ code: string }> }) {

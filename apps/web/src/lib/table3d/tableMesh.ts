@@ -39,6 +39,7 @@ export class TableMesh {
   private readonly weave = createWeaveTexture();
   private readonly feltCanvas = document.createElement("canvas");
   private feltMap: CanvasTexture | null = null;
+  private geometryKey = "";
   private readonly rim: Mesh<BufferGeometry, MeshStandardMaterial>;
   private readonly inlay: Mesh<BufferGeometry, MeshStandardMaterial>;
   private readonly felt: Mesh<BufferGeometry, MeshLambertMaterial>;
@@ -60,27 +61,32 @@ export class TableMesh {
 
   rebuild(box: TableBox, theme: TableTheme, pixelRatio: number): void {
     const size = rimSize(box);
-    const outline = buildOutline(box, 36);
-    replaceGeometry(
-      this.rim,
-      sweep(
-        outline,
-        rimProfile(
-          {
-            width: size.width,
-            height: size.height,
-            apron: size.apron,
-            outerRadius: size.width * 0.42,
-            innerRadius: size.width * 0.3
-          },
-          6
-        ),
-        460
-      )
-    );
-    const strip = Math.max(1.6, size.width * 0.1);
-    replaceGeometry(this.inlay, sweep(outline, stripProfile(size.width * 0.62, strip, size.height - 0.2, strip * 0.4, 4), 460));
-    replaceGeometry(this.felt, fillOutline(outline, box, size.width * 0.8, 0));
+    const geomKey = `${box.cx}|${box.cy}|${box.halfWidth}|${box.halfHeight}|${box.radiusX}|${box.radiusY}`;
+    // Reuse rim, inlay, and felt geometry on theme-only transitions (e.g., Flip light/dark).
+    if (geomKey !== this.geometryKey) {
+      this.geometryKey = geomKey;
+      const outline = buildOutline(box, 36);
+      replaceGeometry(
+        this.rim,
+        sweep(
+          outline,
+          rimProfile(
+            {
+              width: size.width,
+              height: size.height,
+              apron: size.apron,
+              outerRadius: size.width * 0.42,
+              innerRadius: size.width * 0.3
+            },
+            6
+          ),
+          460
+        )
+      );
+      const strip = Math.max(1.6, size.width * 0.1);
+      replaceGeometry(this.inlay, sweep(outline, stripProfile(size.width * 0.62, strip, size.height - 0.2, strip * 0.4, 4), 460));
+      replaceGeometry(this.felt, fillOutline(outline, box, size.width * 0.8, 0));
+    }
     this.paintFelt(box, theme, size, pixelRatio);
 
     const colors = TABLE_THEMES[theme];
@@ -105,9 +111,14 @@ export class TableMesh {
     const width = box.halfWidth * 2;
     const height = box.halfHeight * 2;
     const scale = Math.min(pixelRatio, 1_024 / Math.max(width, height));
+    const targetW = Math.max(2, Math.round(width * scale));
+    const targetH = Math.max(2, Math.round(height * scale));
     const canvas = this.feltCanvas;
-    canvas.width = Math.max(2, Math.round(width * scale));
-    canvas.height = Math.max(2, Math.round(height * scale));
+    const resized = canvas.width !== targetW || canvas.height !== targetH;
+    if (resized) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     const colors = TABLE_THEMES[theme];
@@ -126,16 +137,19 @@ export class TableMesh {
     if (colors.stars) paintStars(ctx, width, height);
     paintRimShade(ctx, box, size, width, height);
 
-    // The canvas may have a new size, which immutable GPU storage cannot follow.
-    this.feltMap?.dispose();
-    const map = new CanvasTexture(canvas);
-    map.colorSpace = SRGBColorSpace;
-    map.flipY = false;
-    map.generateMipmaps = false;
-    map.minFilter = LinearFilter;
-    this.feltMap = map;
-    this.felt.material.map = map;
-    this.felt.material.needsUpdate = true;
+    if (!this.feltMap || resized) {
+      this.feltMap?.dispose();
+      const map = new CanvasTexture(canvas);
+      map.colorSpace = SRGBColorSpace;
+      map.flipY = false;
+      map.generateMipmaps = false;
+      map.minFilter = LinearFilter;
+      this.feltMap = map;
+      this.felt.material.map = map;
+      this.felt.material.needsUpdate = true;
+    } else {
+      this.feltMap.needsUpdate = true;
+    }
     this.weave.repeat.set(width / 64, height / 64);
   }
 }

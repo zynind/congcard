@@ -148,7 +148,7 @@ function acquireEl(): HTMLDivElement {
 }
 
 function releaseEl(el: HTMLDivElement) {
-  el.innerHTML = "";
+  el.replaceChildren();
   el.style.cssText = "";
   if (elPool.length < POOL_SIZE) {
     elPool.push(el);
@@ -192,9 +192,13 @@ export function FlightLayer() {
       animatedDealIds.current.clear();
       animatedDrawIds.current.clear();
       animatedPresentationIds.current.clear();
+      for (const id of scheduledTimers.current) window.clearTimeout(id);
+      scheduledTimers.current.clear();
     }
 
     if (reducedMotion || preset.reduceMotion) {
+      for (const id of scheduledTimers.current) window.clearTimeout(id);
+      scheduledTimers.current.clear();
       return;
     }
 
@@ -250,9 +254,7 @@ export function FlightLayer() {
       }
     }
     if (!prev || prev.code !== snapshot.code) {
-      for (const flight of flights) {
-        spawnFlight(layer, flight, preset, scheduleTimer, snapshot.self?.id);
-      }
+      spawnFlightsBatch(layer, flights, preset, scheduleTimer, snapshot.self?.id);
       return;
     }
     const sameRound =
@@ -383,9 +385,7 @@ export function FlightLayer() {
       flights.push({ kind: "token", from: `seat:${prev.currentPlayerId}`, to: `seat:${snapshot.currentPlayerId}` });
     }
 
-    for (const flight of flights) {
-      spawnFlight(layer, flight, preset, scheduleTimer, snapshot.self?.id);
-    }
+    spawnFlightsBatch(layer, flights, preset, scheduleTimer, snapshot.self?.id);
   }, [clockOffset, reducedMotion, snapshot, preset]);
 
   useEffect(() => {
@@ -512,25 +512,58 @@ export function toTableFlight(flight: CardFlight | BackFlight, timing: FlightTim
   };
 }
 
-function spawnFlight(
+// Batches all anchorRect reads before DOM writes and reuses measured dimensions
+// per flight kind to avoid O(N) read-write forced reflows on multi-card deals.
+function spawnFlightsBatch(
   layer: HTMLDivElement,
-  flight: Flight,
+  flights: Flight[],
   preset: AnimationPreset,
   scheduleTimer: ScheduleTimer,
   selfId?: string
-) {
-  const timing = flightTiming(flight, preset);
-  if (flight.kind !== "token" && getActiveTable()?.fly(toTableFlight(flight, timing, selfId))) {
-    scheduleFlightSounds(flight, timing, scheduleTimer);
-    return;
-  }
+): void {
+  if (flights.length === 0) return;
 
-  const from = anchorRect(flight.from);
-  const to = anchorRect(flight.to);
-  if (!from || !to) {
-    return;
-  }
+  const activeTable = getActiveTable();
+  const domFlights: Array<{ flight: Flight; timing: FlightTiming }> = [];
+  const rectCache = new Map<string, DOMRect | null>();
 
+  for (let i = 0; i < flights.length; i += 1) {
+    const flight = flights[i]!;
+    const timing = flightTiming(flight, preset);
+    if (flight.kind !== "token" && activeTable?.fly(toTableFlight(flight, timing, selfId))) {
+      scheduleFlightSounds(flight, timing, scheduleTimer);
+      continue;
+    }
+    if (!rectCache.has(flight.from)) rectCache.set(flight.from, anchorRect(flight.from));
+    if (!rectCache.has(flight.to)) rectCache.set(flight.to, anchorRect(flight.to));
+    if (rectCache.get(flight.from) && rectCache.get(flight.to)) {
+      domFlights.push({ flight, timing });
+    }
+  }
+  if (domFlights.length === 0) return;
+
+  const built: Array<{ el: HTMLDivElement; flight: Flight; timing: FlightTiming; from: DOMRect; to: DOMRect }> = [];
+  const fragment = document.createDocumentFragment();
+  for (let i = 0; i < domFlights.length; i += 1) {
+    const { flight, timing } = domFlights[i]!;
+    const el = buildFlightElement(flight, scheduleTimer);
+    fragment.appendChild(el);
+    built.push({ el, flight, timing, from: rectCache.get(flight.from)!, to: rectCache.get(flight.to)! });
+  }
+  layer.appendChild(fragment);
+
+  let cardDims: { w: number; h: number } | null = null;
+  let tokenDims: { w: number; h: number } | null = null;
+  for (let i = 0; i < built.length; i += 1) {
+    const item = built[i]!;
+    const dims = item.flight.kind === "token"
+      ? (tokenDims ??= { w: item.el.offsetWidth, h: item.el.offsetHeight })
+      : (cardDims ??= { w: item.el.offsetWidth, h: item.el.offsetHeight });
+    animateFlightElement(item.el, item.flight, item.timing, item.from, item.to, dims.w, dims.h, preset, scheduleTimer);
+  }
+}
+
+function buildFlightElement(flight: Flight, scheduleTimer: ScheduleTimer): HTMLDivElement {
   const el = acquireEl();
   if (flight.kind === "card") {
     el.className = "flight-card-shell";
@@ -574,12 +607,24 @@ function spawnFlight(
   el.style.left = "0";
   el.style.top = "0";
   el.style.willChange = "transform";
-  layer.appendChild(el);
+  return el;
+}
 
-  const startX = from.left + from.width / 2 - el.offsetWidth / 2;
-  const startY = from.top + from.height / 2 - el.offsetHeight / 2;
-  const endX = to.left + to.width / 2 - el.offsetWidth / 2;
-  const endY = to.top + to.height / 2 - el.offsetHeight / 2;
+function animateFlightElement(
+  el: HTMLDivElement,
+  flight: Flight,
+  timing: FlightTiming,
+  from: DOMRect,
+  to: DOMRect,
+  elWidth: number,
+  elHeight: number,
+  preset: AnimationPreset,
+  scheduleTimer: ScheduleTimer
+) {
+  const startX = from.left + from.width / 2 - elWidth / 2;
+  const startY = from.top + from.height / 2 - elHeight / 2;
+  const endX = to.left + to.width / 2 - elWidth / 2;
+  const endY = to.top + to.height / 2 - elHeight / 2;
   const lift = preset.flightArc ? Math.max(40, Math.abs(endY - startY) * 0.35) : 0;
   const isDrawReveal = flight.kind !== "token" && Boolean(flight.drawReveal);
   const spin = flight.kind === "token" || isDrawReveal ? 0 : startX < endX ? 14 : -14;

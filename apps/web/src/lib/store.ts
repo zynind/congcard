@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { applySnapshotDelta, EMOTE_IDS, type EmoteId, type EmoteMessage, type GameSnapshot, type GameSnapshotDelta } from "@congcard/shared/protocol";
 import { diffSnapshots, eventActionLockMs, isVisibleUiEvent, type UiEvent } from "./events";
-import { playUiEventSounds } from "./sound";
+import { playUiEventSounds, stopNukeCountdownAudio } from "./sound";
 
 export interface RoomError {
   id: number;
@@ -86,12 +86,20 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
   clockOffset: 0,
   eventLockUntil: 0,
   setSnapshot: (snapshot) => {
+    const prev = get().snapshot;
     if (!snapshot) {
+      stopNukeCountdownAudio();
       set({ snapshot: null, eventLockUntil: 0 });
       return;
     }
 
-    const fresh = diffSnapshots(get().snapshot, snapshot);
+    const hadNukeCountdown = prev?.pendingChaos?.kind === "nuke" && prev.pendingChaos.phase === "countdown";
+    const hasNukeCountdown = snapshot.pendingChaos?.kind === "nuke" && snapshot.pendingChaos.phase === "countdown";
+    if (hadNukeCountdown && !hasNukeCountdown) {
+      stopNukeCountdownAudio();
+    }
+
+    const fresh = diffSnapshots(prev, snapshot);
     const visibleEvents = fresh.filter(isVisibleUiEvent);
     const eventLockMs = eventActionLockMs(fresh);
     const nextClockOffset = stableClockOffset(snapshot.serverNow, get().clockOffset);
@@ -100,7 +108,8 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
       snapshot,
       clockOffset: nextClockOffset,
       eventLockUntil: eventLockMs > 0 ? Math.max(state.eventLockUntil, Date.now() + eventLockMs) : state.eventLockUntil,
-      events: mergeVisibleUiEvents(state.events, visibleEvents)
+      // Keep state.events referentially stable when no visible event arrived so overlays skip ping re-renders.
+      events: visibleEvents.length > 0 ? mergeVisibleUiEvents(state.events, visibleEvents) : state.events
     }));
   },
   applyDelta: (delta) => {
@@ -137,6 +146,7 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
     set({ error: { id: nextErrorId, message, ...(code ? { code } : {}) } });
   },
   reset: () => {
+    stopNukeCountdownAudio();
     clockOffsetSamples = [];
     for (const timer of reactionTimers.values()) clearTimeout(timer);
     reactionTimers.clear();

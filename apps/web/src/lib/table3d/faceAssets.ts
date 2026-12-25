@@ -66,17 +66,26 @@ async function fetchSprite(): Promise<Document | null> {
   }
 }
 
+let sharedSerializer: XMLSerializer | null = null;
+const spriteDefsCache = new WeakMap<Document, string>();
+
 /** Standalone SVG for one symbol, keeping the sprite's masks and resolving currentColor to `ink`. */
 export function symbolMarkup(sprite: Document, icon: FaceIcon): string | null {
   const symbol = sprite.getElementById(icon.id);
   if (!symbol) return null;
-  const serializer = new XMLSerializer();
+  sharedSerializer ??= new XMLSerializer();
+  const serializer = sharedSerializer;
+  let defsMarkup = spriteDefsCache.get(sprite);
+  if (defsMarkup === undefined) {
+    const defs = sprite.querySelector("defs");
+    defsMarkup = defs ? serializer.serializeToString(defs) : "";
+    spriteDefsCache.set(sprite, defsMarkup);
+  }
   const inner = [...symbol.childNodes].map((node) => serializer.serializeToString(node)).join("");
-  const defs = sprite.querySelector("defs");
   const viewBox = symbol.getAttribute("viewBox") ?? "0 0 48 48";
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${ICON_PIXELS}" height="${ICON_PIXELS}" color="${icon.ink}">` +
-    `${defs ? serializer.serializeToString(defs) : ""}${inner}</svg>`
+    `${defsMarkup}${inner}</svg>`
   );
 }
 

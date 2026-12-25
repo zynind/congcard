@@ -132,7 +132,6 @@
   padding: 10px;
 }
 
-.game-log-row,
 .game-score-row {
   display: flex;
   min-width: 0;
@@ -144,11 +143,6 @@
   color: var(--text-soft);
   font-size: 0.78rem;
   line-height: 1.35;
-}
-
-.game-log-row > span:last-child {
-  min-width: 0;
-  flex: 1;
 }
 
 .game-score-rank {
@@ -452,5 +446,26 @@
   from {
     opacity: 0;
     transform: translateY(4px) scale(0.92);
+  }
+}
+
+@media (max-width: 640px) {
+  .room-header {
+    gap: 10px;
+  }
+
+  .room-toolbar {
+    width: 100%;
+  }
+}
+
+@media (max-height: 760px) and (orientation: landscape) {
+  .room-header {
+    margin-bottom: 6px;
+  }
+
+  .toolbar-pill {
+    min-height: 30px;
+    padding-block: 4px;
   }
 }

@@ -143,12 +143,27 @@ export const MUSIC_TRACKS: Readonly<Record<MusicScene, TrackDefinition>> = {
 let requestedScene: MusicScene | null = null;
 let activeScene: MusicScene | null = null;
 let activeBus: GainNode | null = null;
+let activeTriangleFilter: BiquadFilterNode | null = null;
 let musicMaster: GainNode | null = null;
 let schedulerId: number | null = null;
-let nextCycleTime = 0;
+let cycleStartTime = 0;
+let noteCursor = 0;
+let sortedTrackNotes: readonly SynthNote[] = [];
 let unlocked = false;
 let suspended = false;
 const cleanupTimers = new Set<number>();
+
+const SORTED_TRACK_NOTES: Record<MusicScene, readonly SynthNote[]> = {
+  lobby: [...MUSIC_TRACKS.lobby.notes].sort((a, b) => a.step - b.step),
+  play: [...MUSIC_TRACKS.play.notes].sort((a, b) => a.step - b.step),
+  flipDark: [...MUSIC_TRACKS.flipDark.notes].sort((a, b) => a.step - b.step)
+};
+
+const TRACK_MELODY_CUTOFF: Record<MusicScene, number> = {
+  lobby: 2500,
+  play: 4200,
+  flipDark: 3400
+};
 
 function clampVolume(value: number): number {
   return Math.min(1, Math.max(0, value));
@@ -292,29 +307,38 @@ function startScene(
   }
   bus.connect(ensureMusicMaster(context));
 
+  // One shared lowpass filter for triangle voices instead of 96 filters per cycle.
+  const triFilter = context.createBiquadFilter();
+  triFilter.type = "lowpass";
+  triFilter.frequency.value = TRACK_MELODY_CUTOFF[scene];
+  triFilter.connect(bus);
+
   activeScene = scene;
   activeBus = bus;
-  const track = MUSIC_TRACKS[scene];
-  const secondsPerStep = 60 / track.bpm / 4;
-  scheduleTrackCycle(context, bus, track, sceneStart, secondsPerStep);
-  nextCycleTime = sceneStart + track.lengthSteps * secondsPerStep;
+  activeTriangleFilter = triFilter;
+  sortedTrackNotes = SORTED_TRACK_NOTES[scene];
+  cycleStartTime = sceneStart;
+  noteCursor = 0;
+  scheduleMusic();
   schedulerId = window.setInterval(scheduleMusic, LOOKAHEAD_MS);
 }
 
 function haltActiveScene(): void {
   stopScheduler();
   const bus = activeBus;
+  const triFilter = activeTriangleFilter;
   activeBus = null;
+  activeTriangleFilter = null;
   activeScene = null;
   if (!bus || !audioAvailable()) return;
-  fadeAndDisconnect(bus, sharedAudioContext().currentTime);
+  fadeAndDisconnect(bus, sharedAudioContext().currentTime, triFilter);
 }
 
-function fadeAndDisconnect(bus: GainNode, now: number): void {
-  fadeAndDisconnectAt(bus, now, now, now + CROSSFADE_SECONDS);
+function fadeAndDisconnect(bus: GainNode, now: number, auxNode?: AudioNode | null): void {
+  fadeAndDisconnectAt(bus, now, now, now + CROSSFADE_SECONDS, auxNode);
 }
 
-function fadeAndDisconnectAt(bus: GainNode, now: number, fadeOutAt: number, fadeOutEndAt: number): void {
+function fadeAndDisconnectAt(bus: GainNode, now: number, fadeOutAt: number, fadeOutEndAt: number, auxNode?: AudioNode | null): void {
   const fadeStart = Math.max(now, fadeOutAt);
   const fadeEnd = Math.max(fadeStart + 0.05, fadeOutEndAt);
   const currentGain = Math.max(0.0001, bus.gain.value);
@@ -323,6 +347,7 @@ function fadeAndDisconnectAt(bus: GainNode, now: number, fadeOutAt: number, fade
   bus.gain.setValueAtTime(currentGain, fadeStart);
   bus.gain.linearRampToValueAtTime(0.0001, fadeEnd);
   const timer = window.setTimeout(() => {
+    auxNode?.disconnect();
     bus.disconnect();
     cleanupTimers.delete(timer);
   }, (fadeEnd - now + 0.1) * 1000);
@@ -336,34 +361,35 @@ function stopScheduler(): void {
   }
 }
 
+// Schedules only notes inside the 2s lookahead window rather than bursting all
+// 96 notes (~288 AudioNodes) synchronously on every loop boundary.
 function scheduleMusic(): void {
-  if (!activeScene || !activeBus || !audioAvailable()) return;
+  if (!activeScene || !activeBus || !activeTriangleFilter || !audioAvailable()) return;
   const context = sharedAudioContext();
   const track = MUSIC_TRACKS[activeScene];
+  const notes = sortedTrackNotes;
+  if (notes.length === 0) return;
+
   const secondsPerStep = 60 / track.bpm / 4;
   const cycleDuration = track.lengthSteps * secondsPerStep;
+  const horizon = Math.max(context.currentTime, cycleStartTime) + SCHEDULE_AHEAD_SECONDS;
 
-  while (nextCycleTime < context.currentTime + SCHEDULE_AHEAD_SECONDS) {
-    scheduleTrackCycle(context, activeBus, track, nextCycleTime, secondsPerStep);
-    nextCycleTime += cycleDuration;
-  }
-}
-
-function scheduleTrackCycle(
-  context: AudioContext,
-  destination: AudioNode,
-  track: TrackDefinition,
-  startsAt: number,
-  secondsPerStep: number
-): void {
-  for (const synthNote of track.notes) {
+  while (true) {
+    const synthNote = notes[noteCursor]!;
+    const start = cycleStartTime + synthNote.step * secondsPerStep;
+    if (start >= horizon) break;
     scheduleNote(
       context,
-      destination,
+      synthNote.type === "triangle" ? activeTriangleFilter : activeBus,
       synthNote,
-      startsAt + synthNote.step * secondsPerStep,
+      start,
       secondsPerStep
     );
+    noteCursor += 1;
+    if (noteCursor >= notes.length) {
+      noteCursor = 0;
+      cycleStartTime += cycleDuration;
+    }
   }
 }
 
@@ -376,19 +402,15 @@ function scheduleNote(
 ): void {
   const duration = synthNote.durationSteps * secondsPerStep;
   const oscillator = context.createOscillator();
-  const filter = context.createBiquadFilter();
   const gain = context.createGain();
 
   oscillator.type = synthNote.type;
   oscillator.frequency.setValueAtTime(synthNote.frequency, start);
-  filter.type = "lowpass";
-  filter.frequency.setValueAtTime(synthNote.cutoff, start);
   gain.gain.setValueAtTime(0.0001, start);
   gain.gain.exponentialRampToValueAtTime(synthNote.gain * NOTE_GAIN_SCALE, start + Math.min(0.08, duration * 0.2));
   gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
-  oscillator.connect(filter);
-  filter.connect(gain);
+  oscillator.connect(gain);
   gain.connect(destination);
   oscillator.start(start);
   oscillator.stop(start + duration + 0.05);

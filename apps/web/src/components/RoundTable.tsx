@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, m as motion } from "framer-motion";
 import { useTranslations } from "next-intl";
-import type { GameSnapshot, OpponentCardFace, PendingStack, PublicPlayer } from "@congcard/shared";
+import type { GameSnapshot, OpponentCardFace, PendingStack, PublicPlayer } from "@congcard/shared/protocol";
 import { anchorRef } from "@/lib/anchors";
+import { COLOR_VAR } from "@/lib/cardMeta";
 import { isSelfColorHunt } from "@/lib/rules";
 import { useTable3dActive } from "@/lib/table3d/registry";
 import { useNowAt, useSecondsLeft } from "@/lib/useNow";
@@ -24,17 +25,6 @@ function useMobilePortrait(): boolean {
   }, []);
   return match;
 }
-
-const COLOR_VAR: Record<string, string> = {
-  red: "var(--red)",
-  yellow: "var(--yellow)",
-  green: "var(--green)",
-  blue: "var(--blue)",
-  orange: "var(--orange)",
-  cyan: "var(--cyan)",
-  purple: "var(--purple)",
-  pink: "var(--pink)"
-};
 
 interface RoundTableProps {
   snapshot: GameSnapshot;
@@ -57,12 +47,16 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
   const t = useTranslations();
   const isMobilePortrait = useMobilePortrait();
   const table3d = useTable3dActive() ? "on" : undefined;
-  const sorted = [...snapshot.players].sort((a, b) => a.seat - b.seat);
-  const selfIndex = Math.max(
-    0,
-    sorted.findIndex((player) => player.id === snapshot.self?.id)
+  const ordered = useMemo(() => {
+    const sorted = [...snapshot.players].sort((a, b) => a.seat - b.seat);
+    const selfIndex = Math.max(0, sorted.findIndex((player) => player.id === snapshot.self?.id));
+    return sorted.map((_, index) => sorted[(selfIndex + index) % sorted.length]!);
+  }, [snapshot.players, snapshot.self?.id]);
+  const selfTeam = useMemo(
+    () => snapshot.players.find((player) => player.id === snapshot.self?.id)?.team ?? null,
+    [snapshot.players, snapshot.self?.id]
   );
-  const ordered = sorted.map((_, index) => sorted[(selfIndex + index) % sorted.length]);
+  const swapping = Boolean(snapshot.pendingHandSwap);
   // `currentPlayerId` advances to the next seat the moment a penalty/colour draw
   // begins — the engine clears `pendingStack` and moves the turn before the
   // drawer finishes (BE resolveStackDraw) — so a plain currentPlayerId highlight
@@ -109,19 +103,19 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
     };
   }, []);
 
-  function keepOpponentTrayOpen(playerId: string) {
+  const keepOpponentTrayOpen = useCallback((playerId: string) => {
     if (hoverCloseTimer.current) window.clearTimeout(hoverCloseTimer.current);
     setHoveredOpponentId(playerId);
-  }
+  }, []);
 
-  function scheduleOpponentTrayClose() {
+  const scheduleOpponentTrayClose = useCallback(() => {
     if (hoverCloseTimer.current) window.clearTimeout(hoverCloseTimer.current);
     hoverCloseTimer.current = window.setTimeout(() => setHoveredOpponentId(undefined), 140);
-  }
+  }, []);
 
-  function toggleOpponentTray(playerId: string) {
-    setPinnedOpponentId((current) => current === playerId ? undefined : playerId);
-  }
+  const toggleOpponentTray = useCallback((playerId: string) => {
+    setPinnedOpponentId((current) => (current === playerId ? undefined : playerId));
+  }, []);
   const oneVisibleUntil = Math.max(snapshot.oneWindow?.deadline ?? 0, snapshot.oneWindow?.callResolvesAt ?? 0);
   const now = useNowAt(snapshot.oneWindow?.opensAt, snapshot.oneWindow ? oneVisibleUntil : undefined);
   const oneReady =
@@ -213,21 +207,26 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
           className={`opponent-strip ${opponents.length > 3 ? "is-scrollable" : "is-centered"}`}
           role="list"
         >
-          {opponents.map((player) => (
-            <div key={player.id} role="listitem" className="opponent-strip-item">
-              <PlayerSeat
-                player={player}
-                active={player.id === highlightedPlayerId}
-                isSelf={false}
-                oneOpen={oneReady && snapshot.oneWindow?.playerId === player.id}
-                turnDeadline={snapshot.turnDeadline}
-                turnTimeoutSec={snapshot.settings.turnTimeoutSec}
-                onOppositeEnter={player.oppositeHand?.length && !snapshot.oneWindow ? () => keepOpponentTrayOpen(player.id) : undefined}
-                onOppositeLeave={player.oppositeHand?.length && !snapshot.oneWindow ? scheduleOpponentTrayClose : undefined}
-                onOppositeToggle={player.oppositeHand?.length && !snapshot.oneWindow ? () => toggleOpponentTray(player.id) : undefined}
-              />
-            </div>
-          ))}
+          {opponents.map((player) => {
+            const hasOpp = Boolean(player.oppositeHand?.length && !snapshot.oneWindow);
+            return (
+              <div key={player.id} role="listitem" className="opponent-strip-item">
+                <PlayerSeat
+                  player={player}
+                  active={player.id === highlightedPlayerId}
+                  isSelf={false}
+                  selfTeam={selfTeam}
+                  swapping={swapping}
+                  oneOpen={oneReady && snapshot.oneWindow?.playerId === player.id}
+                  turnDeadline={player.id === highlightedPlayerId ? snapshot.turnDeadline : undefined}
+                  turnTimeoutSec={player.id === highlightedPlayerId ? snapshot.settings.turnTimeoutSec : undefined}
+                  onOppositeEnter={hasOpp ? keepOpponentTrayOpen : undefined}
+                  onOppositeLeave={hasOpp ? scheduleOpponentTrayClose : undefined}
+                  onOppositeToggle={hasOpp ? toggleOpponentTray : undefined}
+                />
+              </div>
+            );
+          })}
         </div>
 
         <div ref={anchorRef("table")} className="table-rim relative mx-auto min-h-0 w-full max-w-full overflow-hidden">
@@ -265,25 +264,31 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
           </div>
         </div>
 
-        {ordered.map((player, index) => (
-          <div
-            key={player.id}
-            className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
-            style={seatPosition(index, ordered.length)}
-          >
-            <PlayerSeat
-              player={player}
-              active={player.id === highlightedPlayerId}
-              isSelf={player.id === snapshot.self?.id}
-              oneOpen={oneReady && snapshot.oneWindow?.playerId === player.id && player.id !== snapshot.self?.id}
-              turnDeadline={snapshot.turnDeadline}
-              turnTimeoutSec={snapshot.settings.turnTimeoutSec}
-              onOppositeEnter={player.oppositeHand?.length && !snapshot.oneWindow ? () => keepOpponentTrayOpen(player.id) : undefined}
-              onOppositeLeave={player.oppositeHand?.length && !snapshot.oneWindow ? scheduleOpponentTrayClose : undefined}
-              onOppositeToggle={player.oppositeHand?.length && !snapshot.oneWindow ? () => toggleOpponentTray(player.id) : undefined}
-            />
-          </div>
-        ))}
+        {ordered.map((player, index) => {
+          const hasOpp = Boolean(player.oppositeHand?.length && !snapshot.oneWindow);
+          const isSeatActive = player.id === highlightedPlayerId;
+          return (
+            <div
+              key={player.id}
+              className="absolute z-10 -translate-x-1/2 -translate-y-1/2"
+              style={seatPosition(index, ordered.length)}
+            >
+              <PlayerSeat
+                player={player}
+                active={isSeatActive}
+                isSelf={player.id === snapshot.self?.id}
+                selfTeam={selfTeam}
+                swapping={swapping}
+                oneOpen={oneReady && snapshot.oneWindow?.playerId === player.id && player.id !== snapshot.self?.id}
+                turnDeadline={isSeatActive ? snapshot.turnDeadline : undefined}
+                turnTimeoutSec={isSeatActive ? snapshot.settings.turnTimeoutSec : undefined}
+                onOppositeEnter={hasOpp ? keepOpponentTrayOpen : undefined}
+                onOppositeLeave={hasOpp ? scheduleOpponentTrayClose : undefined}
+                onOppositeToggle={hasOpp ? toggleOpponentTray : undefined}
+              />
+            </div>
+          );
+        })}
 
         <div className="absolute left-1/2 top-1/2 z-[5] -translate-x-1/2 -translate-y-1/2">
           {centerPile}
