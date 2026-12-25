@@ -5,20 +5,22 @@ Authoritative real-time multiplayer UNO-like card game supporting Standard, 0-7,
 ## Workspace layout
 
 - `packages/shared` (`@congcard/shared`) — shared protocol types, constants, pure helpers, and Zod schemas (single source of truth).
-- `apps/server` (`congcard-server`) — Colyseus + Express authoritative backend.
+- `apps/server` (`congcard-server`) — authoritative Colyseus backend using native `Bun.serve` HTTP/WebSocket transport (with Express + `ws` fallback on Node).
 - `apps/web` (`congcard-web`) — Next.js App Router frontend with React, Zustand, next-intl, Web Audio, and optional 3D table rendering.
 
 ## Quick start
 
+Requires Bun `>=1.5.0`.
+
 ```bash
-npm install
+bun install
 ```
 
 Run backend and frontend in separate terminals:
 
 ```bash
-npm run dev:server
-npm run dev:web
+bun run dev:server
+bun run dev:web
 ```
 
 - Backend: `http://localhost:2567`
@@ -29,16 +31,17 @@ Copy `.env.example` inside `apps/server/.env` and `apps/web/.env.local` for loca
 ## Verification commands
 
 ```bash
-npm run typecheck
-npm test
-npm run build
+bun run typecheck
+bun run test
+bun run build
 ```
 
 Targeted workspace commands:
 
 ```bash
-npm run test:server
-npm run test:web
-npm run build:server
-npm run build:web
+bun run test:server
+bun run test:web
+bun run test:e2e
+bun run build:server
+bun run build:web
 ```

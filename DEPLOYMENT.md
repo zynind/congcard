@@ -23,7 +23,7 @@ RANDOMIZE_FLIP_PAIRS=1
 
 ## Vercel Frontend (`apps/web`)
 
-Deploy the monorepo in Vercel with Root Directory set to `apps/web` (Vercel detects npm workspaces automatically and transpiles `@congcard/shared`).
+Deploy the monorepo in Vercel with Root Directory set to `apps/web` (Vercel detects Bun workspaces automatically via `bun.lock` and transpiles `@congcard/shared`).
 
 Environment variables:
 

@@ -4,15 +4,15 @@ Authoritative Colyseus backend for CongCard (Standard, 0-7, Flip, and Chaos mode
 
 ## Runtime
 
-- Node.js 24.17.0 LTS
-- Colyseus 0.17.43
-- Express 5.2.1
+- Bun 1.5+ (native `Bun.serve` HTTP/WebSocket transport; Node.js 24+ Express fallback)
+- Colyseus 0.18
+- Express 5.3 (Node fallback)
 
 ## Local Development
 
 ```bash
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 The default backend URL is `http://localhost:2567`.
@@ -49,13 +49,13 @@ The server supports randomizing the mapping between light/dark flip faces and th
 To force randomization locally for testing:
 
 ```bash
-RANDOMIZE_FLIP_PAIRS=1 npm run dev
+RANDOMIZE_FLIP_PAIRS=1 bun run dev
 ```
 
 On Windows CMD:
 
 ```bash
-set "RANDOMIZE_FLIP_PAIRS=1" && npm run dev
+set "RANDOMIZE_FLIP_PAIRS=1" && bun run dev
 ```
 
 
@@ -64,15 +64,15 @@ For Railway, replace `CORS_ORIGINS` with the Vercel frontend URL.
 ## Checks
 
 ```bash
-npm run typecheck
-npm test
-npm run build
+bun run typecheck
+bun run test
+bun run build
 ```
 
-`npm run build` creates the production bundle in `dist/`. Start the compiled service with:
+`bun run build` creates the production bundle in `dist/`. Start the compiled service with:
 
 ```bash
-npm start
+bun run start
 ```
 
 The same checks run in GitHub Actions for every pull request and push to `main`.

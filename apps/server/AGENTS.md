@@ -10,7 +10,7 @@ This file follows the common AGENTS.md convention: give coding agents the projec
 
 This repository is the authoritative Colyseus backend for CongCard, a real-time multiplayer UNO-like card game.
 
-- Runtime: Node.js 24+ with ESM TypeScript.
+- Runtime: Bun 1.5+ with ESM TypeScript (native `Bun.serve` transport; Node.js 24+ fallback).
 - Realtime transport: Colyseus rooms over WebSocket.
 - HTTP endpoints: health check and private room lookup/creation.
 - Validation: zod schemas from `@congcard/shared`.
@@ -18,40 +18,42 @@ This repository is the authoritative Colyseus backend for CongCard, a real-time 
 
 ## Repository map
 
-- `src/index.ts` — Express/Colyseus server bootstrap and HTTP endpoints.
+- `src/index.ts` — Colyseus server bootstrap and HTTP endpoints (native `BunGameTransport` under Bun, Express fallback under Node).
 - `src/config.ts` — environment parsing and defaults.
+- `src/rooms/BunGameTransport.ts` — native `Bun.serve` HTTP and WebSocket transport with strict CORS allowlisting.
 - `src/rooms/GameRoom.ts` — Colyseus room lifecycle, message handlers, broadcast snapshots.
+- `src/rooms/snapshotEncoder.ts` — direct binary MsgPack encoder with immutable card/face caches.
 - `src/rooms/directory.ts` — room code registration/lookup.
 - `src/engine/game.ts` - mutable game state, action validation, turn flow, scoring, snapshots, room tick.
 - `src/engine/modes/standard.ts` - standard-mode deck, CSPRNG shuffle, playability, scoring.
 - `src/engine/modes/flip.ts` - double-sided Flip mode deck, side switching, opposite-hand face projection, scoring.
 - `src/engine/modes/chaos.ts` - Chaos mode deck (fixed and percentage special spawn), playability, scoring.
 - `src/engine/modes/zeroSeven.ts` - 0-7 mode; Standard deck and rules, the hand exchange itself lives in `game.ts`.
-- `shared/src/protocol.ts` - shared protocol types, constants, and pure helpers.
-- `shared/src/schemas.ts` - zod schemas for client payloads; `shared/src/index.ts` re-exports both files.
-- `test/*.test.ts` — Vitest coverage for rules and room lifecycle.
+- `../../packages/shared/src/protocol.ts` - shared protocol types, constants, and pure helpers.
+- `../../packages/shared/src/schemas.ts` - zod schemas for client payloads; `../../packages/shared/src/index.ts` re-exports both files.
+- `test/*.test.ts` — `bun test` coverage for rules, encoder parity, and room lifecycle.
 
 ## Setup and commands
 
 ```bash
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 Useful checks:
 
 ```bash
-npm run typecheck
-npm test
-npm run build
+bun run typecheck
+bun run test
+bun run build
 ```
 
 Targeted tests:
 
 ```bash
-npx vitest run test/rules.test.ts
-npx vitest run test/room-lifecycle.test.ts
-npx vitest run -t "One/Catch"
+bun test test/rules.test.ts
+bun test test/room-lifecycle.test.ts
+bun test -t "One/Catch"
 ```
 
 The default local backend URL is `http://localhost:2567`. Use `.env.example` as the reference for environment variables.
@@ -83,11 +85,11 @@ The default local backend URL is `http://localhost:2567`. Use `.env.example` as 
 - Before handing off a backend change, run at least:
 
 ```bash
-npm run typecheck
-npm test
+bun run typecheck
+bun run test
 ```
 
-Run `npm run build` too when the change touches TypeScript configuration, package metadata, or deployment behavior.
+Run `bun run build` too when the change touches TypeScript configuration, package metadata, or deployment behavior.
 
 ## Security and operations
 

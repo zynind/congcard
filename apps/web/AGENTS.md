@@ -10,7 +10,7 @@ This file follows the common AGENTS.md convention: give coding agents the projec
 
 This repository is the Next.js frontend for CongCard, a private-room real-time multiplayer UNO-like card game.
 
-- Runtime/framework: Node.js 24+, Next.js App Router, React, TypeScript.
+- Runtime/framework: Bun 1.5+, Next.js App Router, React 19, TypeScript.
 - Realtime client: `@colyseus/sdk`.
 - State: Zustand store fed by authoritative backend snapshots.
 - UI: responsive game board, localized strings, motion/sound feedback.
@@ -23,8 +23,8 @@ This repository is the Next.js frontend for CongCard, a private-room real-time m
 - `src/lib/` — API helpers, Colyseus snapshot events, client-side UI rule hints, sound, store, server-synced clock.
 - `src/i18n/` — next-intl request setup.
 - `messages/en.json` and `messages/id.json` — user-facing translations; keep both in sync.
-- `shared/src/protocol.ts` — shared protocol types, constants, and pure helpers.
-- `shared/src/schemas.ts` — zod schemas; keep them out of client components so zod stays out of the bundle. `shared/src/index.ts` re-exports both files.
+- `../../packages/shared/src/protocol.ts` — shared protocol types, constants, and pure helpers.
+- `../../packages/shared/src/schemas.ts` — zod schemas; keep them out of client components so zod stays out of the bundle. `../../packages/shared/src/index.ts` re-exports both files.
 - `src/lib/useNow.ts` — server-synced clock; prefer `useNowAt` and `useSecondsLeft` over a ticking `useNow`.
 - `src/lib/listSlide.ts` — slides list items to new places; `m` components have no `layout` prop.
 - `src/lib/table3d/` — three.js table behind the DOM board; loaded lazily by `TableScene`, never imported statically.
@@ -34,25 +34,25 @@ This repository is the Next.js frontend for CongCard, a private-room real-time m
 ## Setup and commands
 
 ```bash
-npm install
-npm run dev
+bun install
+bun run dev
 ```
 
 Useful checks:
 
 ```bash
-npm run typecheck
-npm test
-npm run build
+bun run typecheck
+bun run test
+bun run build
 ```
 
 Targeted tests:
 
 ```bash
-npx vitest run test/events.test.ts
-npx vitest run test/rules.test.ts
-npx vitest run test/card-view.test.tsx
-npx vitest run -t "catch"
+bunx vitest run test/events.test.ts
+bunx vitest run test/rules.test.ts
+bunx vitest run test/card-view.test.tsx
+bunx vitest run -t "catch"
 ```
 
 The default local app URL is `http://localhost:3000`. Use `.env.example` as the reference for public environment variables:
@@ -89,11 +89,11 @@ NEXT_PUBLIC_GAME_SERVER_URL=ws://localhost:2567
 - Before handing off a frontend change, run at least:
 
 ```bash
-npm run typecheck
-npm test
+bun run typecheck
+bun run test
 ```
 
-Run `npm run build` too when the change touches Next.js routing, config, package metadata, or deployment behavior.
+Run `bun run build` too when the change touches Next.js routing, config, package metadata, or deployment behavior.
 
 ## Security and operations
 
