@@ -1,41 +1,43 @@
-import type { Card, CardValue, GameSnapshot, PendingStack } from "@congcard/shared";
-import { ACTIVE_CHAOS_SPECIAL_VALUES, deflectTargetId, stackReachesWinner } from "@congcard/shared";
+import type { Card, CardValue, Color, GameSnapshot, PendingStack } from "@congcard/shared/protocol";
+import {
+  deflectTargetId,
+  isActiveChaosSpecialValue,
+  isEffectBlocking as sharedIsEffectBlocking,
+  isMemeCardValue,
+  isNukeBlockedCard as sharedIsNukeBlockedCard,
+  isNukeCountdownActive,
+  needsDeclaredColor,
+  stackDrawAmount,
+  stackReachesWinner
+} from "@congcard/shared/protocol";
 
-/**
- * True while the local player is the one hunting for a Wild Draw Color. The
- * draw controls + running collection inflate the hand row, so the board and
- * round table both shrink the felt during a self color hunt instead of letting
- * the page grow past the viewport.
- */
 export function isSelfColorHunt(snapshot: GameSnapshot | null): boolean {
   const pendingDraw = snapshot?.pendingDraw;
-  if (!pendingDraw) {
-    return false;
-  }
-  return pendingDraw.reason === "colorHunt" && pendingDraw.playerId === snapshot?.self?.id;
+  return Boolean(pendingDraw && pendingDraw.reason === "colorHunt" && pendingDraw.playerId === snapshot?.self?.id);
 }
 
-/** A running Chaos effect or hand exchange suspends every action; the Nuke countdown alone does not. */
 export function isEffectBlocking(snapshot: Pick<GameSnapshot, "pendingChaos" | "pendingHandSwap">): boolean {
-  const chaos = snapshot.pendingChaos;
-  return Boolean(snapshot.pendingHandSwap || (chaos && !(chaos.kind === "nuke" && chaos.phase === "countdown")));
+  return sharedIsEffectBlocking(snapshot);
 }
 
 export function arePartners(snapshot: Pick<GameSnapshot, "players">, firstId?: string, secondId?: string): boolean {
-  if (!firstId || !secondId || firstId === secondId) {
-    return false;
+  if (!firstId || !secondId || firstId === secondId) return false;
+  const players = snapshot.players;
+  let firstTeam: number | undefined;
+  let secondTeam: number | undefined;
+  for (let i = 0; i < players.length; i += 1) {
+    const p = players[i]!;
+    if (p.id === firstId) firstTeam = p.team;
+    else if (p.id === secondId) secondTeam = p.team;
   }
-  const team = snapshot.players.find((player) => player.id === firstId)?.team;
-  return team !== undefined && team === snapshot.players.find((player) => player.id === secondId)?.team;
+  return firstTeam !== undefined && firstTeam === secondTeam;
 }
 
-/** Whether `playerId` may add a draw card to the pending penalty at all, whatever they hold. */
 export function mayStackPenalty(snapshot: GameSnapshot, playerId: string | undefined): boolean {
   const stack = snapshot.pendingStack;
   return Boolean(stack && playerId && snapshot.settings.stackingEnabled && !stackReachesWinner(playerId, stack, snapshot));
 }
 
-/** Whether `card` hands the pending penalty on you to someone else instead of adding to it. */
 export function canDeflectStack(snapshot: GameSnapshot, card: Card): boolean {
   const stack = snapshot.pendingStack;
   return Boolean(
@@ -46,35 +48,39 @@ export function canDeflectStack(snapshot: GameSnapshot, card: Card): boolean {
   );
 }
 
-interface SnapshotRuleCache {
-  handById: Map<string, Card>;
-  selfFinished: boolean;
-  effectBlocking: boolean;
+export interface SnapshotRuleCache {
+  canAct: boolean;
+  handById: Map<string, Card> | null;
   nukeCountdown: boolean;
+  isMyTurn: boolean;
+  mayStackSelf: boolean;
+  deflectSkipOk: boolean;
+  deflectReverseOk: boolean;
+  challengeBlocksNonStack: boolean;
+  challengeAllowsStackAnswer: boolean;
+  isStackTarget: boolean;
+  stackKind: PendingStack["kind"] | null;
+  jumpInAllowed: boolean;
+  discardIsChaosSpecial: boolean;
+  isChaosMode: boolean;
+  drawnCardId: string | undefined;
+  activeColor: Color | undefined;
+  discardTop: Card | undefined;
 }
 
 const snapshotRuleCache = new WeakMap<GameSnapshot, SnapshotRuleCache>();
 
-function getRuleCache(snapshot: GameSnapshot): SnapshotRuleCache {
+export function getRuleCache(snapshot: GameSnapshot): SnapshotRuleCache {
   const cached = snapshotRuleCache.get(snapshot);
-  if (cached) {
-    return cached;
-  }
+  if (cached) return cached;
 
-  const handById = new Map<string, Card>();
-  const hand = snapshot.self?.hand;
-  if (hand) {
-    for (let i = 0; i < hand.length; i += 1) {
-      const card = hand[i]!;
-      handById.set(card.id, card);
-    }
-  }
-
-  const selfId = snapshot.self?.id;
+  const self = snapshot.self;
+  const selfId = self?.id;
   let selfFinished = false;
   if (selfId) {
-    for (let i = 0; i < snapshot.players.length; i += 1) {
-      const player = snapshot.players[i]!;
+    const players = snapshot.players;
+    for (let i = 0; i < players.length; i += 1) {
+      const player = players[i]!;
       if (player.id === selfId) {
         selfFinished = Boolean(player.finishedRank);
         break;
@@ -82,221 +88,215 @@ function getRuleCache(snapshot: GameSnapshot): SnapshotRuleCache {
     }
   }
 
-  const pendingChaos = snapshot.pendingChaos;
-  const nukeCountdown = Boolean(pendingChaos && pendingChaos.kind === "nuke" && pendingChaos.phase === "countdown");
+  const canAct = Boolean(
+    self &&
+      self.role === "player" &&
+      snapshot.phase === "playing" &&
+      !snapshot.pauseReason &&
+      !snapshot.pendingBatchPlay &&
+      !snapshot.pendingFlip &&
+      !snapshot.pendingDraw &&
+      !snapshot.oneWindow &&
+      !sharedIsEffectBlocking(snapshot) &&
+      !selfFinished
+  );
 
-  const entry: SnapshotRuleCache = { handById, selfFinished, effectBlocking: isEffectBlocking(snapshot), nukeCountdown };
+  const nukeCountdown = isNukeCountdownActive(snapshot);
+  const stack = snapshot.pendingStack;
+  const isStackTarget = Boolean(stack && selfId && stack.targetPlayerId === selfId);
+  const mayStackSelf = Boolean(canAct && stack && selfId && snapshot.settings.stackingEnabled && !stackReachesWinner(selfId, stack, snapshot));
+
+  let deflectSkipOk = false;
+  let deflectReverseOk = false;
+  if (canAct && isStackTarget && stack && snapshot.settings.deflectEnabled && snapshot.activeColor) {
+    const activeColor: Color = snapshot.activeColor;
+    deflectSkipOk = deflectTargetId({ color: activeColor, value: "skip" }, stack, snapshot) !== null;
+    deflectReverseOk = deflectTargetId({ color: activeColor, value: "reverse" }, stack, snapshot) !== null;
+  }
+
+  const hasChallenge = Boolean(snapshot.pendingChallenge);
+  const challengeAllowsStackAnswer = Boolean(hasChallenge && stack?.challengeable && isStackTarget);
+  const discardTop = snapshot.discardTop;
+
+  const entry: SnapshotRuleCache = {
+    canAct,
+    handById: null,
+    nukeCountdown,
+    isMyTurn: Boolean(selfId && snapshot.currentPlayerId === selfId),
+    mayStackSelf,
+    deflectSkipOk,
+    deflectReverseOk,
+    challengeBlocksNonStack: hasChallenge,
+    challengeAllowsStackAnswer,
+    isStackTarget,
+    stackKind: stack ? stack.kind : null,
+    jumpInAllowed: Boolean(snapshot.settings.jumpInEnabled && discardTop),
+    discardIsChaosSpecial: Boolean(discardTop && discardTop.color === null && isActiveChaosSpecialValue(discardTop.value)),
+    isChaosMode: snapshot.settings.modeId === "chaos",
+    drawnCardId: self?.drawnCardId,
+    activeColor: snapshot.activeColor,
+    discardTop
+  };
   snapshotRuleCache.set(snapshot, entry);
   return entry;
 }
 
-export function canPlayCard(snapshot: GameSnapshot | null, card: Card): boolean {
-  if (
-    !snapshot?.self ||
-    snapshot.self.role !== "player" ||
-    snapshot.phase !== "playing" ||
-    snapshot.pauseReason ||
-    snapshot.pendingBatchPlay ||
-    snapshot.pendingFlip ||
-    snapshot.pendingDraw ||
-    snapshot.oneWindow
-  ) {
-    return false;
-  }
-
-  const cache = getRuleCache(snapshot);
-  if (cache.effectBlocking || cache.selfFinished) {
-    return false;
-  }
-
-  const handCard = cache.handById.get(card.id);
-  if (!handCard) {
-    return false;
-  }
-  if (cache.nukeCountdown && isNukeBlockedCard(handCard)) {
-    return false;
-  }
-
-  const answersPenalty = Boolean(
-    snapshot.pendingStack &&
-      ((mayStackPenalty(snapshot, snapshot.self.id) && canStackCard(handCard, snapshot.pendingStack.kind)) ||
-        canDeflectStack(snapshot, handCard))
-  );
-  if (
-    snapshot.pendingChallenge &&
-    !(
-      snapshot.pendingStack?.challengeable &&
-      snapshot.pendingStack.targetPlayerId === snapshot.self.id &&
-      answersPenalty
-    )
-  ) {
-    return false;
-  }
-
-  if (snapshot.pendingStack) {
-    if (snapshot.pendingStack.targetPlayerId === snapshot.self.id) {
-      return answersPenalty;
+function getHandCard(snapshot: GameSnapshot, cache: SnapshotRuleCache, cardId: string): Card | undefined {
+  const hand = snapshot.self?.hand;
+  if (!hand || hand.length === 0) return undefined;
+  if (hand.length <= 8) {
+    for (let i = 0; i < hand.length; i += 1) {
+      const c = hand[i]!;
+      if (c.id === cardId) return c;
     }
+    return undefined;
+  }
+  let map = cache.handById;
+  if (!map) {
+    map = new Map<string, Card>();
+    for (let i = 0; i < hand.length; i += 1) {
+      const c = hand[i]!;
+      map.set(c.id, c);
+    }
+    cache.handById = map;
+  }
+  return map.get(cardId);
+}
 
+/** Zero-WeakMap inner evaluator when the caller already holds `cache` and `handCard` from `snapshot.self.hand`. */
+export function canPlayOwnedWithCache(cache: SnapshotRuleCache, handCard: Card): boolean {
+  if (!cache.canAct) return false;
+  if (cache.nukeCountdown && sharedIsNukeBlockedCard(handCard)) return false;
+
+  if (cache.stackKind !== null) {
+    const canDeflect =
+      cache.isStackTarget &&
+      handCard.color === cache.activeColor &&
+      ((handCard.value === "skip" && cache.deflectSkipOk) || (handCard.value === "reverse" && cache.deflectReverseOk));
+    const answersPenalty = (cache.mayStackSelf && handCard.value === cache.stackKind) || canDeflect;
+
+    if (cache.challengeBlocksNonStack && !(cache.challengeAllowsStackAnswer && answersPenalty)) {
+      return false;
+    }
+    if (cache.isStackTarget) return answersPenalty;
+    const discardTop = cache.discardTop;
     return Boolean(
-      snapshot.settings.jumpInEnabled &&
-        mayStackPenalty(snapshot, snapshot.self.id) &&
-        snapshot.discardTop &&
-        isJumpInMatch(handCard, snapshot.discardTop) &&
-        stackDrawAmount(handCard)
+      cache.jumpInAllowed &&
+        cache.mayStackSelf &&
+        discardTop &&
+        handCard.value === discardTop.value &&
+        handCard.color === discardTop.color &&
+        stackDrawAmount(handCard) !== null
     );
   }
 
-  if (snapshot.currentPlayerId !== snapshot.self.id) {
-    return Boolean(snapshot.settings.jumpInEnabled && snapshot.discardTop && isJumpInMatch(handCard, snapshot.discardTop));
+  if (cache.challengeBlocksNonStack) return false;
+
+  const discardTop = cache.discardTop;
+  if (!cache.isMyTurn) {
+    return Boolean(cache.jumpInAllowed && discardTop && handCard.value === discardTop.value && handCard.color === discardTop.color);
   }
 
-  if (snapshot.self.drawnCardId && snapshot.self.drawnCardId !== handCard.id) {
-    return false;
-  }
-
-  if (!snapshot.discardTop) {
-    return false;
-  }
+  if (cache.drawnCardId && cache.drawnCardId !== handCard.id) return false;
+  if (!discardTop) return false;
 
   if (handCard.color === null) {
-    if (snapshot.settings.modeId === "chaos") {
-      return handCard.value === "wild" || handCard.value === "wild2" || isSpecialValue(handCard.value);
+    if (cache.isChaosMode) {
+      return handCard.value === "wild" || handCard.value === "wild2" || isActiveChaosSpecialValue(handCard.value);
     }
     return true;
   }
 
-  if (snapshot.discardTop.color === null && isSpecialValue(snapshot.discardTop.value)) {
-    return true;
-  }
-
-  if (!snapshot.activeColor) {
-    return false;
-  }
-
-  return handCard.color === snapshot.activeColor || handCard.value === snapshot.discardTop.value;
+  if (cache.discardIsChaosSpecial) return true;
+  if (!cache.activeColor) return false;
+  return handCard.color === cache.activeColor || handCard.value === discardTop.value;
 }
 
-function canStackCard(card: Card, kind: PendingStack["kind"]): boolean {
-  return card.value === kind;
+export function canPlayOwnedCard(snapshot: GameSnapshot, handCard: Card): boolean {
+  return canPlayOwnedWithCache(getRuleCache(snapshot), handCard);
 }
 
-function stackDrawAmount(card: Card): number | null {
-  if (card.value === "draw1") return 1;
-  if (card.value === "draw2") return 2;
-  if (card.value === "draw5") return 5;
-  if (card.value === "wild2") return 2;
-  if (card.value === "wild3") return 3;
-  if (card.value === "wild4") return 4;
-  if (card.value === "wildColor") return 1;
-  return null;
-}
-
-function isJumpInMatch(card: Card, discardTop: Card): boolean {
-  return card.value === discardTop.value && card.color === discardTop.color;
+export function canPlayCard(snapshot: GameSnapshot | null, card: Card): boolean {
+  if (!snapshot?.self) return false;
+  const cache = getRuleCache(snapshot);
+  if (!cache.canAct) return false;
+  const handCard = getHandCard(snapshot, cache, card.id);
+  return handCard !== undefined && canPlayOwnedWithCache(cache, handCard);
 }
 
 export function playableCardInHand(snapshot: GameSnapshot | null, card: Card | null): Card | null {
-  if (!snapshot?.self || !card) {
-    return null;
-  }
-
-  const handCard = getRuleCache(snapshot).handById.get(card.id);
-  return handCard && canPlayCard(snapshot, handCard) ? handCard : null;
+  if (!snapshot?.self || !card) return null;
+  const cache = getRuleCache(snapshot);
+  if (!cache.canAct) return null;
+  const handCard = getHandCard(snapshot, cache, card.id);
+  return handCard && canPlayOwnedWithCache(cache, handCard) ? handCard : null;
 }
 
 export function jumpInCardInHand(snapshot: GameSnapshot | null): Card | null {
-  if (
-    !snapshot?.self ||
-    snapshot.self.role !== "player" ||
-    snapshot.phase !== "playing" ||
-    snapshot.pauseReason ||
-    snapshot.pendingBatchPlay ||
-    snapshot.pendingFlip ||
-    snapshot.pendingDraw ||
-    snapshot.oneWindow ||
-    snapshot.pendingChallenge ||
-    snapshot.currentPlayerId === snapshot.self.id ||
-    !snapshot.settings.jumpInEnabled ||
-    !snapshot.discardTop
-  ) {
-    return null;
-  }
-
+  if (!snapshot?.self) return null;
   const cache = getRuleCache(snapshot);
-  if (cache.effectBlocking || cache.selfFinished) {
+  if (!cache.canAct || cache.challengeBlocksNonStack || cache.isMyTurn || !cache.jumpInAllowed) {
     return null;
   }
+  const discardTop = cache.discardTop!;
+  const hasStack = cache.stackKind !== null;
+  if (hasStack && !cache.mayStackSelf) return null;
 
-  return snapshot.self.hand.find((card) => {
-    if (cache.nukeCountdown && isNukeBlockedCard(card)) {
-      return false;
-    }
-    if (!isJumpInMatch(card, snapshot.discardTop!)) {
-      return false;
-    }
-
-    return snapshot.pendingStack ? mayStackPenalty(snapshot, snapshot.self!.id) && stackDrawAmount(card) !== null : true;
-  }) ?? null;
+  const hand = snapshot.self.hand;
+  for (let i = 0; i < hand.length; i += 1) {
+    const card = hand[i]!;
+    if (cache.nukeCountdown && sharedIsNukeBlockedCard(card)) continue;
+    if (card.value !== discardTop.value || card.color !== discardTop.color) continue;
+    if (!hasStack || stackDrawAmount(card) !== null) return card;
+  }
+  return null;
 }
 
-const SPECIAL_VALUES = new Set<CardValue>(ACTIVE_CHAOS_SPECIAL_VALUES);
-const MEME_VALUES = new Set<CardValue>(["throwup", ...ACTIVE_CHAOS_SPECIAL_VALUES]);
-const ALL_CHAOS_SPECIAL_VALUES = new Set<CardValue>([
-  "flashbang", "steal", "favor", "peek",
-  "vote", "chaosCard", "timeskip", "mirror",
-  "pandemic", "magnet", "jackpot", "roulette", "nuke", "mime"
-]);
-
 export function isSpecialValue(value: CardValue): boolean {
-  return typeof value === "string" && SPECIAL_VALUES.has(value);
+  return isActiveChaosSpecialValue(value);
 }
 
 export function isMemeValue(value: CardValue): boolean {
-  return typeof value === "string" && MEME_VALUES.has(value);
+  return isMemeCardValue(value);
 }
 
 export function isNukeBlockedCard(card: Card): boolean {
-  return card.color === null || card.value === "throwup" || (typeof card.value === "string" && ALL_CHAOS_SPECIAL_VALUES.has(card.value));
+  return sharedIsNukeBlockedCard(card);
 }
 
 export function needsColor(card: Card): boolean {
-  return card.value === "wild" || card.value === "wild2" || card.value === "wild3" || card.value === "wild4" || card.value === "wildColor";
+  return needsDeclaredColor(card);
 }
 
+const CARD_LABELS: Record<string, string> = {
+  skip: "Skip",
+  reverse: "Reverse",
+  draw1: "+1",
+  draw2: "+2",
+  draw5: "+5",
+  flip: "Flip",
+  wild: "Wild",
+  wild2: "+2",
+  wild3: "+3",
+  wild4: "+4",
+  wildColor: "Wild Color",
+  flashbang: "FLASH",
+  throwup: "THROW",
+  steal: "STEAL",
+  favor: "FAVOR",
+  peek: "PEEK",
+  vote: "VOTE",
+  chaosCard: "CHAOS",
+  timeskip: "SKIP↑",
+  mirror: "MIRROR",
+  pandemic: "COVID",
+  magnet: "MAGNET",
+  jackpot: "JACKPOT",
+  roulette: "ROULETTE",
+  nuke: "NUKE",
+  mime: "MIME"
+};
+
 export function cardText(card: Pick<Card, "value">): string {
-  if (typeof card.value === "number") {
-    return String(card.value);
-  }
-
-  const labels: Record<string, string> = {
-    skip: "Skip",
-    reverse: "Reverse",
-    draw1: "+1",
-    draw2: "+2",
-    draw5: "+5",
-    flip: "Flip",
-    wild: "Wild",
-    wild2: "+2",
-    wild3: "+3",
-    wild4: "+4",
-    wildColor: "Wild Color",
-    flashbang: "FLASH",
-    throwup: "THROW",
-    steal: "STEAL",
-    favor: "FAVOR",
-    peek: "PEEK",
-    vote: "VOTE",
-    chaosCard: "CHAOS",
-    timeskip: "SKIP↑",
-    mirror: "MIRROR",
-    pandemic: "COVID",
-    magnet: "MAGNET",
-    jackpot: "JACKPOT",
-    roulette: "ROULETTE",
-    nuke: "NUKE",
-    mime: "MIME"
-  };
-
-  return labels[String(card.value)] ?? String(card.value);
+  return typeof card.value === "number" ? String(card.value) : (CARD_LABELS[card.value] ?? String(card.value));
 }

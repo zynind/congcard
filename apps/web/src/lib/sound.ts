@@ -442,6 +442,21 @@ function tone(
   osc.stop(start + dur + 0.03);
 }
 
+const noiseBufferCache = new WeakMap<AudioContext, AudioBuffer>();
+
+function sharedNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  let buf = noiseBufferCache.get(ctx);
+  if (buf) return buf;
+  const frames = Math.max(1, Math.floor(ctx.sampleRate));
+  buf = ctx.createBuffer(1, frames, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < frames; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  noiseBufferCache.set(ctx, buf);
+  return buf;
+}
+
 /** Short percussive noise burst (clap/snare-like). */
 function noise(
   ctx: AudioContext,
@@ -449,14 +464,10 @@ function noise(
   opts: { dur: number; gain?: number; lp?: number; hp?: number }
 ): void {
   const { dur, gain = 0.3, lp = 6000, hp = 200 } = opts;
-  const frames = Math.floor(ctx.sampleRate * dur);
-  const buf = ctx.createBuffer(1, frames, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < frames; i++) {
-    data[i] = (Math.random() * 2 - 1) * (1 - i / frames);
-  }
+  const buf = sharedNoiseBuffer(ctx);
   const src = ctx.createBufferSource();
   src.buffer = buf;
+  src.loop = dur > 1;
   const hpF = ctx.createBiquadFilter();
   hpF.type = "highpass";
   hpF.frequency.value = hp;
@@ -471,8 +482,8 @@ function noise(
   hpF.connect(lpF);
   lpF.connect(g);
   g.connect(dest());
-  src.start(start);
-  src.stop(start + dur + 0.02);
+  const maxOffset = Math.max(0, buf.duration - Math.min(dur, buf.duration));
+  src.start(start, maxOffset > 0 ? Math.random() * maxOffset : 0, dur + 0.02);
 }
 
 function echoTone(

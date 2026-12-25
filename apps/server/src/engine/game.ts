@@ -40,17 +40,24 @@ import type {
   SelfHandPatch,
   Team,
   VisibleCardFace
-} from "@congcard/shared";
+} from "@congcard/shared/protocol";
 import {
-  ACTIVE_CHAOS_SPECIAL_VALUES,
   DEFAULT_ROOM_SETTINGS,
   LIGHT_COLORS,
   TEAM_PLAYER_COUNT,
   deflectTargetId,
-  mergeRoomSettings,
+  isActiveChaosSpecialValue,
+  isAnyChaosSpecialValue,
+  isBatchableValue,
+  isEffectBlocking,
+  isNukeBlockedCard,
+  isNukeCountdownActive,
+  needsDeclaredColor,
+  stackDrawAmount,
   stackReachesWinner,
   type FlipSide
-} from "@congcard/shared";
+} from "@congcard/shared/protocol";
+import { mergeRoomSettings } from "@congcard/shared/schemas";
 import { standardMode, shuffleCards, buildSingleDeck } from "./modes/standard.js";
 import { applyFlipSide, buildFlipDeckBox, flipColors, flipMode, oppositeCardFace, publicCard, visibleCardFace } from "./modes/flip.js";
 import { chaosMode, isChaosSpecialValue } from "./modes/chaos.js";
@@ -116,23 +123,6 @@ const CHAOS_BUST_PRESENTATION_MS = 4_800;
 const CHAOS_NUKE_OPENING_MS = 3_200;
 const NUKE_COUNTDOWN_MS = 40_000;
 const CHAOS_NUKE_DETONATION_MS = 2_800;
-const CHAOS_ALL_SPECIAL_VALUES = new Set<CardValue>([
-  "flashbang",
-  "steal",
-  "favor",
-  "peek",
-  "vote",
-  "chaosCard",
-  "timeskip",
-  "mirror",
-  "pandemic",
-  "magnet",
-  "jackpot",
-  "roulette",
-  "nuke",
-  "mime"
-]);
-const ACTIVE_CHAOS_SPECIAL_SET = new Set<CardValue>(ACTIVE_CHAOS_SPECIAL_VALUES);
 
 export interface PlayerState extends PublicPlayer {
   hand: Card[];
@@ -1561,6 +1551,12 @@ export function handleTurnTimeout(state: GameStateInternal): boolean {
   return true;
 }
 
+interface PlayerMeta {
+  resumeToken: string;
+  drawnCardId?: string;
+  dealing: boolean;
+}
+
 export interface BroadcastFrame {
   frameId: number;
   serverNow: number;
@@ -1574,9 +1570,9 @@ export interface BroadcastFrame {
   playerById: Map<string, PlayerState>;
   playerIndexById: Map<string, number>;
   viewerById: Map<string, ViewerState>;
-  /** Shallow public-card snapshots per seated player (only populated when playing/not dealing). */
-  playerHandsById: Map<string, Card[]>;
-  playerMetaById: Map<string, { resumeToken: string; drawnCardId?: string; dealing: boolean }>;
+  /** Indexed in lockstep with `basePlayers` to avoid per-frame Map allocations. */
+  playerHandsByIndex: Card[][];
+  playerMetaByIndex: PlayerMeta[];
   viewerRolesById: Map<string, Exclude<ParticipantRole, "player">>;
   buildSelfState: (playerId: string) => PrivatePlayerState | undefined;
   sharedPendingChaosBase?: PendingChaosState;
@@ -1660,33 +1656,73 @@ function deepEqual(a: unknown, b: unknown): boolean {
 // equals `[...prev.filter(notRemoved), ...added]` AND the patch is smaller than
 // sending `next` in full; returns null when full replacement is required or cheaper.
 function computeOppositeHandPatch(prev: OpponentCardFace[], next: OpponentCardFace[]): OppositeHandPatch | null {
-  if (prev.length === 0 || next.length === 0) return null;
+  const prevLen = prev.length;
+  const nextLen = next.length;
+  if (prevLen === 0 || nextLen === 0) return null;
+
+  // Fast path 1: 1 card removed (standard play in Flip/Peek) — zero Map allocation.
+  if (nextLen === prevLen - 1) {
+    let removedId: string | null = null;
+    let i = 0;
+    let j = 0;
+    while (i < prevLen && j < nextLen) {
+      if (sameOppositeFace(prev[i]!, next[j]!)) {
+        i += 1;
+        j += 1;
+      } else if (removedId === null) {
+        removedId = prev[i]!.trackingId;
+        i += 1;
+      } else {
+        removedId = null;
+        break;
+      }
+    }
+    if (j === nextLen) {
+      if (removedId === null && i === prevLen - 1) removedId = prev[i]!.trackingId;
+      if (removedId !== null) return 1 < nextLen ? { remove: [removedId] } : null;
+    }
+  }
+
+  // Fast path 2: k cards appended at end (draw) — zero Map allocation.
+  if (nextLen > prevLen) {
+    let prefixMatches = true;
+    for (let i = 0; i < prevLen; i += 1) {
+      if (!sameOppositeFace(prev[i]!, next[i]!)) {
+        prefixMatches = false;
+        break;
+      }
+    }
+    if (prefixMatches) {
+      const addLen = nextLen - prevLen;
+      return addLen < nextLen ? { add: next.slice(prevLen) } : null;
+    }
+  }
+
   const nextById = new Map<string, OpponentCardFace>();
-  for (let i = 0; i < next.length; i += 1) {
+  for (let i = 0; i < nextLen; i += 1) {
     nextById.set(next[i]!.trackingId, next[i]!);
   }
 
   const remove: string[] = [];
   let keptCursor = 0;
-  for (let i = 0; i < prev.length; i += 1) {
+  for (let i = 0; i < prevLen; i += 1) {
     const p = prev[i]!;
     const match = nextById.get(p.trackingId);
     if (!match) {
       remove.push(p.trackingId);
     } else {
-      // Order or face changed: fall back to full replacement.
-      if (keptCursor >= next.length || !sameOppositeFace(p, next[keptCursor]!)) {
+      if (keptCursor >= nextLen || !sameOppositeFace(p, next[keptCursor]!)) {
         return null;
       }
       keptCursor += 1;
     }
   }
 
-  const add = keptCursor < next.length ? next.slice(keptCursor) : [];
+  const add = keptCursor < nextLen ? next.slice(keptCursor) : [];
   if (remove.length === 0 && add.length === 0) {
     return {};
   }
-  if (remove.length + add.length >= next.length) {
+  if (remove.length + add.length >= nextLen) {
     return null;
   }
 
@@ -1702,33 +1738,81 @@ function computeSelfHandPatch(
   prevDrawnId: string | undefined,
   nextDrawnId: string | undefined
 ): SelfHandPatch | null {
-  if (prevCards.length === 0 && nextCards.length === 0) {
+  const prevLen = prevCards.length;
+  const nextLen = nextCards.length;
+  if (prevLen === 0 && nextLen === 0) {
     return prevDrawnId === nextDrawnId ? null : { drawnCardId: nextDrawnId ?? null };
   }
-  if (prevCards.length === 0 || nextCards.length === 0) return null;
+  if (prevLen === 0 || nextLen === 0) return null;
+
+  // Fast path 1: 1 card removed (playCard) — zero Map allocation.
+  if (nextLen === prevLen - 1) {
+    let removedId: string | null = null;
+    let i = 0;
+    let j = 0;
+    while (i < prevLen && j < nextLen) {
+      if (sameCard(prevCards[i]!, nextCards[j]!)) {
+        i += 1;
+        j += 1;
+      } else if (removedId === null) {
+        removedId = prevCards[i]!.id;
+        i += 1;
+      } else {
+        removedId = null;
+        break;
+      }
+    }
+    if (j === nextLen) {
+      if (removedId === null && i === prevLen - 1) removedId = prevCards[i]!.id;
+      if (removedId !== null) {
+        if (1 >= nextLen) return null;
+        return prevDrawnId !== nextDrawnId
+          ? { remove: [removedId], drawnCardId: nextDrawnId ?? null }
+          : { remove: [removedId] };
+      }
+    }
+  }
+
+  // Fast path 2: k cards appended at end (drawCard / penalty) — zero Map allocation.
+  if (nextLen > prevLen) {
+    let prefixMatches = true;
+    for (let i = 0; i < prevLen; i += 1) {
+      if (!sameCard(prevCards[i]!, nextCards[i]!)) {
+        prefixMatches = false;
+        break;
+      }
+    }
+    if (prefixMatches) {
+      const addLen = nextLen - prevLen;
+      if (addLen >= nextLen) return null;
+      return prevDrawnId !== nextDrawnId
+        ? { add: nextCards.slice(prevLen), drawnCardId: nextDrawnId ?? null }
+        : { add: nextCards.slice(prevLen) };
+    }
+  }
 
   const nextById = new Map<string, Card>();
-  for (let i = 0; i < nextCards.length; i += 1) {
+  for (let i = 0; i < nextLen; i += 1) {
     nextById.set(nextCards[i]!.id, nextCards[i]!);
   }
 
   const remove: string[] = [];
   let keptCursor = 0;
-  for (let i = 0; i < prevCards.length; i += 1) {
+  for (let i = 0; i < prevLen; i += 1) {
     const p = prevCards[i]!;
     const match = nextById.get(p.id);
     if (!match) {
       remove.push(p.id);
     } else {
-      if (keptCursor >= nextCards.length || !sameCard(p, nextCards[keptCursor]!)) {
+      if (keptCursor >= nextLen || !sameCard(p, nextCards[keptCursor]!)) {
         return null;
       }
       keptCursor += 1;
     }
   }
 
-  const add = keptCursor < nextCards.length ? nextCards.slice(keptCursor) : [];
-  if (remove.length + add.length >= nextCards.length) {
+  const add = keptCursor < nextLen ? nextCards.slice(keptCursor) : [];
+  if (remove.length + add.length >= nextLen) {
     return null;
   }
 
@@ -1805,6 +1889,31 @@ export function buildPingOnlyBroadcast(
   return { frame: nextFrame, delta };
 }
 
+const EMPTY_VIEWERS: PublicViewer[] = [];
+const EMPTY_CARDS: Card[] = [];
+
+function samePublicPlayerFields(prev: PublicPlayer, player: PlayerState): boolean {
+  return (
+    prev.id === player.id &&
+    prev.nickname === player.nickname &&
+    prev.avatarId === player.avatarId &&
+    prev.seat === player.seat &&
+    prev.cardCount === player.hand.length &&
+    prev.score === player.score &&
+    prev.connected === player.connected &&
+    prev.away === player.away &&
+    prev.isHost === player.isHost &&
+    prev.ready === player.ready &&
+    prev.calledOne === player.calledOne &&
+    prev.autoPlay === player.autoPlay &&
+    prev.missedDisconnectedTurns === player.missedDisconnectedTurns &&
+    prev.ping === player.ping &&
+    prev.finishedRank === (player.finishedRank || undefined) &&
+    Boolean(prev.chaosBusted) === Boolean(player.chaosBusted) &&
+    prev.team === player.team
+  );
+}
+
 export function captureBroadcastFrame(
   state: GameStateInternal,
   frameId = 0,
@@ -1812,13 +1921,56 @@ export function captureBroadcastFrame(
 ): BroadcastFrame {
   const serverNow = Date.now();
   const orderedPlayers = sortedPlayers(state);
-  const viewers = sortedViewers(state).map((viewer) => ({ ...viewer }));
+  const viewerCount = state.viewers.length;
+  let viewers: PublicViewer[];
+  if (viewerCount === 0) {
+    viewers = prevFrame && prevFrame.viewers.length === 0 ? prevFrame.viewers : EMPTY_VIEWERS;
+  } else if (
+    prevFrame &&
+    prevFrame.viewers.length === viewerCount &&
+    state.viewers.every((v) => {
+      const pv = prevFrame.viewerById.get(v.id);
+      return pv !== undefined && pv.nickname === v.nickname && pv.avatarId === v.avatarId && pv.connected === v.connected && pv.role === v.role;
+    })
+  ) {
+    viewers = prevFrame.viewers;
+  } else {
+    viewers = sortedViewers(state).map((viewer) => ({ ...viewer }));
+  }
+
   const drawPileCount =
     state.drawPile.length + Math.max(0, (state.dealQueue?.cards.length ?? 0) - (state.dealQueue?.nextIndex ?? 0));
-  const actionLog = state.actionLog.slice(-30);
-  const presentationEvents = state.presentationEvents.slice(-PRESENTATION_EVENT_HISTORY);
+
+  const logLen = state.actionLog.length;
+  const lastLogSeq = logLen > 0 ? state.actionLog[logLen - 1]!.seq : 0;
+  const actionLog =
+    prevFrame &&
+    prevFrame.lastLogSeq === lastLogSeq &&
+    prevFrame.sharedBase.actionLog.length === Math.min(30, logLen)
+      ? prevFrame.sharedBase.actionLog
+      : logLen > 30
+        ? state.actionLog.slice(-30)
+        : state.actionLog.slice();
+
+  const presLen = state.presentationEvents.length;
+  const lastPresSeq = presLen > 0 ? state.presentationEvents[presLen - 1]!.seq : 0;
+  const presentationEvents =
+    prevFrame &&
+    prevFrame.lastPresSeq === lastPresSeq &&
+    (prevFrame.sharedBase.presentationEvents?.length ?? 0) === Math.min(PRESENTATION_EVENT_HISTORY, presLen)
+      ? prevFrame.sharedBase.presentationEvents!
+      : presLen > PRESENTATION_EVENT_HISTORY
+        ? state.presentationEvents.slice(-PRESENTATION_EVENT_HISTORY)
+        : state.presentationEvents.slice();
+
   const discardTop = state.discardPile.at(-1);
-  const publicDiscardTop = discardTop ? publicCard(discardTop) : undefined;
+  const prevDiscard = prevFrame?.sharedBase.discardTop;
+  const publicDiscardTop = discardTop
+    ? prevDiscard && sameCard(prevDiscard, discardTop)
+      ? prevDiscard
+      : publicCard(discardTop)
+    : undefined;
+
   const currentPlayerId =
     state.phase === "playing" && activePlayers(state).length > 0 ? currentPlayer(state).id : undefined;
   const publicBatch = state.pendingBatchPlay
@@ -1852,116 +2004,174 @@ export function captureBroadcastFrame(
   const oppositeModeTag = isPeekReveal ? "PK" : isFlipPlaying ? `FL:${state.flipSide}` : "";
   const isDealingPhase = state.phase === "dealing";
 
-  const basePlayers: PublicPlayer[] = new Array(orderedPlayers.length);
-  const oppositeHandsByIndex: Array<OpponentCardFace[] | undefined> = hasOppositeHands
-    ? new Array(orderedPlayers.length)
-    : [];
-  const playerById = new Map<string, PlayerState>();
-  const playerIndexById = new Map<string, number>();
-  const playerHandsById = new Map<string, Card[]>();
-  const playerMetaById = new Map<string, { resumeToken: string; drawnCardId?: string; dealing: boolean }>();
-  const canReusePrevOpposite =
-    hasOppositeHands && prevFrame !== null && prevFrame.hasOppositeHands && prevFrame.oppositeModeTag === oppositeModeTag;
-
-  for (let i = 0; i < orderedPlayers.length; i += 1) {
-    const player = orderedPlayers[i]!;
-    playerById.set(player.id, player);
-    playerIndexById.set(player.id, i);
-    basePlayers[i] = {
-      id: player.id,
-      nickname: player.nickname,
-      avatarId: player.avatarId,
-      seat: player.seat,
-      cardCount: player.hand.length,
-      score: player.score,
-      connected: player.connected,
-      away: player.away,
-      isHost: player.isHost,
-      ready: player.ready,
-      calledOne: player.calledOne,
-      autoPlay: player.autoPlay,
-      missedDisconnectedTurns: player.missedDisconnectedTurns,
-      ping: player.ping,
-      ...(player.finishedRank ? { finishedRank: player.finishedRank } : {}),
-      ...(player.chaosBusted ? { chaosBusted: true } : {}),
-      ...(player.team !== undefined ? { team: player.team } : {})
-    };
-
-    const prevHand = prevFrame?.playerHandsById.get(player.id);
-    const handUnchanged = !isDealingPhase && prevHand !== undefined && sameCardArray(prevHand, player.hand);
-    const handSnapshot = isDealingPhase
-      ? []
-      : handUnchanged
-        ? prevHand!
-        : player.hand.map(publicCard);
-
-    playerHandsById.set(player.id, handSnapshot);
-    playerMetaById.set(player.id, {
-      resumeToken: player.resumeToken,
-      ...(player.drawnCardId ? { drawnCardId: player.drawnCardId } : {}),
-      dealing: isDealingPhase
-    });
-
-    if (hasOppositeHands) {
-      const prevIdx = canReusePrevOpposite ? prevFrame!.playerIndexById.get(player.id) : undefined;
-      if (handUnchanged && prevIdx !== undefined && prevFrame!.oppositeHandsByIndex[prevIdx]) {
-        oppositeHandsByIndex[i] = prevFrame!.oppositeHandsByIndex[prevIdx];
-      } else if (isPeekReveal) {
-        oppositeHandsByIndex[i] = player.hand.map((card) => ({
-          trackingId: card.id,
-          color: card.color,
-          value: card.value,
-          ...(card.side ? { side: card.side } : {})
-        }));
-      } else {
-        const faces: OpponentCardFace[] = [];
-        for (const card of player.hand) {
-          const face = oppositeCardFace(card, state.flipSide!);
-          if (face) faces.push(face);
-        }
-        oppositeHandsByIndex[i] = faces;
+  const playerCount = orderedPlayers.length;
+  let sameRoster = prevFrame !== null && prevFrame.basePlayers.length === playerCount;
+  if (sameRoster) {
+    for (let i = 0; i < playerCount; i += 1) {
+      if (prevFrame!.basePlayers[i]!.id !== orderedPlayers[i]!.id) {
+        sameRoster = false;
+        break;
       }
     }
   }
 
-  const playersWithAllOpposite = hasOppositeHands
-    ? basePlayers.map((pub, i) => {
-        const opp = oppositeHandsByIndex[i];
-        return opp ? { ...pub, oppositeHand: opp } : pub;
-      })
-    : basePlayers;
+  const basePlayers: PublicPlayer[] = new Array(playerCount);
+  const oppositeHandsByIndex: Array<OpponentCardFace[] | undefined> = hasOppositeHands ? new Array(playerCount) : [];
+  const playerById = sameRoster ? prevFrame!.playerById : new Map<string, PlayerState>();
+  const playerIndexById = sameRoster ? prevFrame!.playerIndexById : new Map<string, number>();
+  const playerHandsByIndex: Card[][] = new Array(playerCount);
+  const playerMetaByIndex: PlayerMeta[] = new Array(playerCount);
+  const canReusePrevOpposite =
+    hasOppositeHands && prevFrame !== null && prevFrame.hasOppositeHands && prevFrame.oppositeModeTag === oppositeModeTag;
 
-  const viewerById = new Map<string, ViewerState>();
-  const viewerRolesById = new Map<string, Exclude<ParticipantRole, "player">>();
-  for (const viewer of state.viewers) {
-    viewerById.set(viewer.id, viewer);
-    viewerRolesById.set(viewer.id, viewer.role);
+  let anyBaseOrOppositeChanged = !sameRoster || !canReusePrevOpposite;
+
+  for (let i = 0; i < playerCount; i += 1) {
+    const player = orderedPlayers[i]!;
+    if (!sameRoster) {
+      playerById.set(player.id, player);
+      playerIndexById.set(player.id, i);
+    }
+
+    const prevIdx = sameRoster ? i : prevFrame?.playerIndexById.get(player.id);
+    const prevPub = sameRoster ? prevFrame!.basePlayers[i]! : undefined;
+    if (prevPub && samePublicPlayerFields(prevPub, player)) {
+      basePlayers[i] = prevPub;
+    } else {
+      anyBaseOrOppositeChanged = true;
+      const pub: PublicPlayer = {
+        id: player.id,
+        nickname: player.nickname,
+        avatarId: player.avatarId,
+        seat: player.seat,
+        cardCount: player.hand.length,
+        score: player.score,
+        connected: player.connected,
+        away: player.away,
+        isHost: player.isHost,
+        ready: player.ready,
+        calledOne: player.calledOne,
+        autoPlay: player.autoPlay,
+        missedDisconnectedTurns: player.missedDisconnectedTurns,
+        ping: player.ping
+      };
+      if (player.finishedRank) pub.finishedRank = player.finishedRank;
+      if (player.chaosBusted) pub.chaosBusted = true;
+      if (player.team !== undefined) pub.team = player.team;
+      basePlayers[i] = pub;
+    }
+
+    const prevHand = prevIdx !== undefined ? prevFrame!.playerHandsByIndex[prevIdx] : undefined;
+    const handUnchanged = !isDealingPhase && prevHand !== undefined && sameCardArray(prevHand, player.hand);
+    let handSnapshot: Card[];
+    if (isDealingPhase) {
+      handSnapshot = EMPTY_CARDS;
+    } else if (handUnchanged) {
+      handSnapshot = prevHand!;
+    } else {
+      const hLen = player.hand.length;
+      handSnapshot = new Array<Card>(hLen);
+      for (let h = 0; h < hLen; h += 1) {
+        handSnapshot[h] = publicCard(player.hand[h]!);
+      }
+    }
+    playerHandsByIndex[i] = handSnapshot;
+
+    const prevMeta = prevIdx !== undefined ? prevFrame!.playerMetaByIndex[prevIdx] : undefined;
+    if (
+      prevMeta &&
+      prevMeta.resumeToken === player.resumeToken &&
+      prevMeta.drawnCardId === player.drawnCardId &&
+      prevMeta.dealing === isDealingPhase
+    ) {
+      playerMetaByIndex[i] = prevMeta;
+    } else {
+      playerMetaByIndex[i] = player.drawnCardId
+        ? { resumeToken: player.resumeToken, drawnCardId: player.drawnCardId, dealing: isDealingPhase }
+        : { resumeToken: player.resumeToken, dealing: isDealingPhase };
+    }
+
+    if (hasOppositeHands) {
+      if (canReusePrevOpposite && handUnchanged && prevIdx !== undefined && prevFrame!.oppositeHandsByIndex[prevIdx]) {
+        oppositeHandsByIndex[i] = prevFrame!.oppositeHandsByIndex[prevIdx];
+      } else {
+        anyBaseOrOppositeChanged = true;
+        if (isPeekReveal) {
+          const faces = new Array<OpponentCardFace>(player.hand.length);
+          for (let h = 0; h < player.hand.length; h += 1) {
+            const card = player.hand[h]!;
+            faces[h] = card.side
+              ? { trackingId: card.id, color: card.color, value: card.value, side: card.side }
+              : { trackingId: card.id, color: card.color, value: card.value };
+          }
+          oppositeHandsByIndex[i] = faces;
+        } else {
+          const faces: OpponentCardFace[] = [];
+          const side = state.flipSide!;
+          for (let h = 0; h < player.hand.length; h += 1) {
+            const face = oppositeCardFace(player.hand[h]!, side);
+            if (face) faces.push(face);
+          }
+          oppositeHandsByIndex[i] = faces;
+        }
+      }
+    }
   }
 
-  const selfStateCache = new Map<string, PrivatePlayerState>();
+  let playersWithAllOpposite: PublicPlayer[];
+  if (!hasOppositeHands) {
+    playersWithAllOpposite = basePlayers;
+  } else if (!anyBaseOrOppositeChanged && prevFrame) {
+    playersWithAllOpposite = prevFrame.playersWithAllOpposite;
+  } else if (sameRoster && canReusePrevOpposite && prevFrame) {
+    playersWithAllOpposite = prevFrame.playersWithAllOpposite.slice();
+    for (let i = 0; i < playerCount; i += 1) {
+      if (basePlayers[i] !== prevFrame.basePlayers[i] || oppositeHandsByIndex[i] !== prevFrame.oppositeHandsByIndex[i]) {
+        const opp = oppositeHandsByIndex[i];
+        playersWithAllOpposite[i] = opp ? { ...basePlayers[i]!, oppositeHand: opp } : basePlayers[i]!;
+      }
+    }
+  } else {
+    playersWithAllOpposite = new Array<PublicPlayer>(playerCount);
+    for (let i = 0; i < playerCount; i += 1) {
+      const opp = oppositeHandsByIndex[i];
+      playersWithAllOpposite[i] = opp ? { ...basePlayers[i]!, oppositeHand: opp } : basePlayers[i]!;
+    }
+  }
+
+  let viewerById: Map<string, ViewerState>;
+  let viewerRolesById: Map<string, Exclude<ParticipantRole, "player">>;
+  if (prevFrame && viewers === prevFrame.viewers) {
+    viewerById = prevFrame.viewerById;
+    viewerRolesById = prevFrame.viewerRolesById;
+  } else {
+    viewerById = new Map<string, ViewerState>();
+    viewerRolesById = new Map<string, Exclude<ParticipantRole, "player">>();
+    for (let i = 0; i < viewerCount; i += 1) {
+      const viewer = state.viewers[i]!;
+      viewerById.set(viewer.id, viewer);
+      viewerRolesById.set(viewer.id, viewer.role);
+    }
+  }
+
+  let selfStateCache: Map<string, PrivatePlayerState> | null = null;
   const buildSelfState = (playerId: string): PrivatePlayerState | undefined => {
-    const cached = selfStateCache.get(playerId);
+    const cached = selfStateCache?.get(playerId);
     if (cached) return cached;
-    const meta = playerMetaById.get(playerId);
-    if (meta) {
-      const built: PrivatePlayerState = {
-        id: playerId,
-        role: "player",
-        hand: playerHandsById.get(playerId) ?? [],
-        resumeToken: meta.resumeToken,
-        ...(meta.drawnCardId ? { drawnCardId: meta.drawnCardId } : {})
-      };
-      selfStateCache.set(playerId, built);
+    const idx = playerIndexById.get(playerId);
+    if (idx !== undefined) {
+      const meta = playerMetaByIndex[idx]!;
+      const hand = playerHandsByIndex[idx] ?? EMPTY_CARDS;
+      const built: PrivatePlayerState = meta.drawnCardId
+        ? { id: playerId, role: "player", hand, resumeToken: meta.resumeToken, drawnCardId: meta.drawnCardId }
+        : { id: playerId, role: "player", hand, resumeToken: meta.resumeToken };
+      (selfStateCache ??= new Map()).set(playerId, built);
       return built;
     }
     const role = viewerRolesById.get(playerId);
     if (role) {
-      const built: PrivatePlayerState = {
-        id: playerId,
-        role,
-        hand: []
-      };
-      selfStateCache.set(playerId, built);
+      const built: PrivatePlayerState = { id: playerId, role, hand: EMPTY_CARDS };
+      (selfStateCache ??= new Map()).set(playerId, built);
       return built;
     }
     return undefined;
@@ -1970,8 +2180,8 @@ export function captureBroadcastFrame(
   const sharedPendingChaosBase = state.pendingChaos ? buildSharedPendingChaosBase(state, state.pendingChaos) : undefined;
   const pendingChaosChooserId = state.pendingChaos?.chooserId;
   const pendingChaosTargetId = state.pendingChaos?.targetId;
-  const pendingChaosTargetCards =
-    pendingChaosChooserId && pendingChaosTargetId ? playerHandsById.get(pendingChaosTargetId) : undefined;
+  const pendingChaosTargetIdx = pendingChaosChooserId && pendingChaosTargetId ? playerIndexById.get(pendingChaosTargetId) : undefined;
+  const pendingChaosTargetCards = pendingChaosTargetIdx !== undefined ? playerHandsByIndex[pendingChaosTargetIdx] : undefined;
 
   const sharedPendingDrawOther = state.pendingDraw ? publicPendingDraw(state, state.pendingDraw, undefined) : undefined;
   const pendingDrawPlayerId = state.pendingDraw?.playerId;
@@ -1979,7 +2189,6 @@ export function captureBroadcastFrame(
 
   const sharedBase: Omit<GameSnapshot, "players" | "self" | "pendingChaos" | "pendingDraw"> = {
     seq: state.seq,
-    ...(frameId > 0 ? { frameId } : {}),
     serverNow,
     code: state.code,
     phase: state.phase,
@@ -1989,27 +2198,27 @@ export function captureBroadcastFrame(
     roundNumber: state.roundNumber,
     drawPileCount,
     actionLog,
-    presentationEvents,
-    ...(publicDiscardTop ? { discardTop: publicDiscardTop } : {}),
-    ...(state.activeColor ? { activeColor: state.activeColor } : {}),
-    ...(currentPlayerId ? { currentPlayerId } : {}),
-    ...(state.turnDeadline ? { turnDeadline: state.turnDeadline } : {}),
-    // Copied because rebinds and kicks edit these in place, which the next delta diff would miss.
-    ...(state.pendingChallenge ? { pendingChallenge: withoutVerdict(state.pendingChallenge) } : {}),
-    ...(state.pendingStack ? { pendingStack: withoutVerdict(state.pendingStack) } : {}),
-    ...(state.pendingHandSwap ? { pendingHandSwap: { ...state.pendingHandSwap } } : {}),
-    ...(publicBatch ? { pendingBatchPlay: publicBatch } : {}),
-    ...(roundDeal ? { roundDeal } : {}),
-    ...(state.flipSide ? { flipSide: state.flipSide } : {}),
-    ...(drawPileBack ? { drawPileBack } : {}),
-    ...(state.pendingFlip ? { pendingFlip: { ...state.pendingFlip } } : {}),
-    ...(state.pauseReason ? { pauseReason: state.pauseReason } : {}),
-    ...(state.lastStandPlacements ? { lastStandPlacements: state.lastStandPlacements } : {}),
-    ...(oneWindow ? { oneWindow } : {}),
-    ...(state.roundWinnerId ? { roundWinnerId: state.roundWinnerId } : {}),
-    ...(state.gameWinnerId ? { gameWinnerId: state.gameWinnerId } : {}),
-    ...(state.roundScore ? { roundScore: state.roundScore } : {})
+    presentationEvents
   };
+  if (frameId > 0) sharedBase.frameId = frameId;
+  if (publicDiscardTop) sharedBase.discardTop = publicDiscardTop;
+  if (state.activeColor) sharedBase.activeColor = state.activeColor;
+  if (currentPlayerId) sharedBase.currentPlayerId = currentPlayerId;
+  if (state.turnDeadline) sharedBase.turnDeadline = state.turnDeadline;
+  if (state.pendingChallenge) sharedBase.pendingChallenge = withoutVerdict(state.pendingChallenge);
+  if (state.pendingStack) sharedBase.pendingStack = withoutVerdict(state.pendingStack);
+  if (state.pendingHandSwap) sharedBase.pendingHandSwap = { ...state.pendingHandSwap };
+  if (publicBatch) sharedBase.pendingBatchPlay = publicBatch;
+  if (roundDeal) sharedBase.roundDeal = roundDeal;
+  if (state.flipSide) sharedBase.flipSide = state.flipSide;
+  if (drawPileBack) sharedBase.drawPileBack = drawPileBack;
+  if (state.pendingFlip) sharedBase.pendingFlip = { ...state.pendingFlip };
+  if (state.pauseReason) sharedBase.pauseReason = state.pauseReason;
+  if (state.lastStandPlacements) sharedBase.lastStandPlacements = state.lastStandPlacements;
+  if (oneWindow) sharedBase.oneWindow = oneWindow;
+  if (state.roundWinnerId) sharedBase.roundWinnerId = state.roundWinnerId;
+  if (state.gameWinnerId) sharedBase.gameWinnerId = state.gameWinnerId;
+  if (state.roundScore) sharedBase.roundScore = state.roundScore;
 
   return {
     frameId,
@@ -2024,8 +2233,8 @@ export function captureBroadcastFrame(
     playerById,
     playerIndexById,
     viewerById,
-    playerHandsById,
-    playerMetaById,
+    playerHandsByIndex,
+    playerMetaByIndex,
     viewerRolesById,
     buildSelfState,
     ...(sharedPendingChaosBase ? { sharedPendingChaosBase } : {}),
@@ -2035,8 +2244,8 @@ export function captureBroadcastFrame(
     ...(sharedPendingDrawOther ? { sharedPendingDrawOther } : {}),
     ...(pendingDrawPlayerId ? { pendingDrawPlayerId } : {}),
     ...(pendingDrawSelf ? { pendingDrawSelf } : {}),
-    lastLogSeq: actionLog.at(-1)?.seq ?? 0,
-    lastPresSeq: presentationEvents.at(-1)?.seq ?? 0,
+    lastLogSeq,
+    lastPresSeq,
     settingsRef: state.settings,
     viewers
   };
@@ -2087,7 +2296,7 @@ function diffOptionalField<K extends keyof GameSnapshotDelta>(
   prevVal: unknown,
   nextVal: unknown
 ): void {
-  if (deepEqual(prevVal, nextVal)) return;
+  if (prevVal === nextVal || deepEqual(prevVal, nextVal)) return;
   (target as unknown as Record<string, unknown>)[key as string] = nextVal === undefined ? null : nextVal;
 }
 
@@ -2142,215 +2351,262 @@ export function createDeltaBroadcaster(prevFrame: BroadcastFrame | null, nextFra
   diffOptionalField(delta, "lastStandPlacements", prevBase.lastStandPlacements, nextBase.lastStandPlacements);
   diffOptionalField(delta, "roundScore", prevBase.roundScore, nextBase.roundScore);
 
-  // Action log incremental append
+  // Action log incremental append (scan backwards from tail — usually 1 new entry)
   if (prevFrame.lastLogSeq !== nextFrame.lastLogSeq || prevBase.actionLog.length !== nextBase.actionLog.length) {
-    const newEntries: GameLogEntry[] = [];
-    for (let i = 0; i < nextBase.actionLog.length; i += 1) {
-      const entry = nextBase.actionLog[i]!;
-      if (entry.seq > prevFrame.lastLogSeq) newEntries.push(entry);
+    const nextLog = nextBase.actionLog;
+    let firstNew = nextLog.length;
+    for (let i = nextLog.length - 1; i >= 0; i -= 1) {
+      if (nextLog[i]!.seq <= prevFrame.lastLogSeq) break;
+      firstNew = i;
     }
+    const newCount = nextLog.length - firstNew;
     if (
-      newEntries.length > 0 &&
-      nextBase.actionLog.length <= 30 &&
-      (prevBase.actionLog.length === 0 || (nextBase.actionLog[0]!.seq <= prevFrame.lastLogSeq || newEntries.length === nextBase.actionLog.length))
+      newCount > 0 &&
+      nextLog.length <= 30 &&
+      (prevBase.actionLog.length === 0 || nextLog[0]!.seq <= prevFrame.lastLogSeq || newCount === nextLog.length)
     ) {
-      delta.actionLogAppend = newEntries;
-    } else if (!deepEqual(prevBase.actionLog, nextBase.actionLog)) {
-      delta.actionLogReplace = nextBase.actionLog;
+      delta.actionLogAppend = firstNew === 0 ? nextLog : nextLog.slice(firstNew);
+    } else if (!deepEqual(prevBase.actionLog, nextLog)) {
+      delta.actionLogReplace = nextLog;
     }
   }
 
-  // Presentation events incremental append
+  // Presentation events incremental append (scan backwards from tail)
   const prevPres = prevBase.presentationEvents ?? [];
   const nextPres = nextBase.presentationEvents ?? [];
   if (prevFrame.lastPresSeq !== nextFrame.lastPresSeq || prevPres.length !== nextPres.length) {
-    const newEvents: PresentationEvent[] = [];
-    for (let i = 0; i < nextPres.length; i += 1) {
-      const ev = nextPres[i]!;
-      if (ev.seq > prevFrame.lastPresSeq) newEvents.push(ev);
+    let firstNew = nextPres.length;
+    for (let i = nextPres.length - 1; i >= 0; i -= 1) {
+      if (nextPres[i]!.seq <= prevFrame.lastPresSeq) break;
+      firstNew = i;
     }
+    const newCount = nextPres.length - firstNew;
     if (
-      newEvents.length > 0 &&
+      newCount > 0 &&
       nextPres.length <= PRESENTATION_EVENT_HISTORY &&
-      (prevPres.length === 0 || (nextPres[0]!.seq <= prevFrame.lastPresSeq || newEvents.length === nextPres.length))
+      (prevPres.length === 0 || nextPres[0]!.seq <= prevFrame.lastPresSeq || newCount === nextPres.length)
     ) {
-      delta.presentationEventsAppend = newEvents;
+      delta.presentationEventsAppend = firstNew === 0 ? nextPres : nextPres.slice(firstNew);
     } else if (!deepEqual(prevPres, nextPres)) {
       delta.presentationEventsReplace = nextPres;
     }
   }
 
   // Shared pendingChaos / pendingDraw diffs (for non-chooser / non-drawer clients)
-  const chaosBaseChanged = !deepEqual(prevFrame.sharedPendingChaosBase, nextFrame.sharedPendingChaosBase);
+  const chaosBaseChanged =
+    prevFrame.sharedPendingChaosBase !== nextFrame.sharedPendingChaosBase &&
+    !deepEqual(prevFrame.sharedPendingChaosBase, nextFrame.sharedPendingChaosBase);
   if (chaosBaseChanged) {
     delta.pendingChaos = nextFrame.sharedPendingChaosBase ?? null;
   }
-  const drawOtherChanged = !deepEqual(prevFrame.sharedPendingDrawOther, nextFrame.sharedPendingDrawOther);
+  const drawOtherChanged =
+    prevFrame.sharedPendingDrawOther !== nextFrame.sharedPendingDrawOther &&
+    !deepEqual(prevFrame.sharedPendingDrawOther, nextFrame.sharedPendingDrawOther);
   if (drawOtherChanged) {
     delta.pendingDraw = nextFrame.sharedPendingDrawOther ?? null;
   }
 
-  // Players diff: sparse patches with card-level oppositeHandPatch when possible
+  // Players diff: O(1) roster check + bitmask tracking (zero Set allocations for <=30 players)
+  const playerCount = nextFrame.basePlayers.length;
   const sameRoster =
-    prevFrame.basePlayers.length === nextFrame.basePlayers.length &&
-    prevFrame.basePlayers.every((p, i) => p.id === nextFrame.basePlayers[i]!.id);
+    prevFrame.playerIndexById === nextFrame.playerIndexById ||
+    (prevFrame.basePlayers.length === playerCount &&
+      prevFrame.basePlayers.every((p, i) => p.id === nextFrame.basePlayers[i]!.id));
 
-  const oppositeChangedPlayerIds = new Set<string>();
+  let oppositeChangedMask = 0;
+  let selfChangedMask = 0;
+  let personalizedMask = 0;
+  let extraPersonalizedIds: Set<string> | null = null;
+  let extraSelfChangedIds: Set<string> | null = null;
+  let extraOppositeChangedIds: Set<string> | null = null;
   let rosterReplacedWithOpposite = false;
+
+  const markPersonalized = (id: string, idx?: number): void => {
+    const resolved = idx !== undefined ? idx : nextFrame.playerIndexById.get(id);
+    if (resolved !== undefined && resolved < 30) {
+      personalizedMask |= 1 << resolved;
+    } else {
+      (extraPersonalizedIds ??= new Set()).add(id);
+    }
+  };
 
   if (!sameRoster) {
     delta.players = nextFrame.playersWithAllOpposite;
     rosterReplacedWithOpposite = nextFrame.hasOppositeHands;
   } else {
-    const patches: PlayerDelta[] = [];
-    for (let i = 0; i < nextFrame.basePlayers.length; i += 1) {
+    let patches: PlayerDelta[] | null = null;
+    for (let i = 0; i < playerCount; i += 1) {
       const prevP = prevFrame.basePlayers[i]!;
       const nextP = nextFrame.basePlayers[i]!;
+      const prevOpp = prevFrame.oppositeHandsByIndex[i];
+      const nextOpp = nextFrame.oppositeHandsByIndex[i];
+      if (prevP === nextP && prevOpp === nextOpp) continue;
+
       const patch: PlayerDelta = { id: nextP.id };
       let dirty = false;
 
-      if (prevP.nickname !== nextP.nickname) { patch.nickname = nextP.nickname; dirty = true; }
-      if (prevP.avatarId !== nextP.avatarId) { patch.avatarId = nextP.avatarId; dirty = true; }
-      if (prevP.seat !== nextP.seat) { patch.seat = nextP.seat; dirty = true; }
-      if (prevP.cardCount !== nextP.cardCount) { patch.cardCount = nextP.cardCount; dirty = true; }
-      if (prevP.score !== nextP.score) { patch.score = nextP.score; dirty = true; }
-      if (prevP.connected !== nextP.connected) { patch.connected = nextP.connected; dirty = true; }
-      if (prevP.away !== nextP.away) { patch.away = nextP.away; dirty = true; }
-      if (prevP.isHost !== nextP.isHost) { patch.isHost = nextP.isHost; dirty = true; }
-      if (prevP.ready !== nextP.ready) { patch.ready = nextP.ready; dirty = true; }
-      if (prevP.calledOne !== nextP.calledOne) { patch.calledOne = nextP.calledOne; dirty = true; }
-      if (prevP.autoPlay !== nextP.autoPlay) { patch.autoPlay = nextP.autoPlay; dirty = true; }
-      if (prevP.missedDisconnectedTurns !== nextP.missedDisconnectedTurns) {
-        patch.missedDisconnectedTurns = nextP.missedDisconnectedTurns;
-        dirty = true;
-      }
-      if (prevP.ping !== nextP.ping) { patch.ping = nextP.ping; dirty = true; }
-      if (prevP.finishedRank !== nextP.finishedRank) {
-        patch.finishedRank = nextP.finishedRank ?? null;
-        dirty = true;
-      }
-      if (prevP.chaosBusted !== nextP.chaosBusted) {
-        patch.chaosBusted = nextP.chaosBusted ?? null;
-        dirty = true;
-      }
-      if (prevP.team !== nextP.team) {
-        patch.team = nextP.team ?? null;
-        dirty = true;
+      if (prevP !== nextP) {
+        if (prevP.nickname !== nextP.nickname) { patch.nickname = nextP.nickname; dirty = true; }
+        if (prevP.avatarId !== nextP.avatarId) { patch.avatarId = nextP.avatarId; dirty = true; }
+        if (prevP.seat !== nextP.seat) { patch.seat = nextP.seat; dirty = true; }
+        if (prevP.cardCount !== nextP.cardCount) { patch.cardCount = nextP.cardCount; dirty = true; }
+        if (prevP.score !== nextP.score) { patch.score = nextP.score; dirty = true; }
+        if (prevP.connected !== nextP.connected) { patch.connected = nextP.connected; dirty = true; }
+        if (prevP.away !== nextP.away) { patch.away = nextP.away; dirty = true; }
+        if (prevP.isHost !== nextP.isHost) { patch.isHost = nextP.isHost; dirty = true; }
+        if (prevP.ready !== nextP.ready) { patch.ready = nextP.ready; dirty = true; }
+        if (prevP.calledOne !== nextP.calledOne) { patch.calledOne = nextP.calledOne; dirty = true; }
+        if (prevP.autoPlay !== nextP.autoPlay) { patch.autoPlay = nextP.autoPlay; dirty = true; }
+        if (prevP.missedDisconnectedTurns !== nextP.missedDisconnectedTurns) {
+          patch.missedDisconnectedTurns = nextP.missedDisconnectedTurns;
+          dirty = true;
+        }
+        if (prevP.ping !== nextP.ping) { patch.ping = nextP.ping; dirty = true; }
+        if (prevP.finishedRank !== nextP.finishedRank) {
+          patch.finishedRank = nextP.finishedRank ?? null;
+          dirty = true;
+        }
+        if (prevP.chaosBusted !== nextP.chaosBusted) {
+          patch.chaosBusted = nextP.chaosBusted ?? null;
+          dirty = true;
+        }
+        if (prevP.team !== nextP.team) {
+          patch.team = nextP.team ?? null;
+          dirty = true;
+        }
       }
 
-      const prevOpp = prevFrame.oppositeHandsByIndex[i];
-      const nextOpp = nextFrame.oppositeHandsByIndex[i];
       if (prevOpp !== nextOpp) {
         if (nextOpp === undefined) {
           patch.oppositeHand = null;
           dirty = true;
         } else if (prevOpp === undefined) {
           patch.oppositeHand = nextOpp;
-          oppositeChangedPlayerIds.add(nextP.id);
+          if (i < 30) { oppositeChangedMask |= 1 << i; personalizedMask |= 1 << i; }
+          else { (extraOppositeChangedIds ??= new Set()).add(nextP.id); (extraPersonalizedIds ??= new Set()).add(nextP.id); }
           dirty = true;
         } else {
           const cardPatch = computeOppositeHandPatch(prevOpp, nextOpp);
           if (cardPatch === null) {
             patch.oppositeHand = nextOpp;
-            oppositeChangedPlayerIds.add(nextP.id);
+            if (i < 30) { oppositeChangedMask |= 1 << i; personalizedMask |= 1 << i; }
+            else { (extraOppositeChangedIds ??= new Set()).add(nextP.id); (extraPersonalizedIds ??= new Set()).add(nextP.id); }
             dirty = true;
           } else if (cardPatch.remove || cardPatch.add) {
             patch.oppositeHandPatch = cardPatch;
-            oppositeChangedPlayerIds.add(nextP.id);
+            if (i < 30) { oppositeChangedMask |= 1 << i; personalizedMask |= 1 << i; }
+            else { (extraOppositeChangedIds ??= new Set()).add(nextP.id); (extraPersonalizedIds ??= new Set()).add(nextP.id); }
             dirty = true;
           }
         }
       }
 
       if (dirty) {
-        patches.push(patch);
+        (patches ??= []).push(patch);
       }
     }
-    if (patches.length > 0) {
+    if (patches !== null) {
       delta.playerPatches = patches;
     }
   }
 
-  const personalizedIds = new Set<string>();
-  const selfChangedIds = new Set<string>();
-
-  for (const [id, nextMeta] of nextFrame.playerMetaById) {
-    const prevMeta = prevFrame.playerMetaById.get(id);
-    const prevHand = prevFrame.playerHandsById.get(id);
-    const nextHand = nextFrame.playerHandsById.get(id);
-    if (
-      !prevMeta ||
-      prevMeta.resumeToken !== nextMeta.resumeToken ||
-      prevMeta.drawnCardId !== nextMeta.drawnCardId ||
-      prevMeta.dealing !== nextMeta.dealing ||
-      prevHand !== nextHand
-    ) {
-      selfChangedIds.add(id);
-      personalizedIds.add(id);
-    }
-  }
-  for (const [id, nextRole] of nextFrame.viewerRolesById) {
-    if (prevFrame.viewerRolesById.get(id) !== nextRole || prevFrame.playerMetaById.has(id)) {
-      selfChangedIds.add(id);
-      personalizedIds.add(id);
-    }
-  }
-  for (const id of prevFrame.playerMetaById.keys()) {
-    if (!nextFrame.playerMetaById.has(id) && !nextFrame.viewerRolesById.has(id)) {
-      selfChangedIds.add(id);
-      personalizedIds.add(id);
-    }
-  }
-  for (const id of prevFrame.viewerRolesById.keys()) {
-    if (!nextFrame.viewerRolesById.has(id) && !nextFrame.playerMetaById.has(id)) {
-      selfChangedIds.add(id);
-      personalizedIds.add(id);
+  for (let i = 0; i < playerCount; i += 1) {
+    const id = nextFrame.basePlayers[i]!.id;
+    const prevIdx = sameRoster ? i : prevFrame.playerIndexById.get(id);
+    const nextMeta = nextFrame.playerMetaByIndex[i]!;
+    const prevMeta = prevIdx !== undefined ? prevFrame.playerMetaByIndex[prevIdx] : undefined;
+    const prevHand = prevIdx !== undefined ? prevFrame.playerHandsByIndex[prevIdx] : undefined;
+    const nextHand = nextFrame.playerHandsByIndex[i]!;
+    if (prevMeta !== nextMeta || prevHand !== nextHand) {
+      if (i < 30) {
+        selfChangedMask |= 1 << i;
+        personalizedMask |= 1 << i;
+      } else {
+        (extraSelfChangedIds ??= new Set()).add(id);
+        (extraPersonalizedIds ??= new Set()).add(id);
+      }
     }
   }
 
-  for (const id of oppositeChangedPlayerIds) {
-    personalizedIds.add(id);
+  if (!sameRoster) {
+    for (let i = 0; i < prevFrame.basePlayers.length; i += 1) {
+      const id = prevFrame.basePlayers[i]!.id;
+      if (!nextFrame.playerIndexById.has(id) && !nextFrame.viewerRolesById.has(id)) {
+        (extraSelfChangedIds ??= new Set()).add(id);
+        (extraPersonalizedIds ??= new Set()).add(id);
+      }
+    }
   }
+
+  if (prevFrame.viewerRolesById !== nextFrame.viewerRolesById) {
+    for (const [id, nextRole] of nextFrame.viewerRolesById) {
+      if (prevFrame.viewerRolesById.get(id) !== nextRole || prevFrame.playerIndexById.has(id)) {
+        (extraSelfChangedIds ??= new Set()).add(id);
+        (extraPersonalizedIds ??= new Set()).add(id);
+      }
+    }
+    for (const id of prevFrame.viewerRolesById.keys()) {
+      if (!nextFrame.viewerRolesById.has(id) && !nextFrame.playerIndexById.has(id)) {
+        (extraSelfChangedIds ??= new Set()).add(id);
+        (extraPersonalizedIds ??= new Set()).add(id);
+      }
+    }
+  }
+
   if (rosterReplacedWithOpposite) {
-    for (const id of nextFrame.playerById.keys()) {
-      personalizedIds.add(id);
+    if (playerCount <= 30) {
+      personalizedMask |= (1 << playerCount) - 1;
+    } else {
+      for (let i = 0; i < playerCount; i += 1) markPersonalized(nextFrame.basePlayers[i]!.id, i);
     }
   }
+
   if (
     chaosBaseChanged ||
     prevFrame.pendingChaosChooserId !== nextFrame.pendingChaosChooserId ||
     prevFrame.pendingChaosTargetId !== nextFrame.pendingChaosTargetId ||
     prevFrame.pendingChaosTargetCards !== nextFrame.pendingChaosTargetCards
   ) {
-    if (prevFrame.pendingChaosChooserId) personalizedIds.add(prevFrame.pendingChaosChooserId);
-    if (nextFrame.pendingChaosChooserId) personalizedIds.add(nextFrame.pendingChaosChooserId);
+    if (prevFrame.pendingChaosChooserId) markPersonalized(prevFrame.pendingChaosChooserId);
+    if (nextFrame.pendingChaosChooserId) markPersonalized(nextFrame.pendingChaosChooserId);
   }
   if (
     drawOtherChanged ||
     prevFrame.pendingDrawPlayerId !== nextFrame.pendingDrawPlayerId ||
-    !deepEqual(prevFrame.pendingDrawSelf, nextFrame.pendingDrawSelf)
+    (prevFrame.pendingDrawSelf !== nextFrame.pendingDrawSelf && !deepEqual(prevFrame.pendingDrawSelf, nextFrame.pendingDrawSelf))
   ) {
-    if (prevFrame.pendingDrawPlayerId) personalizedIds.add(prevFrame.pendingDrawPlayerId);
-    if (nextFrame.pendingDrawPlayerId) personalizedIds.add(nextFrame.pendingDrawPlayerId);
+    if (prevFrame.pendingDrawPlayerId) markPersonalized(prevFrame.pendingDrawPlayerId);
+    if (nextFrame.pendingDrawPlayerId) markPersonalized(nextFrame.pendingDrawPlayerId);
   }
 
-  const canUseSharedDelta = (playerId?: string): boolean => !playerId || !personalizedIds.has(playerId);
+  const isPersonalized = (playerId: string): boolean => {
+    const idx = nextFrame.playerIndexById.get(playerId);
+    if (idx !== undefined && idx < 30 && (personalizedMask & (1 << idx)) !== 0) return true;
+    return extraPersonalizedIds !== null && extraPersonalizedIds.has(playerId);
+  };
+
+  const canUseSharedDelta = (playerId?: string): boolean => !playerId || !isPersonalized(playerId);
 
   const deltaFor = (playerId?: string): GameSnapshotDelta => {
-    if (!playerId || !personalizedIds.has(playerId)) {
+    if (!playerId || !isPersonalized(playerId)) {
       return delta;
     }
 
     const custom: GameSnapshotDelta = { ...delta };
 
     const selfIdx = nextFrame.playerIndexById.get(playerId);
+    const hasOppChange =
+      (selfIdx !== undefined && selfIdx < 30 && (oppositeChangedMask & (1 << selfIdx)) !== 0) ||
+      (extraOppositeChangedIds !== null && extraOppositeChangedIds.has(playerId));
+
     if (rosterReplacedWithOpposite && selfIdx !== undefined) {
       const players = nextFrame.playersWithAllOpposite.slice();
       players[selfIdx] = nextFrame.basePlayers[selfIdx]!;
       custom.players = players;
-    } else if (delta.playerPatches && oppositeChangedPlayerIds.has(playerId)) {
+    } else if (delta.playerPatches && hasOppChange) {
       const filtered: PlayerDelta[] = [];
-      for (const patch of delta.playerPatches) {
+      for (let i = 0; i < delta.playerPatches.length; i += 1) {
+        const patch = delta.playerPatches[i]!;
         if (patch.id !== playerId) {
           filtered.push(patch);
           continue;
@@ -2367,11 +2623,16 @@ export function createDeltaBroadcaster(prevFrame: BroadcastFrame | null, nextFra
       }
     }
 
-    if (selfChangedIds.has(playerId)) {
-      const prevMeta = prevFrame.playerMetaById.get(playerId);
-      const nextMeta = nextFrame.playerMetaById.get(playerId);
-      const prevHand = prevFrame.playerHandsById.get(playerId);
-      const nextHand = nextFrame.playerHandsById.get(playerId);
+    const hasSelfChange =
+      (selfIdx !== undefined && selfIdx < 30 && (selfChangedMask & (1 << selfIdx)) !== 0) ||
+      (extraSelfChangedIds !== null && extraSelfChangedIds.has(playerId));
+
+    if (hasSelfChange) {
+      const prevIdx = sameRoster ? selfIdx : prevFrame.playerIndexById.get(playerId);
+      const prevMeta = prevIdx !== undefined ? prevFrame.playerMetaByIndex[prevIdx] : undefined;
+      const nextMeta = selfIdx !== undefined ? nextFrame.playerMetaByIndex[selfIdx] : undefined;
+      const prevHand = prevIdx !== undefined ? prevFrame.playerHandsByIndex[prevIdx] : undefined;
+      const nextHand = selfIdx !== undefined ? nextFrame.playerHandsByIndex[selfIdx] : undefined;
       if (
         prevMeta &&
         nextMeta &&
@@ -2449,88 +2710,123 @@ export function snapshotFor(state: GameStateInternal, playerId?: string): GameSn
   return buildFullSnapshotFromFrame(captureBroadcastFrame(state, 0), playerId);
 }
 
+function findPlayerFast(state: GameStateInternal, id: string): PlayerState | undefined {
+  const players = state.players;
+  for (let i = 0; i < players.length; i += 1) {
+    const p = players[i]!;
+    if (p.id === id) return p;
+  }
+  return undefined;
+}
+
+function findPlayerBySeatFast(state: GameStateInternal, seat: number): PlayerState | undefined {
+  const players = state.players;
+  const direct = players[seat];
+  if (direct && direct.seat === seat) return direct;
+  for (let i = 0; i < players.length; i += 1) {
+    const p = players[i]!;
+    if (p.seat === seat) return p;
+  }
+  return undefined;
+}
+
 // Compute the exact timestamp when the room next needs tickGame() to run.
 // Returns null when the room is completely idle (lobby, paused, roundEnd, gameEnd),
 // letting GameRoom sleep with zero timer wakeups instead of polling at 10 Hz.
 export function nextWakeAt(state: GameStateInternal, now = Date.now()): number | null {
-  if (state.phase === "lobby" || state.phase === "roundEnd" || state.phase === "gameEnd") {
+  const phase = state.phase;
+  if (phase === "lobby" || phase === "roundEnd" || phase === "gameEnd") {
     return null;
   }
 
-  let earliest = Number.POSITIVE_INFINITY;
-  const consider = (ts: number | undefined): void => {
-    if (ts !== undefined && ts < earliest) {
-      earliest = ts;
-    }
-  };
-
-  if (state.phase === "dealing") {
+  if (phase === "dealing") {
     const deal = state.roundDeal;
     if (!deal) return null;
     const event = deal.event;
     if (!event) {
       return deal.inactivityDeadline ?? null;
     }
+    let earliest = event.resolvesAt;
     if (event.kind === "deal" && state.dealQueue && state.dealQueue.nextIndex < state.dealQueue.cards.length) {
-      consider(event.startsAt + state.dealQueue.nextIndex * event.cardIntervalMs + DEAL_FLIGHT_DURATION_MS);
+      const nextLand = event.startsAt + state.dealQueue.nextIndex * event.cardIntervalMs + DEAL_FLIGHT_DURATION_MS;
+      if (nextLand < earliest) earliest = nextLand;
     }
-    consider(event.resolvesAt);
-    return Number.isFinite(earliest) ? earliest : null;
+    return earliest;
   }
 
   if (state.pauseReason) {
     return null;
   }
 
-  consider(state.pendingBatchPlay?.resolvesAt);
-  consider(state.pendingFlip?.resolvesAt);
-  if (state.pendingHandSwap) {
-    consider(state.pendingHandSwap.resolvesAt);
+  // Zero-allocation fast path for steady-state human turns (95%+ of calls).
+  if (
+    !state.pendingBatchPlay &&
+    !state.pendingFlip &&
+    !state.pendingDraw &&
+    !state.pendingChaos &&
+    !state.pendingHandSwap &&
+    !state.pendingOneCall &&
+    !state.oneWindow &&
+    !state.pendingChallenge &&
+    !state.pendingStack
+  ) {
+    const active = findPlayerBySeatFast(state, state.currentSeat);
+    if (!active || !isAutoControllable(state, active)) {
+      return state.turnDeadline ?? null;
+    }
+    const autoAt = state.autoPlayPendingAt !== undefined ? state.autoPlayPendingAt + AUTO_ACTION_DELAY_MS : now;
+    const deadline = state.turnDeadline;
+    return deadline !== undefined && deadline < autoAt ? deadline : autoAt;
   }
+
+  let earliest = Number.POSITIVE_INFINITY;
+  if (state.pendingBatchPlay && state.pendingBatchPlay.resolvesAt < earliest) earliest = state.pendingBatchPlay.resolvesAt;
+  if (state.pendingFlip && state.pendingFlip.resolvesAt < earliest) earliest = state.pendingFlip.resolvesAt;
+  if (state.pendingHandSwap && state.pendingHandSwap.resolvesAt < earliest) earliest = state.pendingHandSwap.resolvesAt;
 
   if (state.pendingChaos) {
     const chaos = state.pendingChaos;
-    if (chaos.kind === "nuke" && chaos.phase === "countdown") {
-      consider(chaos.countdownEndsAt);
-    } else if (chaos.phase === "autoplay") {
-      consider(chaos.nextAutoAt ?? now);
-    } else {
-      consider(chaos.resolvesAt);
-    }
+    const ts =
+      chaos.kind === "nuke" && chaos.phase === "countdown"
+        ? chaos.countdownEndsAt
+        : chaos.phase === "autoplay"
+          ? (chaos.nextAutoAt ?? now)
+          : chaos.resolvesAt;
+    if (ts !== undefined && ts < earliest) earliest = ts;
   }
 
   if (state.pendingDraw) {
     const draw = state.pendingDraw;
     if (draw.settlesAt !== undefined) {
-      consider(draw.settlesAt);
+      if (draw.settlesAt < earliest) earliest = draw.settlesAt;
     } else if (draw.reveal) {
-      consider(draw.reveal.resolvesAt);
+      if (draw.reveal.resolvesAt < earliest) earliest = draw.reveal.resolvesAt;
     } else if (draw.mode === "auto") {
       return now;
     } else {
-      const target = state.players.find((p) => p.id === draw.playerId);
+      const target = findPlayerFast(state, draw.playerId);
       if (target && (!target.connected || target.away)) {
         return now;
       }
-      consider(draw.deadline);
+      if (draw.deadline !== undefined && draw.deadline < earliest) earliest = draw.deadline;
     }
   }
 
-  consider(state.pendingOneCall?.resolvesAt);
+  if (state.pendingOneCall && state.pendingOneCall.resolvesAt < earliest) earliest = state.pendingOneCall.resolvesAt;
 
   if (state.oneWindow) {
-    consider(state.oneWindow.deadline + 1);
+    const exp = state.oneWindow.deadline + 1;
+    if (exp < earliest) earliest = exp;
     if (state.settings.absentPlayerAction === "autoplay" && state.settings.autoPlayCallOne) {
-      const owner = state.players.find((p) => p.id === state.oneWindow!.playerId);
+      const owner = findPlayerFast(state, state.oneWindow.playerId);
       if (owner && isAutoControllable(state, owner) && !owner.calledOne && owner.hand.length === 1) {
-        consider(state.oneWindow.opensAt);
+        if (state.oneWindow.opensAt < earliest) earliest = state.oneWindow.opensAt;
       }
     }
   }
 
-  consider(state.turnDeadline);
+  if (state.turnDeadline !== undefined && state.turnDeadline < earliest) earliest = state.turnDeadline;
 
-  // Check if an automated action or unstackable stack needs attention soon.
   if (
     !state.pendingBatchPlay &&
     !state.pendingFlip &&
@@ -2540,22 +2836,25 @@ export function nextWakeAt(state: GameStateInternal, now = Date.now()): number |
     !state.oneWindow
   ) {
     if (state.pendingChallenge) {
-      const challenger = state.players.find((p) => p.id === state.pendingChallenge!.challengerId);
+      const challenger = findPlayerFast(state, state.pendingChallenge.challengerId);
       if (challenger && isAutoControllable(state, challenger)) {
-        consider(state.autoPlayPendingAt !== undefined ? state.autoPlayPendingAt + AUTO_ACTION_DELAY_MS : now);
+        const ts = state.autoPlayPendingAt !== undefined ? state.autoPlayPendingAt + AUTO_ACTION_DELAY_MS : now;
+        if (ts < earliest) earliest = ts;
       }
     } else if (state.pendingStack) {
-      const target = state.players.find((p) => p.id === state.pendingStack!.targetPlayerId);
+      const target = findPlayerFast(state, state.pendingStack.targetPlayerId);
       if (target && (!state.pendingStack.challengeable && !canPlayerAnswerStack(state, target, state.pendingStack))) {
         return now;
       }
       if (target && isAutoControllable(state, target)) {
-        consider(state.autoPlayPendingAt !== undefined ? state.autoPlayPendingAt + AUTO_ACTION_DELAY_MS : now);
+        const ts = state.autoPlayPendingAt !== undefined ? state.autoPlayPendingAt + AUTO_ACTION_DELAY_MS : now;
+        if (ts < earliest) earliest = ts;
       }
     } else {
-      const active = state.players.find((p) => p.seat === state.currentSeat);
+      const active = findPlayerBySeatFast(state, state.currentSeat);
       if (active && isAutoControllable(state, active)) {
-        consider(state.autoPlayPendingAt !== undefined ? state.autoPlayPendingAt + AUTO_ACTION_DELAY_MS : now);
+        const ts = state.autoPlayPendingAt !== undefined ? state.autoPlayPendingAt + AUTO_ACTION_DELAY_MS : now;
+        if (ts < earliest) earliest = ts;
       }
     }
   }
@@ -2566,16 +2865,47 @@ export function nextWakeAt(state: GameStateInternal, now = Date.now()): number |
 // Fast-path room ticker: avoids sorting/allocating across idle lobby rooms or
 // steady-state human turns while keeping identical semantics to running every
 // resolver sequentially.
-export function tickGame(state: GameStateInternal): boolean {
-  if (state.phase === "lobby" || state.phase === "roundEnd" || state.phase === "gameEnd") {
+export function tickGame(state: GameStateInternal, now = Date.now()): boolean {
+  const phase = state.phase;
+  if (phase === "lobby" || phase === "roundEnd" || phase === "gameEnd") {
     return false;
   }
 
-  if (state.phase === "dealing") {
+  if (phase === "dealing") {
     return resolveRoundDeal(state);
   }
 
-  const now = Date.now();
+  // Ultra-fast path: steady-state human turn with live deadline and zero pending effects.
+  if (
+    !state.pauseReason &&
+    !state.pendingBatchPlay &&
+    !state.pendingChaos &&
+    !state.pendingHandSwap &&
+    !state.pendingFlip &&
+    !state.pendingDraw &&
+    !state.pendingOneCall &&
+    !state.oneWindow &&
+    !state.pendingChallenge &&
+    !state.pendingStack &&
+    state.turnDeadline !== undefined &&
+    now < state.turnDeadline
+  ) {
+    const active = findPlayerBySeatFast(state, state.currentSeat);
+    if (active && active.connected && !active.away && !active.finishedRank) {
+      const players = state.players;
+      let availableCount = 0;
+      for (let i = 0; i < players.length; i += 1) {
+        const player = players[i]!;
+        if (player.connected && !player.away && !player.finishedRank) {
+          availableCount += 1;
+          if (availableCount >= 2) {
+            return false;
+          }
+        }
+      }
+    }
+  }
+
   let changed = false;
 
   if (state.pendingBatchPlay && now >= state.pendingBatchPlay.resolvesAt) {
@@ -2600,8 +2930,6 @@ export function tickGame(state: GameStateInternal): boolean {
     if (expireOneWindow(state)) changed = true;
   }
 
-  // Fast path: steady-state human turn with live deadline, no blocking effects,
-  // no pause, and no active auto-play/one-window work.
   if (
     state.phase === "playing" &&
     !state.pauseReason &&
@@ -2616,10 +2944,12 @@ export function tickGame(state: GameStateInternal): boolean {
     state.turnDeadline !== undefined &&
     now < state.turnDeadline
   ) {
-    const active = state.players.find((player) => player.seat === state.currentSeat);
+    const active = findPlayerBySeatFast(state, state.currentSeat);
     if (active && active.connected && !active.away && !active.finishedRank) {
+      const players = state.players;
       let availableCount = 0;
-      for (const player of state.players) {
+      for (let i = 0; i < players.length; i += 1) {
+        const player = players[i]!;
         if (player.connected && !player.away && !player.finishedRank) {
           availableCount += 1;
           if (availableCount >= 2) {
@@ -2927,12 +3257,13 @@ function applyBatchCards(
   advanceTurn(state);
 }
 
-function applyStackedBatch(state: GameStateInternal, player: PlayerState, amount: number, targetColor?: Color): void {
-  const stack = state.pendingStack;
-  if (!stack) {
-    throw new GameError("invalid_batch", "There is no draw stack for this batch.");
-  }
-
+function extendStack(
+  state: GameStateInternal,
+  player: PlayerState,
+  stack: PendingStackInternal,
+  amount: number,
+  targetColor?: Color
+): void {
   const stackedOut = player.hand.length === 0;
   if (stackedOut && isLastStand(state)) {
     finishLastStandPlayer(state, player.id);
@@ -2943,24 +3274,33 @@ function applyStackedBatch(state: GameStateInternal, player: PlayerState, amount
   if (stack.challengeable) {
     delete state.pendingChallenge;
   }
+  const totalDraw = stack.totalDraw + amount;
   state.pendingStack = {
     kind: stack.kind,
     targetPlayerId: target.id,
-    totalDraw: stack.totalDraw + amount,
+    totalDraw,
     ...(stack.kind === "wildColor" ? { targetColor: targetColor ?? stack.targetColor } : {}),
     challengeable: false,
     ...(roundWinnerId ? { roundWinnerId } : {})
   };
   state.currentSeat = target.seat;
   setTurnDeadline(state);
-  pushLog(state, "draw", `${target.nickname} must stack or draw ${stack.totalDraw + amount} cards.`, {
+  pushLog(state, "draw", `${target.nickname} must stack or draw ${totalDraw} cards.`, {
     kind: "stack",
     actorId: player.id,
     targetIds: [target.id],
-    amount: stack.totalDraw + amount,
-    level: Math.min(8, Math.max(1, Math.ceil((stack.totalDraw + amount) / 2)))
+    amount: totalDraw,
+    level: Math.min(8, Math.max(1, Math.ceil(totalDraw / 2)))
   });
   settlePendingStackIfUnstackable(state);
+}
+
+function applyStackedBatch(state: GameStateInternal, player: PlayerState, amount: number, targetColor?: Color): void {
+  const stack = state.pendingStack;
+  if (!stack) {
+    throw new GameError("invalid_batch", "There is no draw stack for this batch.");
+  }
+  extendStack(state, player, stack, amount, targetColor);
 }
 
 function nextOpponentSeat(state: GameStateInternal, fromSeat: number, actorId: string): number {
@@ -3102,14 +3442,6 @@ function applyPlayedCard(
 
 function isChaosCardValue(value: CardValue): boolean {
   return value === "throwup" || isChaosSpecialValue(value);
-}
-
-function isAnyChaosSpecialValue(value: CardValue): boolean {
-  return CHAOS_ALL_SPECIAL_VALUES.has(value);
-}
-
-function isActiveChaosSpecialValue(value: CardValue): boolean {
-  return ACTIVE_CHAOS_SPECIAL_SET.has(value);
 }
 
 function isAnyColorOpen(state: GameStateInternal, discardTop: Card): boolean {
@@ -3924,35 +4256,7 @@ function applyStackedCard(state: GameStateInternal, player: PlayerState, card: C
   if (!stack || !amount) {
     throw new GameError("invalid_card", "Only a matching draw card can be stacked.");
   }
-
-  const stackedOut = player.hand.length === 0;
-  if (stackedOut && isLastStand(state)) {
-    finishLastStandPlayer(state, player.id);
-  }
-
-  const target = findPlayerBySeat(state, seatAfter(state, player.seat));
-  const roundWinnerId = stack.roundWinnerId ?? (!isLastStand(state) && stackedOut ? player.id : undefined);
-  if (stack.challengeable) {
-    delete state.pendingChallenge;
-  }
-  state.pendingStack = {
-    kind: stack.kind,
-    targetPlayerId: target.id,
-    totalDraw: stack.totalDraw + amount,
-    ...(stack.kind === "wildColor" ? { targetColor: state.activeColor ?? stack.targetColor } : {}),
-    challengeable: false,
-    ...(roundWinnerId ? { roundWinnerId } : {})
-  };
-  state.currentSeat = target.seat;
-  setTurnDeadline(state);
-  pushLog(state, "draw", `${target.nickname} must stack or draw ${stack.totalDraw + amount} cards.`, {
-    kind: "stack",
-    actorId: player.id,
-    targetIds: [target.id],
-    amount: stack.totalDraw + amount,
-    level: Math.min(8, Math.max(1, Math.ceil((stack.totalDraw + amount) / 2)))
-  });
-  settlePendingStackIfUnstackable(state);
+  extendStack(state, player, stack, amount, state.activeColor);
 }
 
 function applyDeflectedCard(state: GameStateInternal, player: PlayerState, card: Card): void {
@@ -4046,17 +4350,6 @@ function settlePendingStackIfUnstackable(state: GameStateInternal): boolean {
   return true;
 }
 
-function stackDrawAmount(card: Card): number | null {
-  if (card.value === "draw1") return 1;
-  if (card.value === "draw2") return 2;
-  if (card.value === "draw5") return 5;
-  if (card.value === "wild2") return 2;
-  if (card.value === "wild3") return 3;
-  if (card.value === "wild4") return 4;
-  if (card.value === "wildColor") return 1;
-  return null;
-}
-
 function drawPenaltyAmount(value: CardValue): number {
   if (value === "draw1") return 1;
   if (value === "draw5") return 5;
@@ -4067,10 +4360,6 @@ function wildPenaltyAmount(value: CardValue): number {
   if (value === "wild2") return 2;
   if (value === "wild3") return 3;
   return 4;
-}
-
-function isBatchableValue(value: CardValue): boolean {
-  return value !== "throwup" && !isAnyChaosSpecialValue(value);
 }
 
 function canJumpIn(state: GameStateInternal, player: PlayerState, cardId: string): boolean {
@@ -5635,10 +5924,6 @@ function autoStackCardId(state: GameStateInternal, player: PlayerState, stack: P
   return answer?.id;
 }
 
-function needsDeclaredColor(card: Card): boolean {
-  return card.value === "wild" || card.value === "wild2" || card.value === "wild3" || card.value === "wild4" || card.value === "wildColor";
-}
-
 function chooseAutoColor(state: GameStateInternal, player: PlayerState, excludeCardId?: string): Color {
   const counts = new Map<Color, number>();
   for (const card of player.hand) {
@@ -5670,7 +5955,7 @@ function viewerRoleLabel(role: Exclude<ParticipantRole, "player">): string {
 }
 
 function findPlayer(state: GameStateInternal, id: string): PlayerState {
-  const player = state.players.find((item) => item.id === id);
+  const player = findPlayerFast(state, id);
   if (!player) {
     throw new GameError("player_not_found", "Player was not found.");
   }
@@ -5679,7 +5964,7 @@ function findPlayer(state: GameStateInternal, id: string): PlayerState {
 }
 
 function findPlayerBySeat(state: GameStateInternal, seat: number): PlayerState {
-  const player = state.players.find((item) => item.seat === seat);
+  const player = findPlayerBySeatFast(state, seat);
   if (!player) {
     throw new GameError("player_not_found", "Player was not found.");
   }
@@ -5913,7 +6198,7 @@ function ensureNoPendingBatchPlay(state: GameStateInternal): void {
 }
 
 function effectBlocksActions(state: GameStateInternal): boolean {
-  return Boolean(state.pendingHandSwap || (state.pendingChaos && !isNukeCountdownActive(state)));
+  return isEffectBlocking(state);
 }
 
 function ensureNoBlockingEffect(state: GameStateInternal): void {
@@ -5923,14 +6208,6 @@ function ensureNoBlockingEffect(state: GameStateInternal): void {
   if (effectBlocksActions(state)) {
     throw new GameError("chaos_pending", "Wait for the Chaos card to resolve.");
   }
-}
-
-function isNukeCountdownActive(state: GameStateInternal): boolean {
-  return state.pendingChaos?.kind === "nuke" && state.pendingChaos.phase === "countdown";
-}
-
-function isNukeBlockedCard(card: Card): boolean {
-  return card.color === null || card.value === "throwup" || isAnyChaosSpecialValue(card.value);
 }
 
 function cardLabel(card: Card): string {
@@ -5982,11 +6259,13 @@ function presentationDuration(kind: PresentationEventKind): number {
 
 function sameValueDiscardRun(state: GameStateInternal, value: Card["value"]): number {
   let run = 0;
-  for (let index = state.discardPile.length - 1; index >= 0; index -= 1) {
-    if (state.discardPile[index]?.value !== value) break;
+  const pile = state.discardPile;
+  const stop = Math.max(0, pile.length - 8);
+  for (let index = pile.length - 1; index >= stop; index -= 1) {
+    if (pile[index]?.value !== value) break;
     run += 1;
   }
-  return Math.min(8, Math.max(1, run));
+  return run > 1 ? run : 1;
 }
 
 function emitPresentation(state: GameStateInternal, seed: PresentationEventSeed): void {

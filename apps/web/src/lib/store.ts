@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { applySnapshotDelta, EMOTE_IDS, type EmoteId, type EmoteMessage, type GameSnapshot, type GameSnapshotDelta } from "@congcard/shared";
+import { applySnapshotDelta, EMOTE_IDS, type EmoteId, type EmoteMessage, type GameSnapshot, type GameSnapshotDelta } from "@congcard/shared/protocol";
 import { diffSnapshots, eventActionLockMs, isVisibleUiEvent, type UiEvent } from "./events";
 import { playUiEventSounds } from "./sound";
 

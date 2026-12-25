@@ -249,7 +249,8 @@ class TableScene3d implements Table3d {
     }
     if (!this.artReady) void this.prepareArt(state);
     // Most snapshots only carry pings and timers; those may move the layout but not the picture.
-    const stateKey = JSON.stringify(state);
+    const top = state.discardTop;
+    const stateKey = `${state.roundKey}|${state.holdDiscard ? 1 : 0}|${state.drawPileCount}|${drawTop}|${top ? `${top.id}:${top.face.color ?? ""}:${top.face.value}:${top.face.side ?? ""}` : ""}`;
     if (stateKey !== this.stateKey) {
       this.stateKey = stateKey;
       this.requestFrame();
@@ -444,15 +445,19 @@ class TableScene3d implements Table3d {
     }
 
     this.observe(host);
-    this.box = this.readTableBox(host);
-    this.drawSlot = this.readSlot(host, "draw");
-    this.discardSlot = this.readSlot(host, "discard");
+    const hostRect = host.getBoundingClientRect();
+    this.box = this.readTableBox(hostRect);
+    this.drawSlot = this.readSlot(hostRect, "draw");
+    this.discardSlot = this.readSlot(hostRect, "discard");
     this.rebuildTable();
     for (const flight of this.flights) {
       const path = this.createPath(flight.spec);
       if (path) flight.path = path;
     }
-    const layoutKey = JSON.stringify([width, height, ratio, this.box, this.drawSlot, this.discardSlot, this.cardWidth]);
+    const b = this.box;
+    const dr = this.drawSlot;
+    const di = this.discardSlot;
+    const layoutKey = `${width}|${height}|${ratio}|${this.cardWidth}|${b ? `${b.cx},${b.cy},${b.halfWidth},${b.halfHeight},${b.radiusX},${b.radiusY}` : ""}|${dr ? `${dr.x},${dr.y}` : ""}|${di ? `${di.x},${di.y}` : ""}`;
     if (layoutKey === this.layoutKey) return false;
     this.layoutKey = layoutKey;
     return true;
@@ -492,12 +497,12 @@ class TableScene3d implements Table3d {
     };
   }
 
-  private readTableBox(host: HTMLElement): TableBox | null {
+  private readTableBox(hostRect: DOMRect): TableBox | null {
     const element = anchorElement("table");
     if (!element) return null;
     const rect = element.getBoundingClientRect();
     if (rect.width < 40 || rect.height < 40) return null;
-    const center = this.toPlane(host.getBoundingClientRect(), rect);
+    const center = this.toPlane(hostRect, rect);
     const radius = resolveRadius(getComputedStyle(element).borderTopLeftRadius, rect.width, rect.height);
     return {
       cx: center.x,
@@ -509,14 +514,14 @@ class TableScene3d implements Table3d {
     };
   }
 
-  private readSlot(host: HTMLElement, key: "draw" | "discard"): Slot | null {
+  private readSlot(hostRect: DOMRect, key: "draw" | "discard"): Slot | null {
     const element = anchorElement(key);
     if (!element) return null;
     const card = element.querySelector<HTMLElement>(".card-face");
     if (key === "draw" && card) this.cardWidth = card.offsetWidth || this.cardWidth;
     // The draw button also holds its label; the discard box is symmetric and never animates.
     const rect = (key === "draw" && card ? card : element).getBoundingClientRect();
-    return this.toPlane(host.getBoundingClientRect(), rect);
+    return this.toPlane(hostRect, rect);
   }
 
   private rebuildTable(): void {

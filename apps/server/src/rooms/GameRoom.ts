@@ -1,6 +1,6 @@
 import { Client, Protocol, Room, getMessageBytes } from "@colyseus/core";
+import { EMOTE_COOLDOWN_MS, type EmoteMessage } from "@congcard/shared/protocol";
 import {
-  EMOTE_COOLDOWN_MS,
   challengeSchema,
   chooseChaosCardSchema,
   chooseChaosTargetSchema,
@@ -16,9 +16,8 @@ import {
   playDrawnSchema,
   roomSettingsUpdateSchema,
   setAwaySchema,
-  setTeamSchema,
-  type EmoteMessage
-} from "@congcard/shared";
+  setTeamSchema
+} from "@congcard/shared/schemas";
 import { config } from "../config.js";
 import {
   addPlayer,
@@ -360,22 +359,23 @@ export class GameRoom extends Room {
   private onScheduledTick(): void {
     this.nextTickHandle = null;
     this.nextTickAt = Number.POSITIVE_INFINITY;
+    const now = Date.now();
     try {
-      const changed = tickGame(this.game);
+      const changed = tickGame(this.game, now);
       if (changed) {
         this.broadcastState();
         return;
       }
-      if (this.pingDirty && Date.now() >= this.nextPingFlushAt) {
+      if (this.pingDirty && now >= this.nextPingFlushAt) {
         this.broadcastPingOnly();
         return;
       }
     } catch {
       // Never take the room down; retry shortly so transient failures recover.
-      this.scheduleTickAt(Date.now() + 100);
+      this.scheduleTickAt(now + 100, now);
       return;
     }
-    this.scheduleNextTick();
+    this.scheduleNextTick(now);
   }
 
   private broadcastPingOnly(): void {
@@ -413,8 +413,7 @@ export class GameRoom extends Room {
     this.scheduleNextTick();
   }
 
-  private scheduleNextTick(): void {
-    const now = Date.now();
+  private scheduleNextTick(now = Date.now()): void {
     let wakeAt = nextWakeAt(this.game, now);
     if (this.pingDirty && this.clients.length > 0) {
       const pingAt = Math.max(now, this.nextPingFlushAt);

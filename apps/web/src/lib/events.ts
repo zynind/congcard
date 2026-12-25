@@ -1,4 +1,4 @@
-import type { CardValue, ChaosEffectKind, Color, GameSnapshot, PendingChaosPhase, PendingStack, PresentationEvent } from "@congcard/shared";
+import type { CardValue, ChaosEffectKind, Color, GameSnapshot, PendingChaosPhase, PendingStack, PresentationEvent } from "@congcard/shared/protocol";
 import { arePartners } from "./rules";
 
 type SelfRole = "actor" | "target";

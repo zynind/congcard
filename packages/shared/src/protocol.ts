@@ -92,7 +92,84 @@ export const ACTIVE_CHAOS_SPECIAL_VALUES = [
   "nuke"
 ] as const satisfies readonly CardValue[];
 
+export const ALL_CHAOS_SPECIAL_VALUES = [
+  "flashbang",
+  "steal",
+  "favor",
+  "peek",
+  "vote",
+  "chaosCard",
+  "timeskip",
+  "mirror",
+  "pandemic",
+  "magnet",
+  "jackpot",
+  "roulette",
+  "nuke",
+  "mime"
+] as const satisfies readonly CardValue[];
+
 export const CHAOS_SPECIAL_VALUES = ["throwup", ...ACTIVE_CHAOS_SPECIAL_VALUES] as const satisfies readonly CardValue[];
+
+const ACTIVE_CHAOS_SPECIAL_SET = new Set<CardValue>(ACTIVE_CHAOS_SPECIAL_VALUES);
+const ALL_CHAOS_SPECIAL_SET = new Set<CardValue>(ALL_CHAOS_SPECIAL_VALUES);
+const MEME_VALUE_SET = new Set<CardValue>(CHAOS_SPECIAL_VALUES);
+
+export function isActiveChaosSpecialValue(value: CardValue): value is ActiveChaosSpecialValue {
+  return typeof value === "string" && ACTIVE_CHAOS_SPECIAL_SET.has(value);
+}
+
+export function isAnyChaosSpecialValue(value: CardValue): boolean {
+  return typeof value === "string" && ALL_CHAOS_SPECIAL_SET.has(value);
+}
+
+export function isMemeCardValue(value: CardValue): boolean {
+  return typeof value === "string" && MEME_VALUE_SET.has(value);
+}
+
+export function isNukeBlockedCard(card: Pick<Card, "color" | "value">): boolean {
+  return card.color === null || card.value === "throwup" || isAnyChaosSpecialValue(card.value);
+}
+
+export function needsDeclaredColor(card: Pick<Card, "value">): boolean {
+  const v = card.value;
+  return v === "wild" || v === "wild2" || v === "wild3" || v === "wild4" || v === "wildColor";
+}
+
+export function stackDrawAmount(card: Pick<Card, "value">): number | null {
+  switch (card.value) {
+    case "draw1":
+    case "wildColor":
+      return 1;
+    case "draw2":
+    case "wild2":
+      return 2;
+    case "wild3":
+      return 3;
+    case "wild4":
+      return 4;
+    case "draw5":
+      return 5;
+    default:
+      return null;
+  }
+}
+
+export function isBatchableValue(value: CardValue): boolean {
+  return value !== "throwup" && !isAnyChaosSpecialValue(value);
+}
+
+export function isNukeCountdownActive(state: { pendingChaos?: { kind: ChaosEffectKind; phase: PendingChaosPhase } }): boolean {
+  const chaos = state.pendingChaos;
+  return Boolean(chaos && chaos.kind === "nuke" && chaos.phase === "countdown");
+}
+
+export function isEffectBlocking(state: {
+  pendingChaos?: { kind: ChaosEffectKind; phase: PendingChaosPhase };
+  pendingHandSwap?: unknown;
+}): boolean {
+  return Boolean(state.pendingHandSwap || (state.pendingChaos && !isNukeCountdownActive(state)));
+}
 export type ChaosSpecialValue = (typeof CHAOS_SPECIAL_VALUES)[number];
 export type ChaosSpecialSpawnMode = "fixed" | "percentage";
 export interface ChaosModeOptions {
@@ -613,6 +690,94 @@ function applyOptionalField<T extends object, K extends keyof T>(
   }
 }
 
+function applyListPatch<T>(
+  base: readonly T[],
+  remove: readonly string[] | undefined,
+  add: readonly T[] | undefined,
+  getId: (item: T) => string
+): T[] {
+  const addLen = add?.length ?? 0;
+  const remLen = remove?.length ?? 0;
+
+  if (remLen === 0) {
+    if (addLen === 0) return base.slice();
+    const out = new Array<T>(base.length + addLen);
+    for (let i = 0; i < base.length; i += 1) out[i] = base[i]!;
+    for (let i = 0; i < addLen; i += 1) out[base.length + i] = add![i]!;
+    return out;
+  }
+
+  if (remLen === 1) {
+    const rmId = remove![0]!;
+    const out: T[] = [];
+    for (let i = 0; i < base.length; i += 1) {
+      const item = base[i]!;
+      if (getId(item) !== rmId) out.push(item);
+    }
+    for (let i = 0; i < addLen; i += 1) out.push(add![i]!);
+    return out;
+  }
+
+  const removeSet = new Set(remove);
+  const out: T[] = [];
+  for (let i = 0; i < base.length; i += 1) {
+    const item = base[i]!;
+    if (!removeSet.has(getId(item))) out.push(item);
+  }
+  for (let i = 0; i < addLen; i += 1) out.push(add![i]!);
+  return out;
+}
+
+function appendBounded<T>(base: readonly T[], extra: readonly T[], limit: number): T[] {
+  const total = base.length + extra.length;
+  if (total <= limit) {
+    const out = new Array<T>(total);
+    for (let i = 0; i < base.length; i += 1) out[i] = base[i]!;
+    for (let i = 0; i < extra.length; i += 1) out[base.length + i] = extra[i]!;
+    return out;
+  }
+  if (extra.length >= limit) {
+    return extra.slice(extra.length - limit);
+  }
+  const keepBase = limit - extra.length;
+  const baseStart = base.length - keepBase;
+  const out = new Array<T>(limit);
+  for (let i = 0; i < keepBase; i += 1) out[i] = base[baseStart + i]!;
+  for (let i = 0; i < extra.length; i += 1) out[keepBase + i] = extra[i]!;
+  return out;
+}
+
+function applyPlayerPatch(player: PublicPlayer, patch: PlayerDelta): PublicPlayer {
+  const nextPlayer: PublicPlayer = { ...player };
+  if (patch.nickname !== undefined) nextPlayer.nickname = patch.nickname;
+  if (patch.avatarId !== undefined) nextPlayer.avatarId = patch.avatarId;
+  if (patch.seat !== undefined) nextPlayer.seat = patch.seat;
+  if (patch.cardCount !== undefined) nextPlayer.cardCount = patch.cardCount;
+  if (patch.score !== undefined) nextPlayer.score = patch.score;
+  if (patch.connected !== undefined) nextPlayer.connected = patch.connected;
+  if (patch.away !== undefined) nextPlayer.away = patch.away;
+  if (patch.isHost !== undefined) nextPlayer.isHost = patch.isHost;
+  if (patch.ready !== undefined) nextPlayer.ready = patch.ready;
+  if (patch.calledOne !== undefined) nextPlayer.calledOne = patch.calledOne;
+  if (patch.autoPlay !== undefined) nextPlayer.autoPlay = patch.autoPlay;
+  if (patch.missedDisconnectedTurns !== undefined) nextPlayer.missedDisconnectedTurns = patch.missedDisconnectedTurns;
+  if (patch.ping !== undefined) nextPlayer.ping = patch.ping;
+  applyOptionalField(nextPlayer, "finishedRank", patch.finishedRank);
+  applyOptionalField(nextPlayer, "chaosBusted", patch.chaosBusted);
+  applyOptionalField(nextPlayer, "team", patch.team);
+  if (patch.oppositeHand !== undefined) {
+    applyOptionalField(nextPlayer, "oppositeHand", patch.oppositeHand);
+  } else if (patch.oppositeHandPatch && nextPlayer.oppositeHand) {
+    nextPlayer.oppositeHand = applyListPatch(
+      nextPlayer.oppositeHand,
+      patch.oppositeHandPatch.remove,
+      patch.oppositeHandPatch.add,
+      (face) => face.trackingId
+    );
+  }
+  return nextPlayer;
+}
+
 export function applySnapshotDelta(base: GameSnapshot | null, delta: GameSnapshotDelta): GameSnapshot | null {
   if (!base || base.frameId === undefined || base.frameId !== delta.baseFrameId) {
     return null;
@@ -622,64 +787,55 @@ export function applySnapshotDelta(base: GameSnapshot | null, delta: GameSnapsho
   if (delta.players !== undefined) {
     players = delta.players;
   } else if (delta.playerPatches && delta.playerPatches.length > 0) {
-    const patchById = new Map<string, PlayerDelta>();
-    for (let i = 0; i < delta.playerPatches.length; i += 1) {
-      const patch = delta.playerPatches[i]!;
-      patchById.set(patch.id, patch);
-    }
-    players = base.players.map((player) => {
-      const patch = patchById.get(player.id);
-      if (!patch) return player;
-      const nextPlayer: PublicPlayer = { ...player };
-      if (patch.nickname !== undefined) nextPlayer.nickname = patch.nickname;
-      if (patch.avatarId !== undefined) nextPlayer.avatarId = patch.avatarId;
-      if (patch.seat !== undefined) nextPlayer.seat = patch.seat;
-      if (patch.cardCount !== undefined) nextPlayer.cardCount = patch.cardCount;
-      if (patch.score !== undefined) nextPlayer.score = patch.score;
-      if (patch.connected !== undefined) nextPlayer.connected = patch.connected;
-      if (patch.away !== undefined) nextPlayer.away = patch.away;
-      if (patch.isHost !== undefined) nextPlayer.isHost = patch.isHost;
-      if (patch.ready !== undefined) nextPlayer.ready = patch.ready;
-      if (patch.calledOne !== undefined) nextPlayer.calledOne = patch.calledOne;
-      if (patch.autoPlay !== undefined) nextPlayer.autoPlay = patch.autoPlay;
-      if (patch.missedDisconnectedTurns !== undefined) nextPlayer.missedDisconnectedTurns = patch.missedDisconnectedTurns;
-      if (patch.ping !== undefined) nextPlayer.ping = patch.ping;
-      applyOptionalField(nextPlayer, "finishedRank", patch.finishedRank);
-      applyOptionalField(nextPlayer, "chaosBusted", patch.chaosBusted);
-      applyOptionalField(nextPlayer, "team", patch.team);
-      if (patch.oppositeHand !== undefined) {
-        applyOptionalField(nextPlayer, "oppositeHand", patch.oppositeHand);
-      } else if (patch.oppositeHandPatch && nextPlayer.oppositeHand) {
-        const removeSet = patch.oppositeHandPatch.remove ? new Set(patch.oppositeHandPatch.remove) : null;
-        let faces = removeSet
-          ? nextPlayer.oppositeHand.filter((face) => !removeSet.has(face.trackingId))
-          : nextPlayer.oppositeHand.slice();
-        if (patch.oppositeHandPatch.add && patch.oppositeHandPatch.add.length > 0) {
-          faces = [...faces, ...patch.oppositeHandPatch.add];
-        }
-        nextPlayer.oppositeHand = faces;
+    const patches = delta.playerPatches;
+    const basePlayers = base.players;
+    const nextPlayers = new Array<PublicPlayer>(basePlayers.length);
+    if (patches.length === 1) {
+      const single = patches[0]!;
+      const singleId = single.id;
+      for (let i = 0; i < basePlayers.length; i += 1) {
+        const player = basePlayers[i]!;
+        nextPlayers[i] = player.id === singleId ? applyPlayerPatch(player, single) : player;
       }
-      return nextPlayer;
-    });
+    } else if (patches.length === 2) {
+      const p0 = patches[0]!;
+      const p1 = patches[1]!;
+      for (let i = 0; i < basePlayers.length; i += 1) {
+        const player = basePlayers[i]!;
+        nextPlayers[i] =
+          player.id === p0.id ? applyPlayerPatch(player, p0) : player.id === p1.id ? applyPlayerPatch(player, p1) : player;
+      }
+    } else {
+      const patchById = new Map<string, PlayerDelta>();
+      for (let i = 0; i < patches.length; i += 1) {
+        const patch = patches[i]!;
+        patchById.set(patch.id, patch);
+      }
+      for (let i = 0; i < basePlayers.length; i += 1) {
+        const player = basePlayers[i]!;
+        const patch = patchById.get(player.id);
+        nextPlayers[i] = patch ? applyPlayerPatch(player, patch) : player;
+      }
+    }
+    players = nextPlayers;
   }
 
   let actionLog = base.actionLog;
   if (delta.actionLogReplace !== undefined) {
     actionLog = delta.actionLogReplace;
   } else if (delta.actionLogAppend && delta.actionLogAppend.length > 0) {
-    const combined = [...base.actionLog, ...delta.actionLogAppend];
-    actionLog = combined.length > SNAPSHOT_ACTION_LOG_LIMIT ? combined.slice(-SNAPSHOT_ACTION_LOG_LIMIT) : combined;
+    actionLog = appendBounded(base.actionLog, delta.actionLogAppend, SNAPSHOT_ACTION_LOG_LIMIT);
   }
 
   let presentationEvents = base.presentationEvents;
   if (delta.presentationEventsReplace !== undefined) {
     presentationEvents = delta.presentationEventsReplace;
   } else if (delta.presentationEventsAppend && delta.presentationEventsAppend.length > 0) {
-    const combined = [...(base.presentationEvents ?? []), ...delta.presentationEventsAppend];
-    presentationEvents =
-      combined.length > SNAPSHOT_PRESENTATION_EVENT_LIMIT
-        ? combined.slice(-SNAPSHOT_PRESENTATION_EVENT_LIMIT)
-        : combined;
+    presentationEvents = appendBounded(
+      base.presentationEvents ?? [],
+      delta.presentationEventsAppend,
+      SNAPSHOT_PRESENTATION_EVENT_LIMIT
+    );
   }
 
   const next: GameSnapshot = {
@@ -688,9 +844,11 @@ export function applySnapshotDelta(base: GameSnapshot | null, delta: GameSnapsho
     frameId: delta.frameId,
     serverNow: delta.serverNow,
     players,
-    actionLog,
-    ...(presentationEvents !== undefined ? { presentationEvents } : {})
+    actionLog
   };
+  if (presentationEvents !== undefined) {
+    next.presentationEvents = presentationEvents;
+  }
 
   if (delta.phase !== undefined) next.phase = delta.phase;
   if (delta.settings !== undefined) next.settings = delta.settings;
@@ -702,13 +860,12 @@ export function applySnapshotDelta(base: GameSnapshot | null, delta: GameSnapsho
   if (delta.self !== undefined) {
     applyOptionalField(next, "self", delta.self);
   } else if (delta.selfHandPatch && next.self) {
-    const removeSet = delta.selfHandPatch.remove ? new Set(delta.selfHandPatch.remove) : null;
-    let hand = removeSet
-      ? next.self.hand.filter((card) => !removeSet.has(card.id))
-      : next.self.hand.slice();
-    if (delta.selfHandPatch.add && delta.selfHandPatch.add.length > 0) {
-      hand = [...hand, ...delta.selfHandPatch.add];
-    }
+    const hand = applyListPatch(
+      next.self.hand,
+      delta.selfHandPatch.remove,
+      delta.selfHandPatch.add,
+      (card) => card.id
+    );
     const nextSelf: PrivatePlayerState = { ...next.self, hand };
     applyOptionalField(nextSelf, "drawnCardId", delta.selfHandPatch.drawnCardId);
     next.self = nextSelf;
