@@ -1,10 +1,16 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
-import { afterEach, vi } from "vitest";
+import { afterAll, afterEach, vi } from "vitest";
 import React from "react";
+
+const pendingDynamicImports = vi.hoisted(() => new Set<Promise<unknown>>());
 
 afterEach(() => {
   cleanup();
+});
+
+afterAll(async () => {
+  while (pendingDynamicImports.size > 0) await Promise.all(pendingDynamicImports);
 });
 
 if (!globalThis.ResizeObserver) {
@@ -112,6 +118,8 @@ vi.mock("framer-motion", async (importOriginal) => {
 vi.mock("next/dynamic", () => ({
   default: (loader: () => Promise<{ default: React.ComponentType<any> }>) => {
     const loaded = loader();
+    pendingDynamicImports.add(loaded);
+    void loaded.then(() => pendingDynamicImports.delete(loaded));
     return React.lazy(() => loaded);
   }
 }));
