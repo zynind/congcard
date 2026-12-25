@@ -4,12 +4,12 @@ import { useEffect } from "react";
 import { AnimatePresence, m as motion } from "framer-motion";
 import { useTranslations } from "next-intl";
 import { isEffectBlocking } from "@/lib/rules";
-import { useRoomStore } from "@/lib/store";
+import { selectBoardSnapshot, useRoomStore } from "@/lib/store";
 
 export function TurnBanner() {
   const t = useTranslations();
   const events = useRoomStore((state) => state.events);
-  const snapshot = useRoomStore((state) => state.snapshot);
+  const snapshot = useRoomStore(selectBoardSnapshot);
   const dismissEvent = useRoomStore((state) => state.dismissEvent);
   const myTurn = Boolean(snapshot?.self && snapshot.currentPlayerId === snapshot.self.id);
   const turnEvents = events.filter((event) => event.type === "yourTurn");

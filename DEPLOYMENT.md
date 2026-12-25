@@ -2,10 +2,10 @@
 
 ## Railway Backend (`apps/server`)
 
-Deploy from the monorepo root with Railway build/start commands targeting the server workspace:
+Deploy from the monorepo root with Railway build/start commands targeting the server workspace (Bun `>=1.5.0` uses the native `Bun.serve` WebSocket transport automatically; Node `>=24.15` falls back to Express + `ws`):
 
-- Build command: `npm ci && npm run build:server`
-- Start command: `npm run start:server`
+- Build command: `bun install --frozen-lockfile && bun run build:server`
+- Start command: `bun run start:server`
 - Health check path: `/healthz`
 
 Environment variables:

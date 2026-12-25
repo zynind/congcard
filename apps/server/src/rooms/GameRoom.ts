@@ -1,4 +1,4 @@
-import { Client, Protocol, Room, getMessageBytes } from "@colyseus/core";
+import { Client, Room } from "@colyseus/core";
 import { EMOTE_COOLDOWN_MS, type EmoteMessage } from "@congcard/shared/protocol";
 import {
   challengeSchema,
@@ -59,7 +59,12 @@ import {
   type GameStateInternal
 } from "../engine/game.js";
 import { unregisterRoom } from "./directory.js";
-import { createFullSnapshotEncoder, type FullSnapshotEncoder } from "./snapshotEncoder.js";
+import {
+  createFullSnapshotEncoder,
+  encodeEmoteMessage,
+  encodeStateDelta,
+  type FullSnapshotEncoder
+} from "./snapshotEncoder.js";
 
 interface GameRoomOptions {
   code: string;
@@ -258,7 +263,10 @@ export class GameRoom extends Room {
       }
       this.lastEmoteAt.set(client.sessionId, now);
       const emote: EmoteMessage = { playerId: client.sessionId, emoteId: payload.emoteId };
-      this.broadcast("chat.emote", emote);
+      const bytes = encodeEmoteMessage(emote);
+      for (const peer of this.clients) {
+        peer.enqueueRaw(bytes);
+      }
     }));
 
     this.onMessage("room.ping", (client, message) => {
@@ -304,7 +312,7 @@ export class GameRoom extends Room {
     this.broadcastState();
   }
 
-  async onDrop(client: Client): Promise<void> {
+  onDrop(client: Client): void {
     const participant =
       this.game.players.find((item) => item.id === client.sessionId) ??
       this.game.viewers.find((item) => item.id === client.sessionId);
@@ -315,7 +323,7 @@ export class GameRoom extends Room {
     this.clientSyncedFrame.delete(client.sessionId);
     setPlayerConnected(this.game, client.sessionId, false);
     this.broadcastState();
-    await this.allowReconnection(client, config.reconnectGraceSec);
+    this.allowReconnection(client, config.reconnectGraceSec);
   }
 
   onReconnect(client: Client): void {
@@ -401,7 +409,7 @@ export class GameRoom extends Room {
     for (const client of this.clients) {
       const id = client.sessionId;
       if (this.deltaClients.has(id) && this.clientSyncedFrame.get(id) === prevFrame.frameId) {
-        sharedBytes ??= getMessageBytes.raw(Protocol.ROOM_DATA, "state.delta", delta);
+        sharedBytes ??= encodeStateDelta(delta);
         client.enqueueRaw(sharedBytes);
       } else {
         fullEncoder ??= createFullSnapshotEncoder(currentFrame);
@@ -473,10 +481,10 @@ export class GameRoom extends Room {
 
       if (canDelta) {
         if (batch.canUseSharedDelta(id)) {
-          sharedDeltaBytes ??= getMessageBytes.raw(Protocol.ROOM_DATA, "state.delta", batch.sharedDelta);
+          sharedDeltaBytes ??= encodeStateDelta(batch.sharedDelta!);
           client.enqueueRaw(sharedDeltaBytes);
         } else {
-          client.send("state.delta", batch.deltaFor(id));
+          client.enqueueRaw(encodeStateDelta(batch.deltaFor(id)!));
         }
       } else {
         fullEncoder ??= createFullSnapshotEncoder(currentFrame);

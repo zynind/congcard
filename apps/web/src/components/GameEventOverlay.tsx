@@ -9,7 +9,7 @@ import { anchorRect } from "@/lib/anchors";
 import type { AnimationPreset } from "@/lib/animationPresets";
 import { COLOR_VAR, MEME_ART_SRC } from "@/lib/cardMeta";
 import { CHAOS_BUST_VFX_MS, type UiEvent } from "@/lib/events";
-import { useRoomStore } from "@/lib/store";
+import { selectBoardSnapshot, useRoomStore } from "@/lib/store";
 import { useTable3dActive } from "@/lib/table3d/registry";
 import { useNowAt } from "@/lib/useNow";
 import { useGraphicsPreset } from "./AnimationProvider";
@@ -1159,7 +1159,7 @@ function ChaosEnergyField({ event, preset }: { event: ChaosUiEvent; preset: Anim
 
 // Isolates snapshot subscription to active Peek reveals only.
 function PeekRevealConnector({ reduceMotion }: { reduceMotion?: boolean }) {
-  const snapshot = useRoomStore((state) => state.snapshot);
+  const snapshot = useRoomStore(selectBoardSnapshot);
   const revealedHands = snapshot?.pendingChaos?.kind === "peek" ? snapshot.pendingChaos.revealedHands : undefined;
   return revealedHands ? <PeekRevealWall snapshot={snapshot} revealedHands={revealedHands} reduceMotion={reduceMotion} /> : null;
 }

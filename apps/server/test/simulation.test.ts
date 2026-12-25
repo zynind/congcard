@@ -54,9 +54,12 @@ type Rng = () => number;
 const random = vi.hoisted(() => ({ next: Math.random as () => number }));
 
 // Seeded shuffles, so that a printed seed replays the same decks as well as the same choices.
-vi.mock("node:crypto", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("node:crypto")>()),
-  randomBytes: (size: number) => Buffer.from(Array.from({ length: size }, () => Math.floor(random.next() * 256)))
+vi.mock("node:crypto", () => ({
+  randomBytes: (size: number) => {
+    const buf = Buffer.allocUnsafe(size);
+    for (let i = 0; i < size; i += 1) buf[i] = (random.next() * 256) | 0;
+    return buf;
+  }
 }));
 
 const ROUNDS = Number(process.env.SIM_ROUNDS ?? 200);

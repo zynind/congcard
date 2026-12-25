@@ -125,9 +125,11 @@ const CHAOS_NUKE_OPENING_MS = 3_200;
 const NUKE_COUNTDOWN_MS = 40_000;
 const CHAOS_NUKE_DETONATION_MS = 2_800;
 
-export interface PlayerState extends PublicPlayer {
+export interface PlayerState extends Omit<PublicPlayer, "finishedRank" | "chaosBusted"> {
+  finishedRank?: number | undefined;
+  chaosBusted?: boolean | undefined;
   hand: Card[];
-  drawnCardId?: string;
+  drawnCardId?: string | undefined;
   resumeToken: string;
 }
 
@@ -192,40 +194,40 @@ export interface GameStateInternal {
   phase: GamePhase;
   settings: RoomSettings;
   /** Seat limit to restore when teams are switched off again. */
-  maxPlayersBeforeTeams?: number;
+  maxPlayersBeforeTeams?: number | undefined;
   players: PlayerState[];
   viewers: ViewerState[];
   drawPile: Card[];
   discardPile: Card[];
-  activeColor?: Color;
+  activeColor?: Color | undefined;
   direction: 1 | -1;
   currentSeat: number;
-  turnDeadline?: number;
-  pendingChallenge?: PendingChallengeInternal;
-  pendingStack?: PendingStackInternal;
-  pendingBatchPlay?: PendingBatchPlayInternal;
-  pendingChaos?: PendingChaosInternal;
-  pendingHandSwap?: PendingHandSwapState;
-  pendingDraw?: PendingDrawInternal;
-  flipSide?: FlipSide;
-  pendingFlip?: PendingFlip;
-  roundDeal?: RoundDealState;
-  dealQueue?: DealQueueInternal;
-  pauseReason?: PauseReason;
-  oneWindow?: { playerId: string; opensAt: number; deadline: number };
-  pendingOneCall?: { playerId: string; resolvesAt: number };
+  turnDeadline?: number | undefined;
+  pendingChallenge?: PendingChallengeInternal | undefined;
+  pendingStack?: PendingStackInternal | undefined;
+  pendingBatchPlay?: PendingBatchPlayInternal | undefined;
+  pendingChaos?: PendingChaosInternal | undefined;
+  pendingHandSwap?: PendingHandSwapState | undefined;
+  pendingDraw?: PendingDrawInternal | undefined;
+  flipSide?: FlipSide | undefined;
+  pendingFlip?: PendingFlip | undefined;
+  roundDeal?: RoundDealState | undefined;
+  dealQueue?: DealQueueInternal | undefined;
+  pauseReason?: PauseReason | undefined;
+  oneWindow?: { playerId: string; opensAt: number; deadline: number } | undefined;
+  pendingOneCall?: { playerId: string; resolvesAt: number } | undefined;
   roundNumber: number;
   seq: number;
   actionLog: GameLogEntry[];
   presentationEvents: PresentationEvent[];
   presentationEventSeq: number;
-  roundWinnerId?: string;
-  gameWinnerId?: string;
-  lastStandPlacements?: LastStandPlacement[];
+  roundWinnerId?: string | undefined;
+  gameWinnerId?: string | undefined;
+  lastStandPlacements?: LastStandPlacement[] | undefined;
   /** Per-round scoring breakdown shown on the round-end overlay (points modes only). */
-  roundScore?: RoundScoreBreakdown;
+  roundScore?: RoundScoreBreakdown | undefined;
   /** Timestamp when we first decided an auto-play was needed; cleared after the move fires. */
-  autoPlayPendingAt?: number;
+  autoPlayPendingAt?: number | undefined;
   dealEventSeq: number;
   flipEventSeq: number;
   drawEventSeq: number;
@@ -241,21 +243,44 @@ export class GameError extends Error {
 }
 
 export function createGame(code: string, settings?: RoomSettingsInput): GameStateInternal {
+  // Pre-initialize all optional slots so JSC/V8 keep GameStateInternal in a
+  // single monomorphic fast structure instead of transitioning to dictionary mode.
   return {
     code,
     phase: "lobby",
     settings: mergeRoomSettings(settings),
+    maxPlayersBeforeTeams: undefined,
     players: [],
     viewers: [],
     drawPile: [],
     discardPile: [],
+    activeColor: undefined,
     direction: 1,
     currentSeat: 0,
+    turnDeadline: undefined,
+    pendingChallenge: undefined,
+    pendingStack: undefined,
+    pendingBatchPlay: undefined,
+    pendingChaos: undefined,
+    pendingHandSwap: undefined,
+    pendingDraw: undefined,
+    flipSide: undefined,
+    pendingFlip: undefined,
+    roundDeal: undefined,
+    dealQueue: undefined,
+    pauseReason: undefined,
+    oneWindow: undefined,
+    pendingOneCall: undefined,
     roundNumber: 0,
     seq: 0,
     actionLog: [],
     presentationEvents: [],
     presentationEventSeq: 0,
+    roundWinnerId: undefined,
+    gameWinnerId: undefined,
+    lastStandPlacements: undefined,
+    roundScore: undefined,
+    autoPlayPendingAt: undefined,
     dealEventSeq: 0,
     flipEventSeq: 0,
     drawEventSeq: 0
@@ -336,9 +361,12 @@ export function addPlayer(
     calledOne: false,
     autoPlay: false,
     missedDisconnectedTurns: 0,
+    finishedRank: undefined,
+    chaosBusted: undefined,
     ping: 0,
     ...(state.settings.teamsEnabled ? { team: smallerTeam(state.players) } : {}),
     hand: [],
+    drawnCardId: undefined,
     resumeToken: createResumeToken(state)
   });
   state.players.sort((a, b) => a.seat - b.seat);
@@ -516,15 +544,15 @@ export function kickPlayer(state: GameStateInternal, hostId: string, targetId: s
       (state.pendingChallenge.offenderId === targetId || state.pendingChallenge.challengerId === targetId)
     ) {
       waitingWinnerId = state.pendingChallenge.offenderId;
-      delete state.pendingChallenge;
+      state.pendingChallenge = undefined;
     }
 
     if (state.oneWindow?.playerId === targetId) {
-      delete state.oneWindow;
+      state.oneWindow = undefined;
     }
 
     if (state.pendingOneCall?.playerId === targetId) {
-      delete state.pendingOneCall;
+      state.pendingOneCall = undefined;
     }
 
     if (
@@ -533,11 +561,11 @@ export function kickPlayer(state: GameStateInternal, hostId: string, targetId: s
       state.pendingStack?.offenderId === targetId
     ) {
       waitingWinnerId = state.pendingStack.roundWinnerId ?? waitingWinnerId;
-      delete state.pendingStack;
+      state.pendingStack = undefined;
     }
 
     if (state.pendingBatchPlay?.playerId === targetId) {
-      delete state.pendingBatchPlay;
+      state.pendingBatchPlay = undefined;
     }
 
     let chaosCleared = false;
@@ -551,7 +579,7 @@ export function kickPlayer(state: GameStateInternal, hostId: string, targetId: s
       if (state.pendingChaos.actorId !== targetId) {
         chaosActorSeat = findPlayer(state, state.pendingChaos.actorId).seat;
       }
-      delete state.pendingChaos;
+      state.pendingChaos = undefined;
       chaosCleared = true;
     } else if (state.pendingChaos) {
       if (state.pendingChaos.eligibleTargetIds) {
@@ -564,7 +592,7 @@ export function kickPlayer(state: GameStateInternal, hostId: string, targetId: s
 
     const handSwap = state.pendingHandSwap;
     if (handSwap?.actorId === targetId || handSwap?.targetId === targetId) {
-      delete state.pendingHandSwap;
+      state.pendingHandSwap = undefined;
     } else if (handSwap?.eligibleTargetIds) {
       handSwap.eligibleTargetIds = handSwap.eligibleTargetIds.filter((id) => id !== targetId);
     }
@@ -601,9 +629,9 @@ export function kickPlayer(state: GameStateInternal, hostId: string, targetId: s
       if (isLastStand(state)) {
         state.roundWinnerId ??= remaining.id;
         // Nobody is left to answer or to turn the deck for.
-        delete state.pendingChallenge;
-        delete state.pendingStack;
-        delete state.pendingFlip;
+        state.pendingChallenge = undefined;
+        state.pendingStack = undefined;
+        state.pendingFlip = undefined;
         maybeCompleteLastStandRound(state);
       } else {
         completeRound(state, remaining.id);
@@ -669,27 +697,27 @@ export function startRound(state: GameStateInternal): void {
   if (state.settings.modeId === "flip") {
     state.flipSide = "light";
   } else {
-    delete state.flipSide;
+    state.flipSide = undefined;
   }
   syncDeckBoxMinimum(state);
   state.drawPile = mode.buildDeck(activePlayers.length, state.settings.deckBoxes, state.settings.modeOptions);
   state.discardPile = [];
-  delete state.pendingChallenge;
-  delete state.pendingStack;
-  delete state.pendingBatchPlay;
-  delete state.pendingChaos;
-  delete state.pendingHandSwap;
-  delete state.pendingDraw;
-  delete state.pendingFlip;
-  delete state.roundDeal;
-  delete state.dealQueue;
-  delete state.pauseReason;
-  delete state.oneWindow;
-  delete state.pendingOneCall;
-  delete state.roundWinnerId;
-  delete state.gameWinnerId;
-  delete state.lastStandPlacements;
-  delete state.roundScore;
+  state.pendingChallenge = undefined;
+  state.pendingStack = undefined;
+  state.pendingBatchPlay = undefined;
+  state.pendingChaos = undefined;
+  state.pendingHandSwap = undefined;
+  state.pendingDraw = undefined;
+  state.pendingFlip = undefined;
+  state.roundDeal = undefined;
+  state.dealQueue = undefined;
+  state.pauseReason = undefined;
+  state.oneWindow = undefined;
+  state.pendingOneCall = undefined;
+  state.roundWinnerId = undefined;
+  state.gameWinnerId = undefined;
+  state.lastStandPlacements = undefined;
+  state.roundScore = undefined;
   state.roundNumber += 1;
 
   for (const player of state.players) {
@@ -697,9 +725,9 @@ export function startRound(state: GameStateInternal): void {
     player.cardCount = 0;
     player.calledOne = false;
     player.ready = false;
-    delete player.drawnCardId;
-    delete player.finishedRank;
-    delete player.chaosBusted;
+    player.drawnCardId = undefined;
+    player.finishedRank = undefined;
+    player.chaosBusted = undefined;
   }
 
   const host = activePlayers.find((player) => player.isHost) ?? activePlayers[0]!;
@@ -852,7 +880,7 @@ export function resolveRoundDeal(state: GameStateInternal): boolean {
       return changed;
     }
 
-    delete state.dealQueue;
+    state.dealQueue = undefined;
     delete deal.event;
     syncDealProgress(state);
     if (deal.readyPlayerCount === deal.totalPlayerCount) {
@@ -873,8 +901,8 @@ export function resolveRoundDeal(state: GameStateInternal): boolean {
   state.activeColor = event.card.color ?? randomColor(state);
   const starter = state.players.find((player) => player.id === deal.firstPlayerId) ?? sortedPlayers(state)[0]!;
   state.currentSeat = starter.seat;
-  delete state.roundDeal;
-  delete state.dealQueue;
+  state.roundDeal = undefined;
+  state.dealQueue = undefined;
   state.phase = "playing";
   applyOpeningCard(state, event.card);
   if (!state.pendingDraw && !state.pendingFlip) setTurnDeadline(state);
@@ -957,25 +985,25 @@ export function playCard(
 
   const stackWinnerId = jumpingIntoStack ? state.pendingStack?.roundWinnerId : undefined;
   if (jumpingIntoStack) {
-    delete state.pendingStack;
-    delete state.pendingChallenge;
+    state.pendingStack = undefined;
+    state.pendingChallenge = undefined;
   }
   // Only an accepted jump-in may take the turn.
   if (actingOutOfTurn) {
-    delete current.drawnCardId;
+    current.drawnCardId = undefined;
     state.currentSeat = player.seat;
   }
 
   player.hand.splice(cardIndex, 1);
   player.cardCount = player.hand.length;
-  delete player.drawnCardId;
+  player.drawnCardId = undefined;
   state.discardPile.push(card);
   recordNukePlayedCards(state, [card]);
 
   if (card.color) {
     state.activeColor = card.color;
   } else if (state.settings.modeId === "chaos" && isActiveChaosSpecialValue(card.value)) {
-    delete state.activeColor;
+    state.activeColor = undefined;
   }
 
   if (declaredColor) {
@@ -1129,9 +1157,9 @@ export function playBatch(
     handBefore: [...player.hand],
     activeColorBefore: state.activeColor ?? "red"
   };
-  delete player.drawnCardId;
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  player.drawnCardId = undefined;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   emitPresentation(state, {
     kind: "batch",
     actorId: player.id,
@@ -1150,7 +1178,7 @@ export function resolvePendingBatchPlay(state: GameStateInternal): boolean {
     return false;
   }
 
-  delete state.pendingBatchPlay;
+  state.pendingBatchPlay = undefined;
   const player = findPlayer(state, pending.playerId);
   if (state.phase !== "playing" || player.finishedRank || currentPlayer(state).id !== player.id) {
     return false;
@@ -1203,8 +1231,8 @@ function scheduleFlip(state: GameStateInternal, playerId: string, count: number,
     resolvesAt: transitionTimes.at(-1)! + FLIP_SETTLE_MS,
     ...(opening ? { opening: true } : {})
   };
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   emitPresentation(state, {
     kind: "flip",
     actorId: playerId,
@@ -1219,7 +1247,7 @@ function scheduleFlip(state: GameStateInternal, playerId: string, count: number,
 export function resolvePendingFlip(state: GameStateInternal): boolean {
   const pending = state.pendingFlip;
   if (!pending || Date.now() < pending.resolvesAt) return false;
-  delete state.pendingFlip;
+  state.pendingFlip = undefined;
   state.flipSide = pending.toSide;
   const zones = [state.drawPile, state.discardPile, ...state.players.map((player) => player.hand)];
   if (state.dealQueue) zones.push(state.dealQueue.cards);
@@ -1312,7 +1340,7 @@ export function playDrawn(state: GameStateInternal, playerId: string, play: bool
 
   ensureNoActiveOneWindow(state);
 
-  delete player.drawnCardId;
+  player.drawnCardId = undefined;
   pushLog(state, "draw", `${player.nickname} passed after drawing.`);
   advanceTurn(state);
 }
@@ -1348,8 +1376,8 @@ export function callOne(state: GameStateInternal, playerId: string, automated = 
   // window so an absent player cannot be caught while the bot covers for them.
   if (automated) {
     player.calledOne = true;
-    delete state.oneWindow;
-    delete state.pendingOneCall;
+    state.oneWindow = undefined;
+    state.pendingOneCall = undefined;
     pushLog(state, "one", `${player.nickname} called One.`, { kind: "one", actorId: player.id });
     return;
   }
@@ -1460,9 +1488,9 @@ export function resolveChallenge(state: GameStateInternal, playerId: string, acc
     state.pendingStack.offenderId === pending.offenderId
       ? state.pendingStack
       : undefined;
-  delete state.pendingChallenge;
+  state.pendingChallenge = undefined;
   if (challengeableStack) {
-    delete state.pendingStack;
+    state.pendingStack = undefined;
   }
 
   if (!accept) {
@@ -1541,7 +1569,7 @@ export function handleTurnTimeout(state: GameStateInternal): boolean {
   const player = currentPlayer(state);
   markMissedDisconnectedTurn(state, player);
   if (player.drawnCardId) {
-    delete player.drawnCardId;
+    player.drawnCardId = undefined;
     pushLog(state, "draw", `${player.nickname} passed after drawing.`);
     advanceTurn(state);
   } else {
@@ -3061,7 +3089,7 @@ export function resolveAutomatedTurns(state: GameStateInternal): boolean {
     }
 
     if (!isAutoControllable(state, player)) {
-      delete state.autoPlayPendingAt;
+      state.autoPlayPendingAt = undefined;
       return changed;
     }
 
@@ -3264,7 +3292,7 @@ function extendStack(
   const target = findPlayerBySeat(state, seatAfter(state, player.seat));
   const roundWinnerId = stack.roundWinnerId ?? (!isLastStand(state) && stackedOut ? player.id : undefined);
   if (stack.challengeable) {
-    delete state.pendingChallenge;
+    state.pendingChallenge = undefined;
   }
   const totalDraw = stack.totalDraw + amount;
   state.pendingStack = {
@@ -3498,8 +3526,8 @@ function startThrowupSequence(state: GameStateInternal, player: PlayerState, col
     startsAt: now,
     resolvesAt: now + duration
   };
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   emitChaosPresentation(state, "throwup", "sequence", player.id, chainId, now, now + duration, {
     amount: affectedCards.length,
     ...(color ? { color } : {})
@@ -3518,8 +3546,8 @@ function startFlashbangSequence(state: GameStateInternal, player: PlayerState): 
     startsAt: now,
     resolvesAt: now + CHAOS_FLASHBANG_SEQUENCE_MS
   };
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   emitChaosPresentation(
     state,
     "flashbang",
@@ -3549,8 +3577,8 @@ function startChaosTargetChoice(state: GameStateInternal, kind: "steal" | "favor
     resolvesAt
   };
   state.currentSeat = player.seat;
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   emitChaosPresentation(state, kind, "opening", player.id, chainId, now, resolvesAt);
 }
 
@@ -3565,8 +3593,8 @@ function startPeekReveal(state: GameStateInternal, player: PlayerState): void {
     startsAt: now,
     resolvesAt: now + CHAOS_PEEK_OPENING_MS
   };
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   emitChaosPresentation(state, "peek", "opening", player.id, chainId, now, now + CHAOS_PEEK_OPENING_MS);
 }
 
@@ -3584,8 +3612,8 @@ function startTimeSkip(state: GameStateInternal, player: PlayerState): void {
     resolvesAt: now + CHAOS_TIMESKIP_OPENING_MS
   };
   state.currentSeat = player.seat;
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   emitChaosPresentation(state, "timeskip", "opening", player.id, chainId, now, now + CHAOS_TIMESKIP_OPENING_MS);
 }
 
@@ -3602,8 +3630,8 @@ function startNukeOpening(state: GameStateInternal, player: PlayerState): void {
     resolvesAt: now + CHAOS_NUKE_OPENING_MS
   };
   state.currentSeat = player.seat;
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   emitChaosPresentation(state, "nuke", "opening", player.id, chainId, now, now + CHAOS_NUKE_OPENING_MS);
 }
 
@@ -3892,7 +3920,7 @@ function setChaosCardChoice(state: GameStateInternal, pending: PendingChaosInter
   pending.startsAt = now;
   pending.resolvesAt = resolvesAt;
   state.currentSeat = findPlayer(state, pending.actorId).seat;
-  delete state.turnDeadline;
+  state.turnDeadline = undefined;
   emitChaosPresentation(state, pending.kind, "opening", pending.actorId, pending.id, now, resolvesAt, { targetIds: [target.id] });
   pushLog(state, "play", `${findPlayer(state, pending.actorId).nickname} chose ${target.nickname} for ${pending.kind}.`, false);
 }
@@ -3922,7 +3950,7 @@ function resolveChaosCardChoice(state: GameStateInternal, pending: PendingChaosI
   pending.startsAt = now;
   pending.resolvesAt = now + duration;
   state.currentSeat = actor.seat;
-  delete state.turnDeadline;
+  state.turnDeadline = undefined;
   emitChaosPresentation(state, pending.kind, "sequence", actor.id, pending.id, now, pending.resolvesAt, { targetIds: [target.id], amount: 1 });
 }
 
@@ -3935,8 +3963,8 @@ function resolveChaosTransferSequence(state: GameStateInternal, pending: Pending
   }
 
   if (pending.kind === "steal") {
-    delete state.pendingChaos;
-    delete state.turnDeadline;
+    state.pendingChaos = undefined;
+    state.turnDeadline = undefined;
     pushLog(state, "draw", `${target.nickname} drew 2 cards after Steal.`, false);
     queueFixedDraw(state, target, 2, "penalty", { type: "finishChaos", actorId: actor.id, advance: true });
     return;
@@ -3997,7 +4025,7 @@ function resolveTimeSkipAutoplay(state: GameStateInternal, pending: PendingChaos
 
 function finishTimeSkipReturn(state: GameStateInternal, pending: PendingChaosInternal): void {
   const actor = findPlayer(state, pending.actorId);
-  delete state.pendingChaos;
+  state.pendingChaos = undefined;
   finishChaosCard(state, actor);
   if (state.phase !== "playing") return;
   state.currentSeat = actor.finishedRank ? seatAfter(state, actor.seat) : actor.seat;
@@ -4088,8 +4116,8 @@ function beginNukeDetonation(
   pending.resolvesAt = resolvesAt;
   pending.detonationEndsAt = resolvesAt;
   delete pending.countdownEndsAt;
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   emitChaosPresentation(state, "nuke", "detonating", pending.actorId, pending.id, now, resolvesAt, {
     targetIds: [punished.id],
     amount: pending.playedCards?.length ?? 0
@@ -4100,19 +4128,19 @@ function finishNukeDetonation(state: GameStateInternal, pending: PendingChaosInt
   const collected = collectNukePlayedCards(state, pending);
   punished.hand.push(...collected);
   punished.cardCount = punished.hand.length;
-  delete punished.drawnCardId;
+  punished.drawnCardId = undefined;
   // A draw stack built during the countdown is made of countdown-played cards,
   // and those just moved into the punished hand. Keeping the stack alive would
   // wedge the room: the seat moves on while only the stack target may act.
   const stackWinnerId = state.pendingStack?.roundWinnerId;
-  delete state.pendingStack;
-  delete state.pendingChallenge;
+  state.pendingStack = undefined;
+  state.pendingChallenge = undefined;
   if (punished.hand.length !== 1) {
     punished.calledOne = false;
     closeOneWindowForPlayer(state, punished.id);
   }
   pushLog(state, "draw", `${punished.nickname} took ${collected.length} Nuke countdown card${collected.length === 1 ? "" : "s"}.`, false);
-  delete state.pendingChaos;
+  state.pendingChaos = undefined;
   if (stackWinnerId) {
     finishPlayerOrCompleteRound(state, stackWinnerId);
     return;
@@ -4141,7 +4169,7 @@ function collectNukePlayedCards(state: GameStateInternal, pending: PendingChaosI
 
 function finishPendingChaos(state: GameStateInternal, actorId: string, advance: boolean): void {
   const actor = findPlayer(state, actorId);
-  delete state.pendingChaos;
+  state.pendingChaos = undefined;
   const finished = finishChaosCard(state, actor);
   if (state.phase !== "playing") {
     return;
@@ -4270,7 +4298,7 @@ function applyDeflectedCard(state: GameStateInternal, player: PlayerState, card:
   const receiver = findPlayer(state, receiverId);
   const roundWinnerId = stack.roundWinnerId ?? (!isLastStand(state) && emptied ? player.id : undefined);
   if (stack.challengeable) {
-    delete state.pendingChallenge;
+    state.pendingChallenge = undefined;
   }
   state.pendingStack = {
     kind: stack.kind,
@@ -4298,7 +4326,7 @@ function resolveStackDraw(state: GameStateInternal, player: PlayerState): void {
   }
 
   const winnerId = stack.roundWinnerId;
-  delete state.pendingStack;
+  state.pendingStack = undefined;
   state.currentSeat = seatAfter(state, player.seat);
   const continuation: DrawContinuation = winnerId
     ? { type: "finishWinner", winnerId }
@@ -4464,7 +4492,7 @@ function startHandSwap(state: GameStateInternal, actor: PlayerState, value: Card
     resolvesAt: now + CHAOS_CHOICE_MS
   };
   state.turnDeadline = state.pendingHandSwap.resolvesAt;
-  delete state.autoPlayPendingAt;
+  state.autoPlayPendingAt = undefined;
   return true;
 }
 
@@ -4480,8 +4508,8 @@ function beginHandSwapMove(state: GameStateInternal, id: number, actor: PlayerSt
     startsAt,
     resolvesAt
   };
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   emitPresentation(state, {
     kind: target ? "handSwap" : "handRotate",
     actorId: actor.id,
@@ -4547,7 +4575,7 @@ export function resolvePendingHandSwap(state: GameStateInternal): boolean {
   }
 
   for (const player of state.players) {
-    delete player.drawnCardId;
+    player.drawnCardId = undefined;
   }
   for (const [player, hand] of received) {
     player.hand = hand;
@@ -4564,7 +4592,7 @@ export function resolvePendingHandSwap(state: GameStateInternal): boolean {
 }
 
 function finishHandSwap(state: GameStateInternal, actor: PlayerState): void {
-  delete state.pendingHandSwap;
+  state.pendingHandSwap = undefined;
   updateOneWindowAfterPlay(state, actor);
   state.currentSeat = actor.seat;
   advanceTurn(state);
@@ -4608,7 +4636,7 @@ function finishLastStandPlayer(state: GameStateInternal, playerId: string): void
   player.finishedRank = rank;
   player.cardCount = 0;
   player.calledOne = false;
-  delete player.drawnCardId;
+  player.drawnCardId = undefined;
   closeOneWindowForPlayer(state, player.id);
 
   state.lastStandPlacements = [
@@ -4667,17 +4695,17 @@ function maybeCompleteLastStandRound(state: GameStateInternal): boolean {
       resolvesAt: Date.now() + 2_000
     });
   }
-  delete state.turnDeadline;
-  delete state.pendingChallenge;
-  delete state.pendingStack;
-  delete state.pendingBatchPlay;
-  delete state.pendingChaos;
-  delete state.pendingHandSwap;
-  delete state.pendingDraw;
-  delete state.pendingFlip;
-  delete state.oneWindow;
-  delete state.pendingOneCall;
-  delete state.pauseReason;
+  state.turnDeadline = undefined;
+  state.pendingChallenge = undefined;
+  state.pendingStack = undefined;
+  state.pendingBatchPlay = undefined;
+  state.pendingChaos = undefined;
+  state.pendingHandSwap = undefined;
+  state.pendingDraw = undefined;
+  state.pendingFlip = undefined;
+  state.oneWindow = undefined;
+  state.pendingOneCall = undefined;
+  state.pauseReason = undefined;
   return true;
 }
 
@@ -4754,17 +4782,17 @@ function completeRound(state: GameStateInternal, winnerId: string): void {
     players: breakdownPlayers
   };
 
-  delete state.turnDeadline;
-  delete state.pendingChallenge;
-  delete state.pendingStack;
-  delete state.pendingBatchPlay;
-  delete state.pendingChaos;
-  delete state.pendingHandSwap;
-  delete state.pendingDraw;
-  delete state.pendingFlip;
-  delete state.oneWindow;
-  delete state.pendingOneCall;
-  delete state.pauseReason;
+  state.turnDeadline = undefined;
+  state.pendingChallenge = undefined;
+  state.pendingStack = undefined;
+  state.pendingBatchPlay = undefined;
+  state.pendingChaos = undefined;
+  state.pendingHandSwap = undefined;
+  state.pendingDraw = undefined;
+  state.pendingFlip = undefined;
+  state.oneWindow = undefined;
+  state.pendingOneCall = undefined;
+  state.pauseReason = undefined;
   pushLog(state, "round", `${winner.nickname} won the round with ${score} points.`, {
     kind: "roundEnd",
     actorId: winner.id,
@@ -4779,7 +4807,7 @@ function finalizePendingOneCall(state: GameStateInternal): void {
     return;
   }
 
-  delete state.pendingOneCall;
+  state.pendingOneCall = undefined;
 
   const player = state.players.find((item) => item.id === pending.playerId);
   if (state.phase !== "playing" || !player || player.finishedRank || player.hand.length !== 1 || state.oneWindow?.playerId !== pending.playerId) {
@@ -4787,17 +4815,17 @@ function finalizePendingOneCall(state: GameStateInternal): void {
   }
 
   player.calledOne = true;
-  delete state.oneWindow;
+  state.oneWindow = undefined;
   pushLog(state, "one", `${player.nickname} called One.`, { kind: "one", actorId: player.id });
 }
 
 function closeOneWindowForPlayer(state: GameStateInternal, playerId: string): void {
   if (state.oneWindow?.playerId === playerId) {
-    delete state.oneWindow;
+    state.oneWindow = undefined;
   }
 
   if (state.pendingOneCall?.playerId === playerId) {
-    delete state.pendingOneCall;
+    state.pendingOneCall = undefined;
   }
 }
 
@@ -4869,7 +4897,7 @@ function checkChaosEliminations(state: GameStateInternal): boolean {
     player.hand = [];
     player.cardCount = 0;
     player.calledOne = false;
-    delete player.drawnCardId;
+    player.drawnCardId = undefined;
     player.chaosBusted = true;
     player.finishedRank = (state.lastStandPlacements?.length ?? 0) + 1;
     closeOneWindowForPlayer(state, player.id);
@@ -4980,8 +5008,8 @@ function startPendingDraw(state: GameStateInternal, pending: PendingDrawInternal
   if (pending.continuation.type === "setDeadline" && pending.continuation.offenderId) {
     closeOneWindowForPlayer(state, pending.continuation.offenderId);
   }
-  delete state.turnDeadline;
-  delete state.autoPlayPendingAt;
+  state.turnDeadline = undefined;
+  state.autoPlayPendingAt = undefined;
   const amount = pending.totalCount ?? pending.requiredMatches ?? 1;
   const startsAt = Date.now() + drawSyncLead(state);
   emitPresentation(state, {
@@ -5049,7 +5077,7 @@ export function resolvePendingDraw(state: GameStateInternal): boolean {
     // The round ended mid-draw (e.g. a chaos bust eliminated everyone else);
     // letting the reveal keep ticking would run its continuation into the
     // round-end state and could complete the round a second time.
-    delete state.pendingDraw;
+    state.pendingDraw = undefined;
     return true;
   }
   const drawer = state.players.find((player) => player.id === pending.playerId);
@@ -5132,7 +5160,7 @@ function finishPendingDraw(state: GameStateInternal): void {
       `${player.nickname} drew ${pending.drawnCount} cards to find ${pending.requiredMatches ?? 1} ${pending.targetColor} card${(pending.requiredMatches ?? 1) === 1 ? "" : "s"}.`
     );
   }
-  delete state.pendingDraw;
+  state.pendingDraw = undefined;
   completeDrawContinuation(state, continuation, player);
 }
 
@@ -5172,7 +5200,7 @@ function completeDrawContinuation(state: GameStateInternal, continuation: DrawCo
     if (playable) {
       setTurnDeadline(state);
     } else {
-      delete player.drawnCardId;
+      player.drawnCardId = undefined;
       advanceTurn(state);
     }
     return;
@@ -5432,7 +5460,7 @@ function reshuffleDiscard(state: GameStateInternal): void {
 
 function advanceTurn(state: GameStateInternal, skippedPlayers = 0): void {
   state.currentSeat = seatAfter(state, state.currentSeat, skippedPlayers + 1);
-  delete state.autoPlayPendingAt;
+  state.autoPlayPendingAt = undefined;
   setTurnDeadline(state);
 }
 
@@ -5862,7 +5890,7 @@ function autoActionDelayElapsed(state: GameStateInternal): boolean {
     return false;
   }
 
-  delete state.autoPlayPendingAt;
+  state.autoPlayPendingAt = undefined;
   return true;
 }
 
@@ -5875,7 +5903,7 @@ function autoDrawTurn(state: GameStateInternal, player: PlayerState): void {
     return;
   }
 
-  delete player.drawnCardId;
+  player.drawnCardId = undefined;
   pushLog(state, "draw", `${player.nickname} auto-passed ${autoPlayReason(player)}.`);
   advanceTurn(state);
 }
@@ -5910,7 +5938,7 @@ function autoPlayTurn(state: GameStateInternal, player: PlayerState): void {
     return;
   }
 
-  delete player.drawnCardId;
+  player.drawnCardId = undefined;
   pushLog(state, "draw", `${player.nickname} auto-passed ${autoPlayReason(player)}.`);
   advanceTurn(state);
 }
@@ -6082,7 +6110,7 @@ function randomColor(state: GameStateInternal): Color {
 
 function setTurnDeadline(state: GameStateInternal): void {
   if (state.pendingBatchPlay || state.pendingFlip || state.pendingDraw || effectBlocksActions(state)) {
-    delete state.turnDeadline;
+    state.turnDeadline = undefined;
     return;
   }
 
@@ -6097,7 +6125,7 @@ function setTurnDeadline(state: GameStateInternal): void {
 function syncPauseState(state: GameStateInternal): { paused: boolean; changed: boolean } {
   if (state.phase !== "playing") {
     const changed = Boolean(state.pauseReason);
-    delete state.pauseReason;
+    state.pauseReason = undefined;
     return { paused: false, changed };
   }
 
@@ -6107,7 +6135,7 @@ function syncPauseState(state: GameStateInternal): { paused: boolean; changed: b
     Boolean(state.pendingChallenge || state.pendingStack || state.pendingDraw || state.pendingChaos || state.pendingHandSwap);
   if (resolvingLastStandFinish) {
     const changed = Boolean(state.pauseReason);
-    delete state.pauseReason;
+    state.pauseReason = undefined;
     return { paused: false, changed };
   }
 
@@ -6117,12 +6145,12 @@ function syncPauseState(state: GameStateInternal): { paused: boolean; changed: b
       pushLog(state, "room", "Game paused until at least two active players return.", { kind: "pause" });
     }
     state.pauseReason = "notEnoughAvailablePlayers";
-    delete state.turnDeadline;
+    state.turnDeadline = undefined;
     return { paused: true, changed };
   }
 
   if (state.pauseReason) {
-    delete state.pauseReason;
+    state.pauseReason = undefined;
     const current = currentPlayer(state);
     // A running effect moves the seat itself, and a penalty or challenge belongs to its target even while absent.
     const seatIsBound =
@@ -6133,7 +6161,7 @@ function syncPauseState(state: GameStateInternal): { paused: boolean; changed: b
       state.pendingChallenge ||
       effectBlocksActions(state);
     if (!seatIsBound && !isAvailablePlayer(current)) {
-      delete current.drawnCardId;
+      current.drawnCardId = undefined;
       state.currentSeat = nextAvailableSeatAfter(state, state.currentSeat);
     }
     state.turnDeadline = Date.now() + state.settings.turnTimeoutSec * 1000;
@@ -6150,7 +6178,7 @@ function syncPauseState(state: GameStateInternal): { paused: boolean; changed: b
 // A choice cut short by the pause gets its full time again.
 function resumeHandSwap(state: GameStateInternal, pending: PendingHandSwapState): void {
   if (pending.phase === "moving") {
-    delete state.turnDeadline;
+    state.turnDeadline = undefined;
     return;
   }
   pending.resolvesAt = Date.now() + CHAOS_CHOICE_MS;

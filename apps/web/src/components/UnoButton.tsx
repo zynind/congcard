@@ -115,7 +115,7 @@ export function UnoButton({ canCallOne, callWindow, onCallOne, catchTarget, onCa
           <motion.button
             key="one"
             initial={{ scale: 0, opacity: 0, rotate: -20 }}
-            animate={{ scale: [1, 1.1, 1], opacity: 1, rotate: 0 }}
+            animate={{ scale: 1, opacity: 1, rotate: 0 }}
             exit={{ scale: 0, opacity: 0 }}
             whileTap={{ scale: 0.9 }}
             transition={{ type: "spring", stiffness: 420, damping: 16 }}

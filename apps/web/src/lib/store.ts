@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { applySnapshotDelta, EMOTE_IDS, type EmoteId, type EmoteMessage, type GameSnapshot, type GameSnapshotDelta } from "@congcard/shared/protocol";
+import { applySnapshotDelta, EMOTE_IDS, type EmoteId, type EmoteMessage, type GameSnapshot, type GameSnapshotDelta, type PlayerDelta } from "@congcard/shared/protocol";
 import { diffSnapshots, eventActionLockMs, isVisibleUiEvent, type UiEvent } from "./events";
 import { playUiEventSounds, stopNukeCountdownAudio } from "./sound";
 
@@ -18,6 +18,12 @@ export interface ActiveReaction {
 
 interface RoomStore {
   snapshot: GameSnapshot | null;
+  /** Referentially stable across ping-only deltas so board/hand/table skip re-rendering on ping ticks. */
+  boardSnapshot: GameSnapshot | null;
+  /** Tracks the exact snapshot produced by the last ping-only delta so direct test setState({ snapshot }) stays live. */
+  pingOnlySnapshot: GameSnapshot | null;
+  /** Per-player live ping map subscribed exclusively by PingBadge leaves. */
+  pings: Record<string, number>;
   events: UiEvent[];
   /** Latest reaction per player id; entries remove themselves after REACTION_VISIBLE_MS. */
   reactions: Record<string, ActiveReaction>;
@@ -31,6 +37,104 @@ interface RoomStore {
   showReaction: (message: EmoteMessage) => void;
   setError: (message: string, code?: string) => void;
   reset: () => void;
+}
+
+/**
+ * Selects the gameplay snapshot without waking React trees on ping-only deltas.
+ * Falls back transparently to `state.snapshot` whenever tests call `useRoomStore.setState({ snapshot })` directly.
+ */
+export function selectBoardSnapshot(state: RoomStore): GameSnapshot | null {
+  return state.snapshot === state.pingOnlySnapshot ? state.boardSnapshot : state.snapshot;
+}
+
+function isPingOnlyPlayerPatch(patch: PlayerDelta): boolean {
+  return (
+    patch.ping !== undefined &&
+    patch.nickname === undefined &&
+    patch.avatarId === undefined &&
+    patch.seat === undefined &&
+    patch.cardCount === undefined &&
+    patch.score === undefined &&
+    patch.connected === undefined &&
+    patch.away === undefined &&
+    patch.isHost === undefined &&
+    patch.ready === undefined &&
+    patch.calledOne === undefined &&
+    patch.autoPlay === undefined &&
+    patch.missedDisconnectedTurns === undefined &&
+    patch.finishedRank === undefined &&
+    patch.chaosBusted === undefined &&
+    patch.team === undefined &&
+    patch.oppositeHand === undefined &&
+    patch.oppositeHandPatch === undefined
+  );
+}
+
+export function isPingOnlyDelta(delta: GameSnapshotDelta): boolean {
+  const patches = delta.playerPatches;
+  if (!patches || patches.length === 0) return false;
+  if (
+    delta.phase !== undefined ||
+    delta.settings !== undefined ||
+    delta.players !== undefined ||
+    delta.viewers !== undefined ||
+    delta.self !== undefined ||
+    delta.selfHandPatch !== undefined ||
+    delta.discardTop !== undefined ||
+    delta.activeColor !== undefined ||
+    delta.direction !== undefined ||
+    delta.currentPlayerId !== undefined ||
+    delta.turnDeadline !== undefined ||
+    delta.pendingChallenge !== undefined ||
+    delta.pendingStack !== undefined ||
+    delta.pendingBatchPlay !== undefined ||
+    delta.pendingChaos !== undefined ||
+    delta.pendingHandSwap !== undefined ||
+    delta.pendingDraw !== undefined ||
+    delta.flipSide !== undefined ||
+    delta.pendingFlip !== undefined ||
+    delta.roundDeal !== undefined ||
+    delta.pauseReason !== undefined ||
+    delta.oneWindow !== undefined ||
+    delta.roundNumber !== undefined ||
+    delta.drawPileCount !== undefined ||
+    delta.drawPileBack !== undefined ||
+    delta.actionLogAppend !== undefined ||
+    delta.actionLogReplace !== undefined ||
+    delta.presentationEventsAppend !== undefined ||
+    delta.presentationEventsReplace !== undefined ||
+    delta.roundWinnerId !== undefined ||
+    delta.gameWinnerId !== undefined ||
+    delta.lastStandPlacements !== undefined ||
+    delta.roundScore !== undefined
+  ) {
+    return false;
+  }
+  for (let i = 0; i < patches.length; i += 1) {
+    if (!isPingOnlyPlayerPatch(patches[i]!)) return false;
+  }
+  return true;
+}
+
+function extractPings(snapshot: GameSnapshot, prev: Record<string, number>): Record<string, number> {
+  const players = snapshot.players;
+  let changed = Object.keys(prev).length !== players.length;
+  if (!changed) {
+    for (let i = 0; i < players.length; i += 1) {
+      const p = players[i]!;
+      if (prev[p.id] !== p.ping) {
+        changed = true;
+        break;
+      }
+    }
+  }
+  if (!changed) return prev;
+  const next: Record<string, number> = {};
+  for (let i = 0; i < players.length; i += 1) {
+    const p = players[i]!;
+    next[p.id] = p.ping;
+  }
+  return next;
 }
 
 const MAX_VISIBLE_EVENTS = 4;
@@ -80,6 +184,9 @@ export function mergeVisibleUiEvents(existing: UiEvent[], incoming: UiEvent[]): 
 
 export const useRoomStore = create<RoomStore>((set, get) => ({
   snapshot: null,
+  boardSnapshot: null,
+  pingOnlySnapshot: null,
+  pings: {},
   events: [],
   reactions: {},
   error: null,
@@ -89,7 +196,7 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
     const prev = get().snapshot;
     if (!snapshot) {
       stopNukeCountdownAudio();
-      set({ snapshot: null, eventLockUntil: 0 });
+      set({ snapshot: null, boardSnapshot: null, pingOnlySnapshot: null, pings: {}, eventLockUntil: 0 });
       return;
     }
 
@@ -106,6 +213,9 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
     playUiEventSounds(fresh, nextClockOffset);
     set((state) => ({
       snapshot,
+      boardSnapshot: snapshot,
+      pingOnlySnapshot: null,
+      pings: extractPings(snapshot, state.pings),
       clockOffset: nextClockOffset,
       eventLockUntil: eventLockMs > 0 ? Math.max(state.eventLockUntil, Date.now() + eventLockMs) : state.eventLockUntil,
       // Keep state.events referentially stable when no visible event arrived so overlays skip ping re-renders.
@@ -113,11 +223,41 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
     }));
   },
   applyDelta: (delta) => {
-    const next = applySnapshotDelta(get().snapshot, delta);
+    const cur = get();
+    const next = applySnapshotDelta(cur.snapshot, delta);
     if (!next) {
       return false;
     }
-    get().setSnapshot(next);
+    // Zero-rerender fast path for ping-only deltas: keep boardSnapshot referentially identical
+    // and skip diffSnapshots / sound scheduling completely; only PingBadge leaves wake up.
+    if (cur.snapshot && isPingOnlyDelta(delta)) {
+      const nextClockOffset = stableClockOffset(next.serverNow, cur.clockOffset);
+      const baseBoard = cur.snapshot === cur.pingOnlySnapshot ? cur.boardSnapshot : cur.snapshot;
+      set((state) => {
+        let nextPings = state.pings;
+        const patches = delta.playerPatches!;
+        let copied = false;
+        for (let i = 0; i < patches.length; i += 1) {
+          const p = patches[i]!;
+          if (nextPings[p.id] !== p.ping) {
+            if (!copied) {
+              nextPings = { ...state.pings };
+              copied = true;
+            }
+            nextPings[p.id] = p.ping!;
+          }
+        }
+        return {
+          snapshot: next,
+          boardSnapshot: baseBoard,
+          pingOnlySnapshot: next,
+          pings: nextPings,
+          clockOffset: nextClockOffset
+        };
+      });
+      return true;
+    }
+    cur.setSnapshot(next);
     return true;
   },
   dismissEvent: (id) => set((state) => ({ events: state.events.filter((event) => event.id !== id) })),
@@ -150,6 +290,16 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
     clockOffsetSamples = [];
     for (const timer of reactionTimers.values()) clearTimeout(timer);
     reactionTimers.clear();
-    set({ snapshot: null, events: [], reactions: {}, error: null, clockOffset: 0, eventLockUntil: 0 });
+    set({
+      snapshot: null,
+      boardSnapshot: null,
+      pingOnlySnapshot: null,
+      pings: {},
+      events: [],
+      reactions: {},
+      error: null,
+      clockOffset: 0,
+      eventLockUntil: 0
+    });
   }
 }));

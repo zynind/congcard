@@ -6,7 +6,7 @@ import { anchorRect } from "@/lib/anchors";
 import type { AnimationPreset } from "@/lib/animationPresets";
 import { cardText } from "@/lib/rules";
 import { playSound } from "@/lib/sound";
-import { useRoomStore } from "@/lib/store";
+import { selectBoardSnapshot, useRoomStore } from "@/lib/store";
 import { getActiveTable } from "@/lib/table3d/registry";
 import type { TableFlight } from "@/lib/table3d/types";
 import { useGraphicsPreset } from "./AnimationProvider";
@@ -165,7 +165,7 @@ export function FlightLayer() {
   const animatedPresentationIds = useRef(new Set<number>());
   const scheduledTimers = useRef(new Set<number>());
   const [reducedMotion, setReducedMotion] = useState(false);
-  const snapshot = useRoomStore((state) => state.snapshot);
+  const snapshot = useRoomStore(selectBoardSnapshot);
   const clockOffset = useRoomStore((state) => state.clockOffset);
   const { preset } = useGraphicsPreset();
 

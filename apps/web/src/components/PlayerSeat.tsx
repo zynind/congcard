@@ -141,7 +141,7 @@ export const PlayerSeat = memo(function PlayerSeat({
         {player.team !== undefined ? <><TeamBadge team={player.team} /> </> : null}
         {player.nickname}
         {isSelf ? <span className="text-[var(--gold)]"> ★</span> : null}
-        {player.connected && player.ping > 0 ? <PingBadge ping={player.ping} /> : null}
+        {player.connected ? <PingBadge ping={player.ping} playerId={player.id} /> : null}
       </div>
 
       <div className="mt-0.5 flex items-center justify-center gap-1.5">

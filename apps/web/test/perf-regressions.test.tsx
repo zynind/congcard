@@ -6,9 +6,10 @@ import { AnimationProvider } from "../src/components/AnimationProvider";
 import { CardsModal } from "../src/components/CardsModal";
 import { FlightLayer } from "../src/components/FlightLayer";
 import { GameEventOverlay } from "../src/components/GameEventOverlay";
+import { PingBadge } from "../src/components/PingBadge";
 import { anchorRef } from "../src/lib/anchors";
 import { translateLog, type Translate } from "../src/lib/log";
-import { useRoomStore } from "../src/lib/store";
+import { selectBoardSnapshot, useRoomStore } from "../src/lib/store";
 import { ParticleMesh } from "../src/lib/table3d/particleMesh";
 import { gameSnapshot, renderWithIntl, withIntl } from "./game-fixtures";
 
@@ -359,5 +360,57 @@ describe("table3d ParticleMesh instanceCount bounds", () => {
     expect(pm.mesh.geometry.instanceCount).toBe(0);
     expect(pm.mesh.visible).toBe(false);
     pm.dispose();
+  });
+});
+
+describe("ping-only delta React isolation", () => {
+  it("updates PingBadge and snapshot without re-rendering selectBoardSnapshot subscribers", () => {
+    const base = gameSnapshot({ frameId: 1, seq: 1, serverNow: 1_700_000_000_000 });
+    useRoomStore.getState().setSnapshot(base);
+
+    let boardRenderCount = 0;
+    function BoardProbe() {
+      const s = useRoomStore(selectBoardSnapshot);
+      boardRenderCount += 1;
+      return (
+        <div>
+          <span data-testid="pile">{s?.drawPileCount}</span>
+          <PingBadge ping={s?.players[1]?.ping ?? 0} playerId="Budi" />
+        </div>
+      );
+    }
+
+    const { container } = render(<BoardProbe />);
+    expect(boardRenderCount).toBe(1);
+
+    // 5 ping-only deltas: PingBadge DOM updates, snapshot updates, BoardProbe renders 0 times.
+    for (let i = 1; i <= 5; i += 1) {
+      act(() => {
+        useRoomStore.getState().applyDelta({
+          baseFrameId: i,
+          frameId: i + 1,
+          seq: i + 1,
+          serverNow: 1_700_000_000_000,
+          playerPatches: [{ id: "Budi", ping: 40 + i * 10 }]
+        });
+      });
+    }
+
+    expect(boardRenderCount).toBe(1);
+    expect(useRoomStore.getState().snapshot?.players[1]?.ping).toBe(90);
+    expect(container.textContent).toContain("90ms");
+
+    // Structural delta wakes BoardProbe cleanly.
+    act(() => {
+      useRoomStore.getState().applyDelta({
+        baseFrameId: 6,
+        frameId: 7,
+        seq: 7,
+        serverNow: 1_700_000_000_000,
+        drawPileCount: 59
+      });
+    });
+    expect(boardRenderCount).toBe(2);
+    expect(screen.getByTestId("pile").textContent).toBe("59");
   });
 });

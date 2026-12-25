@@ -159,13 +159,15 @@ export function isBatchableValue(value: CardValue): boolean {
   return value !== "throwup" && !isAnyChaosSpecialValue(value);
 }
 
-export function isNukeCountdownActive(state: { pendingChaos?: { kind: ChaosEffectKind; phase: PendingChaosPhase } }): boolean {
+export function isNukeCountdownActive(state: {
+  pendingChaos?: { kind: ChaosEffectKind; phase: PendingChaosPhase } | undefined;
+}): boolean {
   const chaos = state.pendingChaos;
   return Boolean(chaos && chaos.kind === "nuke" && chaos.phase === "countdown");
 }
 
 export function isEffectBlocking(state: {
-  pendingChaos?: { kind: ChaosEffectKind; phase: PendingChaosPhase };
+  pendingChaos?: { kind: ChaosEffectKind; phase: PendingChaosPhase } | undefined;
   pendingHandSwap?: unknown;
 }): boolean {
   return Boolean(state.pendingHandSwap || (state.pendingChaos && !isNukeCountdownActive(state)));
@@ -957,7 +959,7 @@ export function applySnapshotDelta(base: GameSnapshot | null, delta: GameSnapsho
 }
 
 interface PenaltyTable {
-  players: ReadonlyArray<Pick<PublicPlayer, "id" | "seat" | "finishedRank">>;
+  players: ReadonlyArray<{ id: string; seat: number; finishedRank?: number | undefined }>;
   direction: Direction;
 }
 

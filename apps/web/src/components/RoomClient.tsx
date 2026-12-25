@@ -37,7 +37,7 @@ import { arePartners, cardText, isEffectBlocking, isSelfColorHunt, jumpInCardInH
 import { isShortcutWindowOpen, resolveGameShortcut, shortcutKey, shouldIgnoreShortcut } from "@/lib/shortcuts";
 import { clearRoomSession, reconnectStorageKey, resumeStorageKey } from "@/lib/session";
 import { safeGet, safeRemove, safeSet, safeStorage } from "@/lib/storage";
-import { useRoomStore } from "@/lib/store";
+import { selectBoardSnapshot, useRoomStore } from "@/lib/store";
 import { useNowAt, useSecondsLeft } from "@/lib/useNow";
 import { ChallengeModal } from "./ChallengeModal";
 import { CardView } from "./CardView";
@@ -83,7 +83,7 @@ export function RoomClient({ code }: RoomClientProps) {
   const pingSamplesRef = useRef<number[]>([]);
   // Subscribe by selector: the bare hook re-renders this root (and the whole
   // page tree under it) on every store change, including toast-event churn.
-  const snapshot = useRoomStore((state) => state.snapshot);
+  const snapshot = useRoomStore(selectBoardSnapshot);
   const setSnapshot = useRoomStore((state) => state.setSnapshot);
   const applyDelta = useRoomStore((state) => state.applyDelta);
   const setError = useRoomStore((state) => state.setError);
@@ -688,7 +688,7 @@ export function Lobby({
                       {player.isHost ? "👑 " : ""}
                       {player.nickname}
                       {player.id === snapshot.self?.id ? <span className="text-[var(--gold)]"> ★</span> : null}
-                      {player.connected && player.ping > 0 ? <PingBadge ping={player.ping} /> : null}
+                      {player.connected ? <PingBadge ping={player.ping} playerId={player.id} /> : null}
                     </div>
                     <div className="flex items-center gap-2 text-sm text-[var(--muted)]">
                       <span className={player.ready ? "font-bold text-green-300" : ""}>

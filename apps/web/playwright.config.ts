@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const npmBin = process.platform === "win32" ? "npm.cmd" : "npm";
+const bunBin = "bun";
 
 export default defineConfig({
   testDir: "./e2e",
@@ -16,7 +16,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `${npmBin} run dev --prefix ../server`,
+      command: `${bunBin} --cwd ../server run dev`,
       url: "http://127.0.0.1:2567/healthz",
       env: {
         ...process.env,
@@ -26,7 +26,7 @@ export default defineConfig({
       timeout: 120_000
     },
     {
-      command: `${npmBin} run dev -- --hostname 127.0.0.1 --port 3000`,
+      command: `${bunBin} run dev -- --hostname 127.0.0.1 --port 3000`,
       url: "http://127.0.0.1:3000",
       env: {
         ...process.env,

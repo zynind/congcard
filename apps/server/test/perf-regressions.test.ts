@@ -1,11 +1,13 @@
-import { createRequire } from "node:module";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Protocol } from "@colyseus/core";
+import { Protocol, getMessageBytes } from "@colyseus/core";
+import { unpack } from "msgpackr";
 import {
   addPlayer,
   autoDealRound,
   buildFullSnapshotFromFrame,
+  buildPingOnlyBroadcast,
   captureBroadcastFrame,
+  createDeltaBroadcaster,
   createGame,
   nextWakeAt,
   setReady,
@@ -17,10 +19,7 @@ import {
 import { chaosMode } from "../src/engine/modes/chaos.js";
 import { flipMode, type FlipCardInternal } from "../src/engine/modes/flip.js";
 import { standardMode } from "../src/engine/modes/standard.js";
-import { createFullSnapshotEncoder } from "../src/rooms/snapshotEncoder.js";
-
-const requireFromHere = createRequire(import.meta.url);
-const { unpack } = requireFromHere("@colyseus/msgpackr") as { unpack: (bytes: Uint8Array) => unknown };
+import { createFullSnapshotEncoder, encodeEmoteMessage, encodeStateDelta } from "../src/rooms/snapshotEncoder.js";
 
 function decodeStateFrame(bytes: Uint8Array): unknown {
   expect(bytes[0]).toBe(Protocol.ROOM_DATA);
@@ -54,6 +53,15 @@ function setupPlayingGame(
     }
   }
   expect(state.phase).toBe("playing");
+  // Normalize random opener side-effects so scheduler tests start from a clean turn.
+  delete state.pendingDraw;
+  delete state.pendingStack;
+  delete state.pendingChallenge;
+  delete state.pendingChaos;
+  delete state.pendingFlip;
+  delete state.pendingHandSwap;
+  delete state.oneWindow;
+  delete state.pendingOneCall;
 
   const spectatorIds: string[] = [];
   for (let i = 0; i < spectatorCount; i += 1) {
@@ -279,6 +287,44 @@ describe("createFullSnapshotEncoder MsgPack differential parity", () => {
     for (const id of ["p0", "p9", "syn10", "syn17", "spec0"]) {
       expect(decodeStateFrame(encoder.encodeFor(id))).toEqual(buildFullSnapshotFromFrame(bigFrame, id));
     }
+  });
+
+  it("matches getMessageBytes.raw across ping deltas, turn deltas, emotes, and Unicode nicknames", () => {
+    const { state } = setupPlayingGame("flip", 4, 1);
+    state.players[0]!.nickname = "Budi 🔥 日本語";
+    const frame1 = captureBroadcastFrame(state, 1, null);
+    const enc = createFullSnapshotEncoder(frame1);
+    expect(decodeStateFrame(enc.encodeFor("p0"))).toEqual(buildFullSnapshotFromFrame(frame1, "p0"));
+
+    // Ping-only delta parity
+    state.players[0]!.ping = 52;
+    state.players[1]!.ping = 128;
+    const pingFast = buildPingOnlyBroadcast(state, frame1, 2)!;
+    expect(unpack(encodeStateDelta(pingFast.delta).subarray(13))).toEqual(
+      unpack(getMessageBytes.raw(Protocol.ROOM_DATA, "state.delta", pingFast.delta).subarray(13))
+    );
+
+    // Turn delta parity (shared + personalized)
+    const cur = state.players[state.currentSeat]!;
+    state.discardPile.push(cur.hand.pop()!);
+    if (state.drawPile.length > 0) cur.hand.push(state.drawPile.pop()!);
+    cur.cardCount = cur.hand.length;
+    state.currentSeat = (state.currentSeat + 1) % state.players.length;
+    state.seq += 1;
+    state.actionLog.push({ seq: state.seq, type: "play", message: `${cur.nickname} played red 5.`, at: Date.now() });
+    const frame3 = captureBroadcastFrame(state, 3, pingFast.frame);
+    const batch = createDeltaBroadcaster(pingFast.frame, frame3);
+    for (const delta of [batch.sharedDelta!, batch.deltaFor(cur.id)!]) {
+      expect(unpack(encodeStateDelta(delta).subarray(13))).toEqual(
+        unpack(getMessageBytes.raw(Protocol.ROOM_DATA, "state.delta", delta).subarray(13))
+      );
+    }
+
+    // Emote parity
+    const emote = { playerId: "p0", emoteId: "nice" as const };
+    expect(unpack(encodeEmoteMessage(emote).subarray(12))).toEqual(
+      unpack(getMessageBytes.raw(Protocol.ROOM_DATA, "chat.emote", emote).subarray(12))
+    );
   });
 });
 

@@ -13,10 +13,10 @@ This monorepo unifies the CongCard backend, frontend, and shared protocol packag
 Run from the repository root:
 
 ```bash
-npm install
-npm run typecheck
-npm test
-npm run build
+bun install
+bun run typecheck
+bun run test
+bun run build
 ```
 
 ## Shared package rule

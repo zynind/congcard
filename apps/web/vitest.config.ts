@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 export default defineConfig({
   test: {
     environment: "jsdom",
+    pool: "vmThreads",
     setupFiles: ["./test/setup.ts"],
     include: ["test/**/*.test.tsx", "test/**/*.test.ts"]
   },
@@ -13,4 +14,3 @@ export default defineConfig({
     }
   }
 });
-
