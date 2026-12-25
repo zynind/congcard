@@ -1,0 +1,75 @@
+# CongCard Frontend v1.1.1
+
+Next.js frontend for CongCard, a private-room multiplayer card game supporting Standard, 0-7, Flip, and Chaos modes.
+
+## Runtime
+
+- Node.js 24.17.0 LTS
+- Next.js 16.5.3
+- React 19.2.7
+
+## Local Development
+
+```bash
+npm install
+npm run dev
+```
+
+The default app URL is `http://localhost:3000`.
+
+CongCard uses low-volume procedural Web Audio music. Music and gameplay sounds have independent persisted controls. Browser audio begins only after the first user interaction.
+
+## Environment
+
+Copy `.env.example` to `.env.local` for local development (`.env*` files other than `.env.example` are gitignored).
+
+```bash
+NEXT_PUBLIC_API_BASE_URL=http://localhost:2567
+NEXT_PUBLIC_GAME_SERVER_URL=ws://localhost:2567
+```
+
+For Vercel, set these values to the Railway backend URL:
+
+```bash
+NEXT_PUBLIC_API_BASE_URL=https://your-railway-domain.up.railway.app
+NEXT_PUBLIC_GAME_SERVER_URL=wss://your-railway-domain.up.railway.app
+```
+
+## Checks
+
+```bash
+npm run typecheck
+npm test
+npm run build
+```
+
+The same checks run in GitHub Actions for every pull request and push to `main`.
+
+Browser tests need a running backend and frontend (Playwright starts the dev servers when none are running). Run one file at a time on a machine you are working on:
+
+```bash
+npx playwright test e2e/gameplay.spec.ts --workers=1
+npx playwright test -c playwright.perf.config.ts
+node scripts/measure-bundle.mjs
+```
+
+## 3D Table
+
+On the high graphics tier the board loads a three.js table after the first paint. The flat table stays in place on the low tier, with reduced motion, without hardware WebGL 2, after a lost context, or when frames are too slow. Avatars are static files; run `node scripts/build-avatars.mjs` after changing their definitions. The pictures in `art/` become the WebP files in `public/` with `node scripts/build-images.mjs`.
+
+## Performance
+
+```bash
+npx playwright test -c playwright.perf.config.ts -g load    # first visit on a slow phone, landing page to lobby
+npx playwright test -c playwright.perf.config.ts -g idle    # main-thread share while waiting for a turn
+npx playwright test -c playwright.perf.config.ts -g frames  # cost of one frame while cards are played
+npx playwright test -c playwright.perf.config.ts -g profile # CPU profile by file and function
+```
+
+They need a production build and a running backend. Animations that run without end may only change `opacity` and `transform`: a single endless `box-shadow` or `background-position` repaints the page in every frame. `idle` lists every running animation with the properties it changes.
+
+## Production
+
+Deploy this directory as the Vercel project root. Configure the backend HTTP and WebSocket URLs from `.env.example`. Rooms are intentionally private and require a six-character room code.
+
+Current limitation: rooms are stored in memory on the backend.

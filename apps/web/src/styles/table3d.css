@@ -1,0 +1,47 @@
+.table3d-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* The layer takes the first-child place that .board-zone:first-child isolates. */
+.table3d-layer + .board-zone {
+  isolation: isolate;
+}
+
+.table3d-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+
+.table3d-layer:not([data-state="on"]) .table3d-canvas {
+  visibility: hidden;
+}
+
+/* Specific enough to beat the flip-light and flip-dark variants. */
+.round-table[data-table3d="on"] .table-rim,
+.round-table[data-table3d="on"] .table-rim .table-felt {
+  background: none;
+  box-shadow: none;
+  transition: none;
+}
+
+/* Transparent rather than hidden: the cards keep their size and their accessible names. */
+.round-table[data-table3d="on"] .pile-card {
+  opacity: 0;
+}
+
+.direction-ring-turn {
+  animation: direction-ring-turn 900ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+@keyframes direction-ring-turn {
+  from {
+    opacity: 0;
+    transform: rotate(var(--ring-sweep));
+  }
+}

@@ -1,0 +1,66 @@
+# Changelog
+
+## Unreleased
+
+The protocol changed. Release the backend and the frontend together.
+
+### Added
+
+- 0-7 mode, deflect rule, and 2v2 teams in the lobby, board, rules, cards, and round results.
+- Quick reactions shown next to a player's seat.
+- Lazily loaded 3D table with stacked piles, flying cards, and landing chips, plus a flat fallback.
+
+### Changed
+
+- Draw cards that would pass a penalty to the player who already went out are no longer offered.
+- Avatars are static SVG files, and zod is no longer part of the client bundle.
+- Waiting for a turn costs a fraction of the CPU it did: glows, the card shine, and the pulsing ring only move layers and fade them, and clocks wake a component when something changes instead of 4 to 20 times a second.
+- Creating or joining a room from the landing page is faster: the room's code loads while the page is idle, and the room is not looked up twice.
+- The pictures are WebP files built from the originals in `art/`.
+- Next.js 16.5.3 and patched transitive packages; `npm audit --omit=dev` reports no known vulnerabilities.
+- Card flights use the Web Animations API; gsap is gone. Animated lists slide without framer-motion's layout projection.
+- The board tools on phones sit in their own row instead of covering the header buttons, and the header is shorter during play.
+- The buttons for the next step stay in view on the result screen.
+- The direction ring turns once when the direction changes instead of spinning forever, and the round-end confetti stops by itself.
+
+### Fixed
+
+- Garbled trophy symbol in the Last Stand results.
+- The turn banner no longer covers an effect that is still resolving, and an unseen announcement no longer plays again on the next turn.
+- The jump-in shortcut stays off while a challenge is open.
+- On devices whose clock runs ahead of the server's, buttons no longer stay locked after an event for that much longer.
+- One Escape no longer closes two panels, and closing a panel returns the keyboard focus.
+- The room code no longer breaks into single letters on tablets.
+
+## 1.1.1
+
+### Added
+
+- Flip mode UI with light/dark table themes, opposite-face card tray, Wild +3 challenge support, and interactive Wild Draw Color controls.
+- Chaos mode UI with meme card artwork, custom audio cues, Chaos target/card choosers, Nuke countdown, Peek reveal, and bust cinematics.
+- Synchronized dealing board, draw reveal progress, and Chaos mode rules/cards modal views.
+
+### Fixed and Optimized
+
+- Opt-in incremental `state.delta` receiver in `RoomClient` and `useRoomStore` with automatic `room.resync` recovery on frame mismatch.
+- Fixed client playability rules for `wild4`, `wild3`, and `wildColor` on normal turns, plus blocking `pendingChaos` guards.
+- Added snapshot-memoized O(1) card playability, batch grouping, and hand grouping, plus fast keyword-dispatched log translation.
+- Aligned all backend error codes and log templates across English and Indonesian catalogs, fixed Chaos `Wild +2` badge and RulesModal display, and removed dead broken `/audio/sfx.ogg` sprite loader.
+
+## 1.0.0 - 2026-06-20
+
+First production LTS release of the CongCard frontend.
+
+### Added
+
+- Responsive private-room lobby and multiplayer game board.
+- Standard, Last Stand, Jump In, Stacking, Wild +4 Challenge, One/Catch, and Batch Cards rules.
+- Reconnect recovery, waiting-room spectators, away handling, and configurable absent-player behavior.
+- Procedural synth BGM for lobby, gameplay, and the future Flip dark side.
+- Independent persisted controls for music, gameplay sounds, and turn notifications.
+- Vercel Analytics, Speed Insights, security headers, and Node 24 CI verification.
+
+### Release Notes
+
+- Rooms remain in memory and do not survive a backend restart.
+- 0-7, Chaos, and Flip are visible as coming-soon modes but cannot be selected.

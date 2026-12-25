@@ -1,0 +1,258 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { AVATARS } from "@congcard/shared";
+import { avatarUri } from "../src/components/Avatar";
+import { AtlasCells, atlasLayout, cellOrigin } from "../src/lib/table3d/atlasCells";
+import { FRAME_WINDOW, FrameBudget, SLOW_FRAME_MS, pixelRatioFor } from "../src/lib/table3d/frameBudget";
+import { SETTLE_MS, createPose, flightPose, landingPitch, type FlightPath } from "../src/lib/table3d/motion";
+import { buildOutline, fillOutline, resolveRadius, rimProfile, sweep, type TableBox } from "../src/lib/table3d/outline";
+import { PARTICLE_CAPACITY, PARTICLE_STRIDE, penaltyBurstCount, seedBurst } from "../src/lib/table3d/particles";
+import { DISCARD_VISIBLE, DRAW_PILE_LAYERS, DiscardPile, drawPileLayers, pileOffset } from "../src/lib/table3d/piles";
+import { createView, frustumPlanes, heightLimit, projectToPixel, raiseToHeight, sizeAtHeight } from "../src/lib/table3d/projection";
+import { tableStateFromSnapshot } from "../src/lib/table3d/state";
+import type { CardFace, TableState } from "../src/lib/table3d/types";
+import { card, gameSnapshot } from "./snapshot-fixtures";
+
+const red = (value: CardFace["value"]): CardFace => ({ color: "red", value, side: undefined });
+
+function pileState(id: string | null, face: CardFace = red(1), extra: Partial<TableState> = {}): TableState {
+  return { roundKey: "ROOM:1", discardTop: id ? { id, face } : null, holdDiscard: false, drawPileCount: 40, drawPileBack: null, ...extra };
+}
+
+describe("projection", () => {
+  const view = createView(1_000, 600);
+
+  it("puts every point of the table plane on its own pixel", () => {
+    for (const [x, y, px, py] of [[0, 0, 500, 300], [-500, 300, 0, 0], [500, -300, 1_000, 600], [120, -80, 620, 380]] as const) {
+      const pixel = projectToPixel(view, x, y, 0);
+      expect(pixel.x).toBeCloseTo(px, 6);
+      expect(pixel.y).toBeCloseTo(py, 6);
+    }
+    const planes = frustumPlanes(view);
+    expect((planes.right - planes.left) * (view.eyeZ / view.near)).toBeCloseTo(view.width, 6);
+    expect((planes.top - planes.bottom) * (view.eyeZ / view.near)).toBeCloseTo(view.height, 6);
+  });
+
+  it("keeps a raised card over the same pixel at the same size", () => {
+    const raised = raiseToHeight(view, 210, 90, 60);
+    const pixel = projectToPixel(view, raised.x, raised.y, 60);
+    expect(pixel.x).toBeCloseTo(710, 6);
+    expect(pixel.y).toBeCloseTo(210, 6);
+    expect((sizeAtHeight(view, 60) * view.eyeZ) / (view.eyeZ - 60)).toBeCloseTo(1, 6);
+  });
+
+  it("limits how high a card may rise near the upper edge", () => {
+    const limit = heightLimit(view, 200, 20);
+    expect(projectToPixel(view, 0, 200, limit).y).toBeCloseTo(20, 6);
+    expect(heightLimit(view, 290, 20)).toBe(0);
+  });
+});
+
+describe("flights", () => {
+  const path: FlightPath = {
+    fromX: -300, fromY: 100, toX: 200, toY: -50, fromZ: 0, toZ: 12, arc: 120, bow: 0,
+    fromSize: 0.56, toSize: 1, fromSpin: 0.4, toSpin: 0, fromFlip: Math.PI, toFlip: 0
+  };
+
+  it("start and end exactly on their anchors", () => {
+    const start = { ...flightPose(path, 0, 80, createPose()) };
+    expect([start.x, start.y, start.baseZ, start.size, start.flip]).toEqual([-300, 100, 0, 0.56, Math.PI]);
+    const end = { ...flightPose(path, 1, 80, createPose()) };
+    expect([end.x, end.y, end.baseZ, end.size, end.flip, end.spin]).toEqual([200, -50, 12, 1, 0, 0]);
+    expect(flightPose(path, 7, 80, createPose()).x).toBe(200);
+  });
+
+  it("rise in the middle and bow to the side they were given", () => {
+    const middle = { ...flightPose(path, 0.5, 80, createPose()) };
+    expect(middle.lift).toBeGreaterThanOrEqual(path.arc);
+    const bowed = flightPose({ ...path, bow: 60 }, 0.5, 80, createPose());
+    expect(Math.hypot(bowed.x - middle.x, bowed.y - middle.y)).toBeCloseTo(60, 6);
+  });
+
+  it("come to rest after landing", () => {
+    expect(landingPitch(0)).not.toBe(0);
+    expect(landingPitch(SETTLE_MS)).toBe(0);
+  });
+});
+
+describe("discard pile", () => {
+  it("waits for a card in the air before it follows the snapshot", () => {
+    const pile = new DiscardPile();
+    pile.sync(pileState("a"));
+    expect(pile.settle(0)).toBe(true);
+    expect(pile.top?.id).toBe("a");
+
+    expect(pile.takeOff("b")).toBe(true);
+    pile.sync(pileState("b", red(2)));
+    expect(pile.settle(10)).toBe(false);
+    expect(pile.top?.id).toBe("a");
+    pile.land("b", red(2), 300);
+    expect(pile.settle(310)).toBe(false);
+    expect(pile.cards.map((item) => item.id)).toEqual(["a", "b"]);
+    expect(pile.takeOff("b")).toBe(false);
+  });
+
+  it("does not correct a batch that lands before it is official", () => {
+    const pile = new DiscardPile();
+    pile.sync(pileState("a"));
+    pile.settle(0);
+    pile.takeOff("b");
+    pile.land("b", red(2), 100);
+    pile.sync(pileState("a", red(1), { holdDiscard: true }));
+    expect(pile.settle(120)).toBe(false);
+    pile.sync(pileState("b", red(2)));
+    expect(pile.settle(200)).toBe(false);
+    expect(pile.top?.id).toBe("b");
+  });
+
+  it("turns the top card over in place when its side changes", () => {
+    const pile = new DiscardPile();
+    pile.sync(pileState("a"));
+    pile.settle(0);
+    pile.sync(pileState("b", red(2)));
+    pile.settle(1);
+    pile.sync(pileState("b", { color: "pink", value: 4, side: "dark" }));
+    expect(pile.settle(50)).toBe(true);
+    expect(pile.cards).toHaveLength(1);
+    expect(pile.top).toMatchObject({ id: "b", previousKey: "red:2:light", key: "pink:4:dark", turnedAt: 50 });
+    expect(pile.settle(60)).toBe(false);
+  });
+
+  it("stays small and starts over in a new round", () => {
+    const pile = new DiscardPile();
+    for (let index = 0; index < 20; index += 1) {
+      pile.sync(pileState(`card-${index}`));
+      pile.settle(index);
+    }
+    expect(pile.cards).toHaveLength(DISCARD_VISIBLE);
+    pile.takeOff("lost");
+    expect(pile.sync(pileState("fresh", red(3), { roundKey: "ROOM:2" }))).toBe(true);
+    expect(pile.settle(99)).toBe(true);
+    expect(pile.cards.map((item) => item.id)).toEqual(["fresh"]);
+  });
+
+  it("shows a draw pile that shrinks and never outgrows its layers", () => {
+    expect([0, -3].map(drawPileLayers)).toEqual([0, 0]);
+    expect(drawPileLayers(1)).toBe(1);
+    expect(drawPileLayers(5_000)).toBe(DRAW_PILE_LAYERS);
+    expect(pileOffset("same", 1)).toEqual(pileOffset("same", 1));
+  });
+});
+
+describe("table state", () => {
+  it("is equal for snapshots that differ only in pings and timers", () => {
+    const first = gameSnapshot({ seq: 4, serverNow: 1_000 });
+    const second = gameSnapshot({ seq: 5, serverNow: 3_000, players: first.players.map((player) => ({ ...player, ping: 80 })) });
+    expect(JSON.stringify(tableStateFromSnapshot(second))).toBe(JSON.stringify(tableStateFromSnapshot(first)));
+    const played = gameSnapshot({ discardTop: card("next", "red", 9) });
+    expect(JSON.stringify(tableStateFromSnapshot(played))).not.toBe(JSON.stringify(tableStateFromSnapshot(first)));
+  });
+});
+
+describe("table mesh", () => {
+  const box: TableBox = { cx: 10, cy: -5, halfWidth: 400, halfHeight: 200, radiusX: 400, radiusY: 200 };
+
+  it("reads computed border radii", () => {
+    expect(resolveRadius("50%", 800, 400)).toEqual({ x: 400, y: 200 });
+    expect(resolveRadius("22px 18px", 800, 400)).toEqual({ x: 22, y: 18 });
+    expect(resolveRadius("9999px", 800, 400)).toEqual({ x: 400, y: 200 });
+    expect(resolveRadius("none", 800, 400)).toEqual({ x: 0, y: 0 });
+  });
+
+  it("follows the box and keeps every index inside its buffers", () => {
+    const outline = buildOutline(box, 12);
+    for (let point = 0; point < outline.count; point += 1) {
+      const x = (outline.points[point * 2]! - box.cx) / box.halfWidth;
+      const y = (outline.points[point * 2 + 1]! - box.cy) / box.halfHeight;
+      expect(x * x + y * y).toBeCloseTo(1, 4);
+    }
+    const rim = sweep(outline, rimProfile({ width: 24, height: 12, apron: 10, outerRadius: 8, innerRadius: 5 }, 4), 180);
+    const felt = fillOutline(outline, box, 20, 0);
+    for (const mesh of [rim, felt]) {
+      expect(Math.max(...mesh.index)).toBeLessThan(mesh.position.length / 3);
+      expect(mesh.position.every(Number.isFinite)).toBe(true);
+      expect(mesh.normal.every(Number.isFinite)).toBe(true);
+    }
+  });
+});
+
+describe("resource limits", () => {
+  it("reuses the longest unused atlas cell and never one in use", () => {
+    const cells = new AtlasCells(2);
+    const first = cells.claim("a", () => false)!;
+    cells.claim("b", () => false);
+    expect(cells.claim("a", () => false)).toEqual({ cell: first.cell, fresh: false });
+    cells.claim("c", (key) => key === "a");
+    expect([cells.has("a"), cells.has("b"), cells.has("c"), cells.size]).toEqual([true, false, true, 2]);
+    expect(cells.claim("d", () => true)).toBeNull();
+  });
+
+  it("keeps atlas cells apart and inside the texture", () => {
+    const layout = atlasLayout(2_048, 160);
+    const seen = new Set<string>();
+    for (let cell = 0; cell < layout.capacity; cell += 1) {
+      const origin = cellOrigin(layout, cell);
+      seen.add(`${origin.x}|${origin.y}`);
+      expect(origin.x + layout.cellWidth + layout.gutter).toBeLessThanOrEqual(layout.size);
+      expect(origin.y + layout.cellHeight + layout.gutter).toBeLessThanOrEqual(layout.size);
+    }
+    expect(seen.size).toBe(layout.capacity);
+  });
+
+  it("never fills more chips than the buffer holds", () => {
+    const target = new Float32Array(PARTICLE_CAPACITY * PARTICLE_STRIDE);
+    const origin = { x: 0, y: 0, z: 0, radiusX: 1, radiusY: 1 };
+    expect(seedBurst(target, origin, { colors: ["#fff"], count: 9_999, spread: 10, lift: 10 }, 0, () => 0.5)).toBe(PARTICLE_CAPACITY);
+    expect(penaltyBurstCount(500)).toBe(40);
+  });
+
+  it("first lowers the resolution, then gives up on slow frames", () => {
+    const run = (budget: FrameBudget, ms: number) => Array.from({ length: FRAME_WINDOW }, () => budget.record(ms)).at(-1);
+    const slow = new FrameBudget();
+    expect(run(slow, SLOW_FRAME_MS + 10)).toBe("reduce");
+    expect(run(slow, SLOW_FRAME_MS + 10)).toBe("give-up");
+    const fast = new FrameBudget();
+    expect(run(fast, 16)).toBe("ok");
+    expect(run(fast, 16)).toBe("ok");
+    expect([pixelRatioFor(3, true), pixelRatioFor(3, false), pixelRatioFor(0.5, false)]).toEqual([1.5, 2, 1]);
+  });
+});
+
+describe("support", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    window.sessionStorage.clear();
+  });
+
+  it("refuses software rendering and remembers a slow device for the session", async () => {
+    const support = await import("../src/lib/table3d/support");
+    support.resetTable3dSupport();
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    expect(support.canCreateWebGL2()).toBe(false);
+    expect(getContext).toHaveBeenCalledWith("webgl2", { failIfMajorPerformanceCaveat: true });
+
+    expect(support.isTable3dBlocked()).toBe(false);
+    support.blockTable3d();
+    support.resetTable3dSupport();
+    expect(support.isTable3dBlocked()).toBe(true);
+    window.sessionStorage.clear();
+    support.resetTable3dSupport();
+    expect(support.isTable3dBlocked()).toBe(false);
+  });
+});
+
+describe("static avatars", () => {
+  it("has a file for every avatar and a fallback for unknown ones", () => {
+    for (const id of [...AVATARS, "unknown"]) {
+      const file = join(process.cwd(), "public", avatarUri(id));
+      expect(existsSync(file), file).toBe(true);
+      if (file.endsWith(".svg")) {
+        const svg = readFileSync(file, "utf8");
+        expect(svg.startsWith("<svg")).toBe(true);
+        expect(svg).not.toMatch(/<script|\son\w+=|(?:href|src)="https?:|url\(\s*["']?https?:/i);
+      }
+    }
+    expect(avatarUri("unknown")).toBe("/avatars/fallback.svg");
+  });
+});

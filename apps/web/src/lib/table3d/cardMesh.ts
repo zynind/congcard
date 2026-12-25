@@ -1,0 +1,227 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DynamicDrawUsage,
+  InstancedBufferAttribute,
+  InstancedMesh,
+  Matrix4,
+  Quaternion,
+  ShaderMaterial,
+  Vector2,
+  Vector3
+} from "three";
+import { cellOrigin } from "./atlasCells";
+import type { CardAtlas } from "./cardAtlas";
+import { buildOutline } from "./outline";
+
+export const CARD_CAPACITY = 128;
+
+const FRONT = 0;
+const BACK = 1;
+const EDGE = 2;
+
+const VERTEX = /* glsl */ `
+attribute float aPart;
+attribute vec4 aCells;
+attribute vec2 aLook;
+uniform vec2 uCellSize;
+uniform vec3 uLamp;
+varying vec2 vUv;
+varying vec4 vLight;
+void main() {
+  vec4 world = instanceMatrix * vec4(position, 1.0);
+  vec3 n = normalize(mat3(instanceMatrix) * normal);
+  vec3 toLamp = normalize(uLamp - world.xyz);
+  vec3 toEye = normalize(cameraPosition - world.xyz);
+  float lit = max(dot(n, toLamp), 0.0);
+  // Resting cards stay matte so their colours match the hand; a tilted card catches the lamp.
+  float tilted = clamp((1.0 - abs(n.z)) * 9.0, 0.0, 1.0);
+  float gloss = pow(max(dot(n, normalize(toLamp + toEye)), 0.0), 60.0) * tilted;
+  vUv = (aPart < 0.5 ? aCells.xy : aCells.zw) + uv * uCellSize;
+  vLight = vec4(aPart, aPart > 1.5 ? (0.45 + 0.55 * lit) * aLook.y : 0.68 + 0.34 * lit, gloss * 0.09, aLook.x);
+  gl_Position = projectionMatrix * viewMatrix * world;
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+uniform sampler2D uAtlas;
+uniform vec3 uEdge;
+uniform float uDim;
+varying vec2 vUv;
+varying vec4 vLight;
+void main() {
+  vec3 base = vLight.x > 1.5 ? uEdge : texture2D(uAtlas, vUv).rgb;
+  gl_FragColor = vec4((base * min(vLight.y, 1.0) + vLight.z) * uDim, vLight.w);
+  #include <colorspace_fragment>
+}
+`;
+
+/** Unit card: 1 wide, 1.4 high, 1 thick; the instance matrix sets the real size. */
+function createCardGeometry(): BufferGeometry {
+  const outline = buildOutline({ cx: 0, cy: 0, halfWidth: 0.5, halfHeight: 0.7, radiusX: 0.16, radiusY: 0.16 }, 7);
+  const count = outline.count;
+  const position: number[] = [];
+  const normal: number[] = [];
+  const uv: number[] = [];
+  const part: number[] = [];
+  const index: number[] = [];
+
+  const face = (z: number, id: number) => {
+    const base = position.length / 3;
+    const facing = Math.sign(z);
+    for (let point = 0; point <= count; point += 1) {
+      const x = point === count ? 0 : outline.points[point * 2]!;
+      const y = point === count ? 0 : outline.points[point * 2 + 1]!;
+      position.push(x, y, z);
+      normal.push(0, 0, facing);
+      uv.push(0.5 + x * facing, 0.5 - y / 1.4);
+      part.push(id);
+    }
+    for (let point = 0; point < count; point += 1) {
+      const next = (point + 1) % count;
+      if (facing > 0) index.push(base + count, base + point, base + next);
+      else index.push(base + count, base + next, base + point);
+    }
+  };
+  face(0.5, FRONT);
+  face(-0.5, BACK);
+
+  const base = position.length / 3;
+  for (let point = 0; point < count; point += 1) {
+    for (const z of [0.5, -0.5]) {
+      position.push(outline.points[point * 2]!, outline.points[point * 2 + 1]!, z);
+      normal.push(outline.normals[point * 2]!, outline.normals[point * 2 + 1]!, 0);
+      uv.push(0, 0);
+      part.push(EDGE);
+    }
+  }
+  for (let point = 0; point < count; point += 1) {
+    const a = base + point * 2;
+    const b = base + ((point + 1) % count) * 2;
+    index.push(a + 1, b + 1, a, b + 1, b, a);
+  }
+
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new BufferAttribute(new Float32Array(position), 3));
+  geometry.setAttribute("normal", new BufferAttribute(new Float32Array(normal), 3));
+  geometry.setAttribute("uv", new BufferAttribute(new Float32Array(uv), 2));
+  geometry.setAttribute("aPart", new BufferAttribute(new Float32Array(part), 1));
+  geometry.setIndex(index);
+  return geometry;
+}
+
+export interface CardPlacement {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  thickness: number;
+  spin: number;
+  pitch: number;
+  dirX: number;
+  dirY: number;
+  flip: number;
+  front: number;
+  back: number;
+  alpha: number;
+  edgeTone: number;
+}
+
+const Z_AXIS = new Vector3(0, 0, 1);
+const Y_AXIS = new Vector3(0, 1, 0);
+
+/** Every card on the table in one draw call. */
+export class CardMesh {
+  readonly mesh: InstancedMesh<BufferGeometry, ShaderMaterial>;
+  private readonly cells: InstancedBufferAttribute;
+  private readonly look: InstancedBufferAttribute;
+  private readonly cellUv: Float32Array;
+  private readonly matrix = new Matrix4();
+  private readonly position = new Vector3();
+  private readonly scale = new Vector3();
+  private readonly axis = new Vector3();
+  private readonly rotation = new Quaternion();
+  private readonly step = new Quaternion();
+  private used = 0;
+
+  constructor(atlas: CardAtlas, lamp: Vector3) {
+    const geometry = createCardGeometry();
+    this.cells = new InstancedBufferAttribute(new Float32Array(CARD_CAPACITY * 4), 4);
+    this.look = new InstancedBufferAttribute(new Float32Array(CARD_CAPACITY * 2), 2);
+    this.cells.setUsage(DynamicDrawUsage);
+    this.look.setUsage(DynamicDrawUsage);
+    geometry.setAttribute("aCells", this.cells);
+    geometry.setAttribute("aLook", this.look);
+
+    const { layout } = atlas;
+    this.cellUv = new Float32Array(layout.capacity * 2);
+    for (let cell = 0; cell < layout.capacity; cell += 1) {
+      const origin = cellOrigin(layout, cell);
+      this.cellUv[cell * 2] = origin.x / layout.size;
+      this.cellUv[cell * 2 + 1] = origin.y / layout.size;
+    }
+
+    const material = new ShaderMaterial({
+      vertexShader: VERTEX,
+      fragmentShader: FRAGMENT,
+      transparent: true,
+      uniforms: {
+        uAtlas: { value: atlas.texture },
+        uCellSize: { value: new Vector2(layout.cellWidth / layout.size, layout.cellHeight / layout.size) },
+        uLamp: { value: lamp },
+        uEdge: { value: new Color("#e6dfd1") },
+        uDim: { value: 1 }
+      }
+    });
+    this.mesh = new InstancedMesh(geometry, material, CARD_CAPACITY);
+    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 2;
+  }
+
+  set dim(value: number) {
+    this.mesh.material.uniforms.uDim!.value = value;
+  }
+
+  begin(): void {
+    this.used = 0;
+  }
+
+  add(card: CardPlacement): void {
+    if (this.used >= CARD_CAPACITY) return;
+    this.rotation.setFromAxisAngle(this.axis.set(card.dirY, -card.dirX, 0), card.pitch);
+    this.rotation.multiply(this.step.setFromAxisAngle(Z_AXIS, card.spin));
+    if (card.flip !== 0) this.rotation.multiply(this.step.setFromAxisAngle(Y_AXIS, card.flip));
+    this.matrix.compose(
+      this.position.set(card.x, card.y, card.z),
+      this.rotation,
+      this.scale.set(card.size, card.size, card.thickness)
+    );
+    const slot = this.used;
+    this.mesh.setMatrixAt(slot, this.matrix);
+    this.cells.setXYZW(
+      slot,
+      this.cellUv[card.front * 2]!,
+      this.cellUv[card.front * 2 + 1]!,
+      this.cellUv[card.back * 2]!,
+      this.cellUv[card.back * 2 + 1]!
+    );
+    this.look.setXY(slot, card.alpha, card.edgeTone);
+    this.used += 1;
+  }
+
+  commit(): void {
+    this.mesh.count = this.used;
+    this.mesh.visible = this.used > 0;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    this.cells.needsUpdate = true;
+    this.look.needsUpdate = true;
+  }
+
+  dispose(): void {
+    this.mesh.geometry.dispose();
+    this.mesh.material.dispose();
+    this.mesh.dispose();
+  }
+}

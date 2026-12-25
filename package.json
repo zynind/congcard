@@ -1,0 +1,30 @@
+{
+  "name": "congcard",
+  "version": "1.1.1",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.15.0 <25"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev:server": "npm run dev --workspace=congcard-server",
+    "dev:web": "npm run dev --workspace=congcard-web",
+    "start:server": "npm run start --workspace=congcard-server",
+    "start:web": "npm run start --workspace=congcard-web",
+    "build": "npm run build --workspace=congcard-server && npm run build --workspace=congcard-web",
+    "build:server": "npm run build --workspace=congcard-server",
+    "build:web": "npm run build --workspace=congcard-web",
+    "typecheck": "npm run typecheck --workspace=@congcard/shared && npm run typecheck --workspace=congcard-server && npm run typecheck --workspace=congcard-web",
+    "test": "npm run test --workspace=congcard-server && npm run test --workspace=congcard-web",
+    "test:server": "npm run test --workspace=congcard-server",
+    "test:web": "npm run test --workspace=congcard-web",
+    "test:e2e": "npm run test:e2e --workspace=congcard-web"
+  },
+  "overrides": {
+    "postcss": "^8.5.15"
+  }
+}
