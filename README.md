@@ -45,3 +45,7 @@ bun run test:e2e
 bun run build:server
 bun run build:web
 ```
+
+## Deployment
+
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for Railway + Vercel deployment and for running the backend on a local PC with Cloudflare Tunnel paired with a Vercel frontend.
