@@ -15,6 +15,8 @@ interface HandProps {
   isMyTurn: boolean;
   actionLocked?: boolean;
   batchShortcutCommand?: BatchShortcutCommand | null;
+  /** Card on its way to the server; it lifts at once instead of waiting for the answer. */
+  sentCardId?: string | null;
   onPlay: (card: Card) => void;
   onPlayBatch?: (cards: Card[], declaredColor?: Color) => void;
   onBatchSelectionChange?: (active: boolean) => void;
@@ -33,6 +35,7 @@ export function Hand({
   isMyTurn,
   actionLocked = false,
   batchShortcutCommand,
+  sentCardId = null,
   onPlay,
   onPlayBatch = NOOP_BATCH_PLAY,
   onBatchSelectionChange = NOOP_BATCH_SELECTION,
@@ -112,6 +115,7 @@ export function Hand({
           stackRef={stackRef}
           stackWidth={stackWidth}
           isNarrow={isNarrow}
+          sentCardId={sentCardId}
           onPlay={onPlay}
         />
       ) : null}
@@ -122,6 +126,7 @@ export function Hand({
 const ROW_SLIDE = springCurve(380, 28);
 const GROUP_SLIDE = springCurve(400, 30);
 const CARD_SPRING = { type: "spring" as const, stiffness: 380, damping: 28 };
+const SENT_LIFT_PX = -34;
 const FAN_INITIAL = { y: 70, opacity: 0 };
 const FAN_EXIT = { y: -90, opacity: 0, scale: 0.85 };
 
@@ -180,6 +185,7 @@ function FanHand({
   stackRef,
   stackWidth,
   isNarrow,
+  sentCardId,
   onPlay
 }: {
   snapshot: GameSnapshot;
@@ -187,6 +193,7 @@ function FanHand({
   stackRef: RefObject<HTMLDivElement | null>;
   stackWidth: number;
   isNarrow: boolean;
+  sentCardId: string | null;
   onPlay: (card: Card) => void;
 }) {
   const t = useTranslations();
@@ -230,7 +237,7 @@ function FanHand({
                   <FanCard
                     key={card.id}
                     card={card}
-                    y={Math.abs(index - center) * arcPx}
+                    y={card.id === sentCardId ? SENT_LIFT_PX : Math.abs(index - center) * arcPx}
                     rotate={(index - center) * spreadDeg}
                     marginLeft={index === 0 ? 0 : -overlap}
                     zIndex={layer}

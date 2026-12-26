@@ -680,8 +680,9 @@
 .opposite-mini-fan {
   position: relative;
   display: block;
-  width: 28px;
-  height: 16px;
+  flex: none;
+  width: 32px;
+  height: 17px;
 }
 
 .opposite-mini-card {

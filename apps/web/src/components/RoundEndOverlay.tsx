@@ -9,6 +9,7 @@ import { CHAOS_BUST_RESULT_SETTLE_MS } from "@/lib/events";
 import { useRoomStore } from "@/lib/store";
 import { useGraphicsPreset } from "./AnimationProvider";
 import { Avatar } from "./Avatar";
+import { RoundChat } from "./RoundChat";
 import { ReactionBubble, ReactionMenu, type ReactionSender } from "./ReactionMenu";
 import { TeamBadge, TEAMS, teamLetter } from "./TeamBadge";
 
@@ -185,6 +186,7 @@ function RoundEndDialog({ snapshot, send, onLeave, reactions }: RoundEndOverlayP
         {me && reactions ? (
           <ReactionMenu disabled={reactions.coolingDown || me.away} onSend={reactions.sendReaction} className="is-row" />
         ) : null}
+        <RoundChat players={snapshot.players} selfId={snapshot.self?.id} canSend={Boolean(me && !me.away)} send={send} />
 
         <div className="rounded-xl bg-black/30 p-3">
           <div className="mb-2 flex justify-between text-xs font-bold uppercase tracking-[0.14em] text-[var(--muted)]">

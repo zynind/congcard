@@ -6,7 +6,7 @@ import dynamic from "next/dynamic";
 import { AnimatePresence, m as motion } from "framer-motion";
 import { useTranslations } from "next-intl";
 import { Client, Room } from "@colyseus/sdk";
-import type { Card, ChaosSelectableCard, Color, EmoteMessage, GameSnapshot, GameSnapshotDelta, ParticipantRole, RoomSettings } from "@congcard/shared/protocol";
+import type { Card, ChaosSelectableCard, ChatMessage, Color, EmoteMessage, GameSnapshot, GameSnapshotDelta, ParticipantRole, RoomSettings } from "@congcard/shared/protocol";
 import { AVATARS, getChaosSpecialSpawnMode, getChaosSpecialSpawnPercent, supportsTeams, TEAM_PLAYER_COUNT } from "@congcard/shared/protocol";
 import {
   Accessibility,
@@ -36,6 +36,7 @@ import { batchCardGroups } from "@/lib/batch";
 import { arePartners, cardText, isEffectBlocking, isSelfColorHunt, jumpInCardInHand, needsColor, playableCardInHand } from "@/lib/rules";
 import { isShortcutWindowOpen, resolveGameShortcut, shortcutKey, shouldIgnoreShortcut } from "@/lib/shortcuts";
 import { clearRoomSession, reconnectStorageKey, resumeStorageKey } from "@/lib/session";
+import { pointerSetting, setPointerSetting, watchPointerDevice, type PointerSetting } from "@/lib/pointerDevice";
 import { safeGet, safeRemove, safeSet, safeStorage } from "@/lib/storage";
 import { selectBoardSnapshot, useRoomStore } from "@/lib/store";
 import { useNowAt, useSecondsLeft } from "@/lib/useNow";
@@ -88,6 +89,8 @@ export function RoomClient({ code }: RoomClientProps) {
   const applyDelta = useRoomStore((state) => state.applyDelta);
   const setError = useRoomStore((state) => state.setError);
   const showReaction = useRoomStore((state) => state.showReaction);
+  const addChat = useRoomStore((state) => state.addChat);
+  const noteRoundTrip = useRoomStore((state) => state.noteRoundTrip);
   const reset = useRoomStore((state) => state.reset);
   const [status, setStatus] = useState<ConnectionStatus>("idle");
   // nickname is only set once confirmed (saved profile or submitted form);
@@ -119,6 +122,8 @@ export function RoomClient({ code }: RoomClientProps) {
       reset();
     };
   }, [reset]);
+
+  useEffect(watchPointerDevice, []);
 
   useEffect(() => {
     const unlock = () => unlockSound();
@@ -220,6 +225,7 @@ export function RoomClient({ code }: RoomClientProps) {
         setError(payload.message ?? t("common.actionFailed"), payload.code);
       });
       room.onMessage("chat.emote", (message: EmoteMessage) => showReaction(message));
+      room.onMessage("chat.message", (message: ChatMessage) => addChat(message));
 
       // Report the median of the last few probes: a probe that queues behind a
       // snapshot burst reads hundreds of ms on a healthy link, and the server
@@ -230,6 +236,7 @@ export function RoomClient({ code }: RoomClientProps) {
           return;
         }
         room.ping((ms: number) => {
+          noteRoundTrip(ms);
           const samples = pingSamplesRef.current;
           samples.push(ms);
           if (samples.length > 3) {
@@ -255,7 +262,7 @@ export function RoomClient({ code }: RoomClientProps) {
     } finally {
       connectingRef.current = false;
     }
-  }, [applyDelta, avatarId, code, nickname, setError, setSnapshot, showReaction, t]);
+  }, [addChat, applyDelta, avatarId, code, nickname, noteRoundTrip, setError, setSnapshot, showReaction, t]);
 
   useEffect(() => {
     if (profileReady && nickname.trim()) {
@@ -478,6 +485,7 @@ const ERROR_MESSAGE_KEYS: Record<string, string> = {
   max_players_too_low: "errors.maxPlayersTooLow",
   deck_boxes_too_low: "errors.deckBoxesTooLow",
   one_call_pending: "errors.oneCallPending",
+  chat_closed: "errors.chatClosed",
   one_window_active: "errors.oneWindowActive",
   player_not_found: "errors.playerNotFound",
   player_away: "errors.playerAway",
@@ -631,6 +639,7 @@ export function Lobby({
       : null;
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const { tier, setTier, autoDetected } = useGraphicsPreset();
+  const [pointer, setPointer] = useState<PointerSetting>(pointerSetting);
 
   function updateSetting(input: Partial<RoomSettings>) {
     send("room.updateSettings", input);
@@ -688,6 +697,7 @@ export function Lobby({
                       {player.isHost ? "👑 " : ""}
                       {player.nickname}
                       {player.id === snapshot.self?.id ? <span className="text-[var(--gold)]"> ★</span> : null}
+                      {player.isBot ? <span className="bot-tag">{t("lobby.botLabel")}</span> : null}
                       {player.connected ? <PingBadge ping={player.ping} playerId={player.id} /> : null}
                     </div>
                     <div className="flex items-center gap-2 text-sm text-[var(--muted)]">
@@ -728,6 +738,15 @@ export function Lobby({
             ))}
           </AnimatePresence>
         </div>
+        {isHost && snapshot.players.length < snapshot.settings.maxPlayers ? (
+          <div className="lobby-add-bot">
+            <button type="button" className="button secondary !min-h-11 !px-4 text-sm" disabled={me?.away} onClick={() => send("room.addBot")}>
+              <Bot size={17} aria-hidden="true" />
+              {t("lobby.addBot")}
+            </button>
+            <p>{t("lobby.botHint")}</p>
+          </div>
+        ) : null}
       </div>
 
       <aside className="surface lobby-settings-panel premium-scroll">
@@ -1039,6 +1058,25 @@ export function Lobby({
             <option value="low">{t("lobby.graphicsLow")}</option>
           </select>
         </label>
+        <label className="setting-card flex items-start gap-3 rounded-xl border border-[var(--line)] bg-black/20 p-3">
+          <span className="grid gap-1">
+            <span className="text-sm font-bold text-[var(--text)]">{t("lobby.pointer")}</span>
+            <span className="text-xs leading-snug text-[var(--muted)]">{t("lobby.pointerHint")}</span>
+          </span>
+          <select
+            className="field ml-auto w-auto min-w-[100px]"
+            value={pointer}
+            onChange={(event) => {
+              const next = event.target.value as PointerSetting;
+              setPointer(next);
+              setPointerSetting(next);
+            }}
+          >
+            <option value="auto">{t("lobby.pointerAuto")}</option>
+            <option value="mouse">{t("lobby.pointerMouse")}</option>
+            <option value="trackpad">{t("lobby.pointerTrackpad")}</option>
+          </select>
+        </label>
         </SettingsSection>
         {isHost ? (
           <button className="button" disabled={startBlockedKey !== null} onClick={() => send("game.start")}>
@@ -1111,12 +1149,12 @@ export function Board({
   // the page past the viewport (a scrollbar that vanished on dismount).
   const selfColorDraw = isSelfColorHunt(snapshot);
   const actionLocked = Boolean(snapshot.oneWindow) || eventLocked || playerAway || paused || batchResolving || flipResolving || drawResolving || effectBlocking;
+  // The server's window runs on through local animations and card picking, so
+  // neither may hide the One and Catch buttons.
   const canCallOne =
     isPlayer &&
     !finished &&
     !playerAway &&
-    !eventLocked &&
-    !batchSelecting &&
     !batchResolving &&
     !drawResolving &&
     snapshot.oneWindow?.playerId === snapshot.self?.id &&
@@ -1131,7 +1169,7 @@ export function Board({
   const canDraw =
     (isMyTurn && !snapshot.pendingStack && !snapshot.self?.drawnCardId && !actionLocked && !batchSelecting) || Boolean(canTakeStack);
   const oneTarget =
-    isPlayer && !finished && !playerAway && !eventLocked && !batchSelecting && !batchResolving && !drawResolving && snapshot.oneWindow && snapshot.oneWindow.playerId !== me?.id &&
+    isPlayer && !finished && !playerAway && !batchResolving && !drawResolving && snapshot.oneWindow && snapshot.oneWindow.playerId !== me?.id &&
     !arePartners(snapshot, me?.id, snapshot.oneWindow.playerId)
       ? snapshot.players.find((player) => player.id === snapshot.oneWindow?.playerId && player.cardCount === 1 && !player.calledOne)
       : undefined;
@@ -1265,11 +1303,21 @@ export function Board({
     }
   }, [finished, isPlayer, playerAway, selectedCard, setSelectedCard, snapshot]);
 
+  // Shows a played card as "on its way" until the server answers with a new
+  // state, or long enough to try again when it does not.
+  const [sentCardId, setSentCardId] = useState<string | null>(null);
+  useEffect(() => setSentCardId(null), [snapshot]);
+  useEffect(() => {
+    if (!sentCardId) return undefined;
+    const id = window.setTimeout(() => setSentCardId(null), 1_500);
+    return () => window.clearTimeout(id);
+  }, [sentCardId]);
+
   // Stable callback refs keep memoized FanCard and RoundTable children from
   // re-rendering on unrelated snapshot updates such as ping ticks.
   const playActionRef = useRef((_card: Card) => {});
   playActionRef.current = (card: Card) => {
-    if (!isPlayer || finished || playerAway || eventLocked || batchSelecting || batchResolving || drawResolving || effectBlocking) {
+    if (!isPlayer || finished || playerAway || eventLocked || batchSelecting || batchResolving || drawResolving || effectBlocking || sentCardId) {
       return;
     }
 
@@ -1281,6 +1329,7 @@ export function Board({
       return;
     }
 
+    setSentCardId(playable.id);
     send("game.playCard", { cardId: playable.id });
   };
   const play = useCallback((card: Card) => playActionRef.current(card), []);
@@ -1296,6 +1345,7 @@ export function Board({
       return;
     }
 
+    setSentCardId(playable.id);
     send("game.playCard", { cardId: playable.id, declaredColor: color });
     setSelectedCard(null);
   }
@@ -1364,6 +1414,7 @@ export function Board({
                   : undefined
               }
               onCatch={(targetId) => send("game.catchOne", { targetId })}
+              showKeys={snapshot.settings.keyboardShortcutsEnabled}
             />
             {isPlayer && !finished && !playerAway && !paused ? (
               <ChallengeModal
@@ -1404,6 +1455,7 @@ export function Board({
                     isMyTurn={isMyTurn}
                     actionLocked={actionLocked}
                     batchShortcutCommand={batchShortcutCommand}
+                    sentCardId={sentCardId}
                     onPlay={play}
                     onPlayBatch={playBatch}
                     onBatchSelectionChange={setBatchSelecting}

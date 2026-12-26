@@ -1,18 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import { AnimatePresence, m as motion } from "framer-motion";
 import { useTranslations } from "next-intl";
+import { pointerDevice, pointerPosition } from "@/lib/pointerDevice";
 import { useNowAt } from "@/lib/useNow";
-
-interface CatchTarget {
-  id: string;
-  nickname: string;
-  opensAt: number;
-  deadline: number;
-  callPending?: boolean;
-  callResolvesAt?: number;
-}
 
 interface CallWindow {
   opensAt: number;
@@ -21,33 +14,74 @@ interface CallWindow {
   callResolvesAt?: number;
 }
 
+interface CatchTarget extends CallWindow {
+  id: string;
+  nickname: string;
+}
+
 interface UnoButtonProps {
   canCallOne: boolean;
   callWindow?: CallWindow;
   onCallOne: () => void;
   catchTarget?: CatchTarget;
   onCatch: (targetId: string) => void;
+  /** Shows the keyboard keys next to the labels. */
+  showKeys?: boolean;
 }
 
-// Six edge slots the call-to-action can pop into: right/left × top/middle/bottom.
-// A fresh slot is rolled every time a new One/Catch window opens, so players have
-// to spot the button instead of parking their cursor on a fixed spot. That hunt
-// replaces the old "ready in" buffer and visible countdown as the difficulty.
-const POSITIONS = [
-  "top-24 right-2 items-end md:right-4",
-  "top-1/2 right-2 -translate-y-1/2 items-end md:right-4",
-  "bottom-28 right-2 items-end md:right-4",
-  "top-24 left-2 items-start md:left-4",
-  "top-1/2 left-2 -translate-y-1/2 items-start md:left-4",
-  "bottom-28 left-2 items-start md:left-4"
-];
+// Six edge slots the call-to-action can pop into. With a mouse or a finger a
+// fresh slot is rolled for every window, so players have to spot the button
+// instead of parking their cursor. A trackpad needs several strokes to cross
+// the screen, so there the slot nearest to the cursor is used.
+const SLOTS = ["right-top", "right-middle", "right-bottom", "left-top", "left-middle", "left-bottom"] as const;
+type Slot = (typeof SLOTS)[number];
 
-function randomPosition(): string {
-  return POSITIONS[Math.floor(Math.random() * POSITIONS.length)];
+export function pickSlot(): Slot {
+  const at = pointerPosition();
+  if (pointerDevice() === "trackpad" && at) {
+    const side = at.x < window.innerWidth / 2 ? "left" : "right";
+    const third = at.y / Math.max(1, window.innerHeight);
+    return `${side}-${third < 1 / 3 ? "top" : third < 2 / 3 ? "middle" : "bottom"}`;
+  }
+  return SLOTS[Math.floor(Math.random() * SLOTS.length)]!;
 }
 
-export function UnoButton({ canCallOne, callWindow, onCallOne, catchTarget, onCatch }: UnoButtonProps) {
-  const t = useTranslations();
+const RETRY_MS = 600;
+
+/**
+ * Acts on the press itself. A click only follows on release, which a tap on a
+ * trackpad reports noticeably later than a mouse button.
+ */
+function usePress(action: () => void) {
+  const pressedAt = useRef(-Infinity);
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    if (!sent) return undefined;
+    // The server may refuse; then the button has to be usable again.
+    const id = window.setTimeout(() => setSent(false), RETRY_MS);
+    return () => window.clearTimeout(id);
+  }, [sent]);
+
+  const press = () => {
+    const now = performance.now();
+    if (now - pressedAt.current < RETRY_MS) return;
+    pressedAt.current = now;
+    setSent(true);
+    action();
+  };
+  return {
+    sent,
+    handlers: {
+      onPointerDown: (event: PointerEvent) => {
+        if (event.button === 0) press();
+      },
+      // Keyboard and assistive technology send a click without a pointer press.
+      onClick: (_event: MouseEvent) => press()
+    }
+  };
+}
+
+export function UnoButton({ canCallOne, callWindow, onCallOne, catchTarget, onCatch, showKeys = false }: UnoButtonProps) {
   const callPending = Boolean(callWindow?.callPending);
   const callVisibleUntil = Math.max(callWindow?.deadline ?? 0, callWindow?.callResolvesAt ?? 0);
   const catchVisibleUntil = Math.max(catchTarget?.deadline ?? 0, catchTarget?.callResolvesAt ?? 0);
@@ -74,7 +108,7 @@ export function UnoButton({ canCallOne, callWindow, onCallOne, catchTarget, onCa
         ? `call:${callWindow.opensAt}`
         : null;
 
-  const [position, setPosition] = useState(POSITIONS[1]);
+  const [slot, setSlot] = useState<Slot>("right-middle");
   const [seenKey, setSeenKey] = useState<string | null>(null);
   if (activeKey && activeKey !== seenKey) {
     // Adjust derived state during render (supported React pattern): the button
@@ -82,58 +116,72 @@ export function UnoButton({ canCallOne, callWindow, onCallOne, catchTarget, onCa
     // slot when activeKey is null, so the exit animation plays from the same
     // spot the button lived at.
     setSeenKey(activeKey);
-    setPosition(randomPosition());
+    setSlot(pickSlot());
   }
 
-  return (
-    <div className={`pointer-events-none fixed z-[60] flex flex-col gap-3 ${position}`}>
+  if (typeof document === "undefined") return null;
+  // On the body, not in the board: the board is a clipping, stacked box, where
+  // the table tools covered this button and Safari may cut off what hangs over the edge.
+  return createPortal(
+    <div className="one-action" data-slot={slot}>
       <AnimatePresence>
         {catchTarget && catchVisible ? (
-          <motion.button
-            key={`catch-${catchTarget.id}`}
-            initial={{ scale: 0, opacity: 0 }}
-            animate={{ scale: [1, 1.12, 1], opacity: 1 }}
-            exit={{ scale: 0, opacity: 0 }}
-            whileTap={{ scale: 0.92 }}
-            transition={{ type: "tween", duration: 0.42, ease: "easeOut" }}
-            className={`display pointer-events-auto flex items-center gap-2 rounded-full border-2 px-5 py-3 text-lg font-black text-white ${
-              catchReady ? "pulse-red urgent-action border-white/45" : "border-white/20 bg-black/80"
-            }`}
-            style={catchReady ? { background: "linear-gradient(180deg, #f06354, var(--red))", boxShadow: "var(--shadow-pop)" } : undefined}
-            disabled={!catchReady}
-            onClick={() => onCatch(catchTarget.id)}
-            aria-keyshortcuts="C"
-          >
-            <span aria-hidden="true">!</span>
-            {t("board.catch", { name: catchTarget.nickname })}
-          </motion.button>
+          <CatchButton key={`catch-${catchTarget.id}`} name={catchTarget.nickname} ready={catchReady} showKeys={showKeys} onPress={() => onCatch(catchTarget.id)} />
         ) : null}
       </AnimatePresence>
-
       <AnimatePresence>
         {callVisible && callWindow ? (
-          <motion.button
-            key="one"
-            initial={{ scale: 0, opacity: 0, rotate: -20 }}
-            animate={{ scale: 1, opacity: 1, rotate: 0 }}
-            exit={{ scale: 0, opacity: 0 }}
-            whileTap={{ scale: 0.9 }}
-            transition={{ type: "spring", stiffness: 420, damping: 16 }}
-            className={`display pointer-events-auto grid min-h-24 min-w-24 place-items-center rounded-full border-4 px-3 text-center text-xl font-black text-[#221a07] ${
-              callReady ? "pulse-gold urgent-action border-white/50" : "border-white/20"
-            }`}
-            style={{
-              background: "linear-gradient(180deg, var(--gold-strong), var(--gold) 60%, #d99e2b)",
-              boxShadow: "0 0 44px rgba(242, 193, 78, 0.6), var(--shadow-pop)"
-            }}
-            disabled={!callReady}
-            onClick={onCallOne}
-            aria-keyshortcuts="O"
-          >
-            <span>{callPending ? t("board.calling") : t("board.one")}</span>
-          </motion.button>
+          <CallButton key="one" ready={callReady} pending={callPending} showKeys={showKeys} onPress={onCallOne} />
         ) : null}
       </AnimatePresence>
-    </div>
+    </div>,
+    document.body
+  );
+}
+
+// Neither button fades in: it must be readable from its first frame even when
+// a throttled browser holds the animation back.
+function CatchButton({ name, ready, showKeys, onPress }: { name: string; ready: boolean; showKeys: boolean; onPress: () => void }) {
+  const t = useTranslations();
+  const { sent, handlers } = usePress(onPress);
+  return (
+    <motion.button
+      type="button"
+      initial={{ scale: 0.7 }}
+      animate={{ scale: 1 }}
+      exit={{ scale: 0, opacity: 0 }}
+      transition={{ type: "spring", stiffness: 520, damping: 20 }}
+      className={`one-action-catch display ${ready ? "pulse-red urgent-action" : ""}`}
+      data-sent={sent || undefined}
+      disabled={!ready}
+      aria-keyshortcuts="C"
+      {...handlers}
+    >
+      <span aria-hidden="true">!</span>
+      {t("board.catch", { name })}
+      {showKeys ? <kbd aria-hidden="true">C</kbd> : null}
+    </motion.button>
+  );
+}
+
+function CallButton({ ready, pending, showKeys, onPress }: { ready: boolean; pending: boolean; showKeys: boolean; onPress: () => void }) {
+  const t = useTranslations();
+  const { sent, handlers } = usePress(onPress);
+  return (
+    <motion.button
+      type="button"
+      initial={{ scale: 0.7, rotate: -12 }}
+      animate={{ scale: 1, rotate: 0 }}
+      exit={{ scale: 0, opacity: 0 }}
+      transition={{ type: "spring", stiffness: 420, damping: 18 }}
+      className={`one-action-call display ${ready ? "pulse-gold urgent-action" : ""}`}
+      data-sent={sent || undefined}
+      disabled={!ready}
+      aria-keyshortcuts="O"
+      {...handlers}
+    >
+      <span>{pending || sent ? t("board.calling") : t("board.one")}</span>
+      {showKeys ? <kbd aria-hidden="true">O</kbd> : null}
+    </motion.button>
   );
 }

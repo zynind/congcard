@@ -207,6 +207,11 @@ describe("resource limits", () => {
     expect(penaltyBurstCount(500)).toBe(40);
   });
 
+  it("keeps the 3D table at a steady 30 frames per second", () => {
+    const budget = new FrameBudget();
+    for (let frame = 0; frame < FRAME_WINDOW * 5; frame += 1) expect(budget.record(1_000 / 30)).toBe("ok");
+  });
+
   it("first lowers the resolution, then gives up on slow frames", () => {
     const run = (budget: FrameBudget, ms: number) => Array.from({ length: FRAME_WINDOW }, () => budget.record(ms)).at(-1);
     const slow = new FrameBudget();

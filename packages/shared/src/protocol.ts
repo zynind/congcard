@@ -75,6 +75,25 @@ export const EMOTE_IDS = ["hello", "nice", "oops", "close", "gg"] as const;
 export type EmoteId = (typeof EMOTE_IDS)[number];
 export const EMOTE_COOLDOWN_MS = 1_500;
 
+export const CHAT_MAX_LENGTH = 100;
+export const CHAT_COOLDOWN_MS = 1_000;
+
+/**
+ * Cleans chat text on both ends: control, bidi-override and zero-width
+ * characters go (they can hide or reorder text), stacked accents are capped,
+ * whitespace collapses. Returns null when nothing visible is left or the text is too long.
+ */
+export function normalizeChatText(raw: string): string | null {
+  const text = raw
+    .normalize("NFC")
+    .replace(/[\s\u2028\u2029]+/gu, " ")
+    .replace(/[\p{Cc}\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/gu, "")
+    .replace(/(\p{M}{2})\p{M}+/gu, "$1")
+    .trim();
+  if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(text)) return null;
+  return [...text].length <= CHAT_MAX_LENGTH ? text : null;
+}
+
 export const TEAM_PLAYER_COUNT = 4;
 export type Team = 0 | 1;
 
@@ -308,6 +327,8 @@ export interface PublicPlayer {
   finishedRank?: number;
   chaosBusted?: boolean;
   ping: number;
+  /** Seat played by the server. Fixed for the life of the seat, so deltas never carry it. */
+  isBot?: boolean;
   team?: Team;
   oppositeHand?: OpponentCardFace[];
 }
@@ -402,6 +423,13 @@ export interface PendingHandSwapState {
 export interface EmoteMessage {
   playerId: string;
   emoteId: EmoteId;
+}
+
+export interface ChatMessage {
+  id: number;
+  playerId: string;
+  nickname: string;
+  text: string;
 }
 
 export interface PendingFlip {
@@ -787,6 +815,7 @@ function applyPlayerPatch(player: PublicPlayer, patch: PlayerDelta): PublicPlaye
   if (finishedRank != null) nextPlayer.finishedRank = finishedRank;
   const chaosBusted = patch.chaosBusted !== undefined ? patch.chaosBusted : player.chaosBusted;
   if (chaosBusted != null) nextPlayer.chaosBusted = chaosBusted;
+  if (player.isBot) nextPlayer.isBot = true;
   const team = patch.team !== undefined ? patch.team : player.team;
   if (team != null) nextPlayer.team = team;
   if (patch.oppositeHand !== undefined) {

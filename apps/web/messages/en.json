@@ -130,15 +130,23 @@
     "graphicsHigh": "High",
     "graphicsLow": "Low",
     "graphicsAuto": "Auto-detected based on device",
-      "start": "Start game",
-      "needPlayers": "At least 2 players needed",
-      "modeComingSoon": "Coming Soon",
+    "start": "Start game",
+    "needPlayers": "At least 2 players needed",
+    "modeComingSoon": "Coming Soon",
     "copyCode": "Copy code",
     "copyLink": "Copy link",
     "copied": "Copied!",
     "waitingHost": "Waiting for the host to start...",
     "allowMidGameJoin": "Allow next-round join",
-    "allowMidGameJoinHint": "Late users can watch now and take a seat when the next round starts."
+    "allowMidGameJoinHint": "Late users can watch now and take a seat when the next round starts.",
+    "addBot": "Add bot",
+    "botLabel": "Bot",
+    "botHint": "Bots play on their own. A friend who joins a full room takes over a bot seat.",
+    "pointer": "Pointing device",
+    "pointerHint": "With a trackpad the ONE and Catch buttons appear near your cursor.",
+    "pointerAuto": "Automatic",
+    "pointerMouse": "Mouse",
+    "pointerTrackpad": "Trackpad"
   },
   "board": {
     "tableTools": "Table tools",
@@ -489,7 +497,8 @@
     "teamsNeedFour": "Teams need exactly 4 players.",
     "teamsUnbalanced": "Teams must be 2 against 2.",
     "kickLockedTeams": "Players cannot be kicked during a team game.",
-    "cannotCatchPartner": "You cannot catch your own partner."
+    "cannotCatchPartner": "You cannot catch your own partner.",
+    "chatClosed": "Chat opens when the round is over."
   },
   "challenge": {
     "title": "Wild +4 challenge",
@@ -669,5 +678,12 @@
       "nuke": "Starts a countdown. Wild and Chaos cards are blocked; the active player at detonation takes countdown cards",
       "mime": "Take any card from the discard pile"
     }
+  },
+  "chat": {
+    "title": "Chat",
+    "placeholder": "Write a message...",
+    "send": "Send",
+    "empty": "Say something to the table.",
+    "remaining": "{count} characters left"
   }
 }

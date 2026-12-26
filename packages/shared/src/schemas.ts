@@ -8,6 +8,7 @@ import {
   ROOM_CODE_PATTERN,
   TEAM_PLAYER_COUNT,
   normalizeChaosModeOptions,
+  normalizeChatText,
   normalizeRoomCode,
   supportsTeams,
   type RoomSettings,
@@ -123,6 +124,18 @@ export const kickSchema = z.object({
 
 export const emoteSchema = z.object({
   emoteId: z.enum(EMOTE_IDS)
+});
+
+export const chatSchema = z.object({
+  // The raw cap only bounds the work; normalizeChatText applies the real limit.
+  text: z.string().max(1_000).transform((raw, ctx) => {
+    const text = normalizeChatText(raw);
+    if (text === null) {
+      ctx.addIssue({ code: "custom", message: "Chat text is empty or too long." });
+      return z.NEVER;
+    }
+    return text;
+  })
 });
 
 export const createRoomRequestSchema = z.object({

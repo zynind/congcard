@@ -43,6 +43,7 @@ import type {
   VisibleCardFace
 } from "@congcard/shared/protocol";
 import {
+  AVATARS,
   DEFAULT_ROOM_SETTINGS,
   LIGHT_COLORS,
   TEAM_PLAYER_COUNT,
@@ -75,7 +76,16 @@ const ONE_DELAY_EXTRA_MS = 150;
 // ever count up to this much of a player's reported ping.
 const PING_LEAD_CAP_MS = 400;
 const ONE_CALL_WINDOW_MS = 4000;
-const ONE_CALL_SETTLE_MS = 250;
+// One and Catch are judged by when a player acted, not by when the packet
+// arrived. A claim waits until any earlier action still on the wire is in.
+const ONE_CALL_MIN_SETTLE_MS = 100;
+const ONE_CLAIM_JITTER_MS = 40;
+const BOT_NAMES = ["Ayu", "Bima", "Citra", "Dewa", "Eka", "Fajar", "Gita", "Hana", "Indra", "Joko"];
+const BOT_CHOICE_MS = 1_400;
+// Bots leave people room to react first: the window itself lasts four seconds.
+const BOT_CALL_DELAY_MS = [1_100, 2_600] as const;
+const BOT_CATCH_DELAY_MS = [2_200, 3_600] as const;
+const BOT_CATCH_CHANCE = 0.55;
 const AUTO_ACTION_DELAY_MS = 1400;
 const RESUME_TOKEN_BYTES = 24;
 const BATCH_SYNC_MIN_LEAD_MS = 350;
@@ -215,7 +225,10 @@ export interface GameStateInternal {
   dealQueue?: DealQueueInternal | undefined;
   pauseReason?: PauseReason | undefined;
   oneWindow?: { playerId: string; opensAt: number; deadline: number } | undefined;
-  pendingOneCall?: { playerId: string; resolvesAt: number } | undefined;
+  pendingOneCall?: { playerId: string; effectiveAt: number; resolvesAt: number } | undefined;
+  pendingOneCatch?: { catcherId: string; targetId: string; effectiveAt: number; resolvesAt: number } | undefined;
+  /** What a bot will do in the current One window; never part of a snapshot. */
+  botOnePlan?: { botId: string; kind: "call" | "catch"; at: number } | undefined;
   roundNumber: number;
   seq: number;
   actionLog: GameLogEntry[];
@@ -271,6 +284,8 @@ export function createGame(code: string, settings?: RoomSettingsInput): GameStat
     pauseReason: undefined,
     oneWindow: undefined,
     pendingOneCall: undefined,
+    pendingOneCatch: undefined,
+    botOnePlan: undefined,
     roundNumber: 0,
     seq: 0,
     actionLog: [],
@@ -342,7 +357,7 @@ export function addPlayer(
     return role;
   }
 
-  if (state.players.length >= state.settings.maxPlayers) {
+  if (state.players.length >= state.settings.maxPlayers && !dropLastBot(state)) {
     throw new GameError("room_full", "This room is full.");
   }
 
@@ -356,7 +371,7 @@ export function addPlayer(
     score: 0,
     connected: true,
     away: false,
-    isHost: state.players.length === 0,
+    isHost: !state.players.some((player) => player.isHost),
     ready: false,
     calledOne: false,
     autoPlay: false,
@@ -373,6 +388,62 @@ export function addPlayer(
   syncDeckBoxMinimum(state);
   pushLog(state, "room", `${nickname} joined the room.`);
   return "player";
+}
+
+/** Seats a bot in the lobby. It takes its turns through the same automation as an absent player. */
+export function addBot(state: GameStateInternal, hostId: string): void {
+  const host = findPlayer(state, hostId);
+  ensurePlayerInteractive(host);
+  if (!host.isHost) {
+    throw new GameError("not_host", "Only the host can add bots.");
+  }
+  if (state.phase !== "lobby") {
+    throw new GameError("settings_locked", "Bots can only join in the lobby.");
+  }
+  if (state.players.length >= state.settings.maxPlayers) {
+    throw new GameError("room_full", "This room is full.");
+  }
+
+  const taken = new Set(state.players.map((player) => player.nickname));
+  const names = BOT_NAMES.map((name) => `Bot ${name}`);
+  const nickname = names.find((name) => !taken.has(name)) ?? names[0]!;
+  const usedAvatars = new Set(state.players.map((player) => player.avatarId));
+  const freeAvatars = AVATARS.filter((avatar) => !usedAvatars.has(avatar));
+  state.players.push({
+    id: `bot-${randomBytes(8).toString("hex")}`,
+    nickname,
+    avatarId: freeAvatars[Math.floor(Math.random() * freeAvatars.length)] ?? AVATARS[0],
+    seat: nextOpenSeat(state),
+    cardCount: 0,
+    score: 0,
+    connected: true,
+    away: false,
+    isHost: false,
+    ready: true,
+    calledOne: false,
+    autoPlay: false,
+    missedDisconnectedTurns: 0,
+    finishedRank: undefined,
+    chaosBusted: undefined,
+    ping: 0,
+    isBot: true,
+    ...(state.settings.teamsEnabled ? { team: smallerTeam(state.players) } : {}),
+    hand: [],
+    drawnCardId: undefined,
+    resumeToken: createResumeToken(state)
+  });
+  state.players.sort((a, b) => a.seat - b.seat);
+  syncDeckBoxMinimum(state);
+  pushLog(state, "room", `${nickname} joined the room.`);
+}
+
+/** Bots only fill seats, so a person who wants in takes one over. */
+function dropLastBot(state: GameStateInternal): boolean {
+  const bot = state.players.filter((player) => player.isBot).at(-1);
+  if (!bot) return false;
+  state.players = state.players.filter((player) => player !== bot);
+  pushLog(state, "room", `${bot.nickname} left the room.`);
+  return true;
 }
 
 export function setPlayerConnected(state: GameStateInternal, id: string, connected: boolean): void {
@@ -554,6 +625,9 @@ export function kickPlayer(state: GameStateInternal, hostId: string, targetId: s
     if (state.pendingOneCall?.playerId === targetId) {
       state.pendingOneCall = undefined;
     }
+    if (state.pendingOneCatch?.targetId === targetId || state.pendingOneCatch?.catcherId === targetId) {
+      state.pendingOneCatch = undefined;
+    }
 
     if (
       state.pendingStack?.targetPlayerId === targetId ||
@@ -714,6 +788,7 @@ export function startRound(state: GameStateInternal): void {
   state.pauseReason = undefined;
   state.oneWindow = undefined;
   state.pendingOneCall = undefined;
+  state.pendingOneCatch = undefined;
   state.roundWinnerId = undefined;
   state.gameWinnerId = undefined;
   state.lastStandPlacements = undefined;
@@ -737,9 +812,9 @@ export function startRound(state: GameStateInternal): void {
     ? activePlayers.find((player) => player.id === previousWinnerId) ?? activePlayers[0]!
     : host;
   const preferredDealer = activePlayers.find((player) => player.id === previousLoserId) ?? host;
-  const dealer = isAvailablePlayer(preferredDealer)
+  const dealer = canDeal(preferredDealer)
     ? preferredDealer
-    : activePlayers.find((player) => player.isHost && isAvailablePlayer(player)) ?? activePlayers.find(isAvailablePlayer);
+    : activePlayers.find((player) => player.isHost && canDeal(player)) ?? activePlayers.find(canDeal);
 
   state.currentSeat = firstPlayer.seat;
   state.roundDeal = {
@@ -1382,13 +1457,36 @@ export function callOne(state: GameStateInternal, playerId: string, automated = 
     return;
   }
 
-  // Do not finalize instantly: give catch packets that were already in flight
-  // a short server-side arbitration buffer, so host/low-latency clients do not
-  // win purely because their message reached the room first.
+  const effectiveAt = now - uplinkDelay(player);
+  if (state.pendingOneCatch && state.pendingOneCatch.effectiveAt < effectiveAt) {
+    return;
+  }
+  // Do not finalize instantly: a catch pressed earlier on a slower link may
+  // still be on its way, and it has to win. A later one never does.
+  state.pendingOneCatch = undefined;
   state.pendingOneCall = {
     playerId,
-    resolvesAt: now + ONE_CALL_SETTLE_MS
+    effectiveAt,
+    resolvesAt: Math.max(now + ONE_CALL_MIN_SETTLE_MS, claimSettlesAt(state, effectiveAt, player.id, player.id))
   };
+}
+
+/** Estimated time a player's action spent travelling here. Capped, so a false ping report gains little. */
+function uplinkDelay(player: PlayerState): number {
+  return Math.ceil(leadPing(player.ping) / 2);
+}
+
+/** When every action taken before `effectiveAt` by someone else who can still claim this window has arrived. */
+function claimSettlesAt(state: GameStateInternal, effectiveAt: number, claimantId: string, ownerId: string): number {
+  const owner = findPlayer(state, ownerId);
+  let settlesAt = effectiveAt;
+  for (const rival of state.players) {
+    if (rival.id === claimantId || !isAvailablePlayer(rival)) continue;
+    if (rival.id !== ownerId && state.settings.teamsEnabled && rival.team === owner.team) continue;
+    const delay = uplinkDelay(rival);
+    if (delay > 0) settlesAt = Math.max(settlesAt, effectiveAt + delay + ONE_CLAIM_JITTER_MS);
+  }
+  return settlesAt;
 }
 
 export function catchOne(state: GameStateInternal, catcherId: string, targetId: string): void {
@@ -1399,9 +1497,10 @@ export function catchOne(state: GameStateInternal, catcherId: string, targetId: 
   ensurePlayerInteractive(catcher);
   const target = findPlayer(state, targetId);
   const oneWindow = state.oneWindow;
-  const pendingCall = state.pendingOneCall?.playerId === targetId;
-  const catchDeadline = oneWindow ? Math.max(oneWindow.deadline, pendingCall ? state.pendingOneCall!.resolvesAt : oneWindow.deadline) : 0;
+  const pendingCall = state.pendingOneCall?.playerId === targetId ? state.pendingOneCall : undefined;
+  const catchDeadline = oneWindow ? Math.max(oneWindow.deadline, pendingCall?.resolvesAt ?? 0) : 0;
   const now = Date.now();
+  const effectiveAt = now - uplinkDelay(catcher);
 
   if (catcherId === targetId) {
     throw new GameError("catch_failed", "You cannot catch yourself.");
@@ -1419,11 +1518,42 @@ export function catchOne(state: GameStateInternal, catcherId: string, targetId: 
     !oneWindow ||
     oneWindow.playerId !== targetId ||
     now < oneWindow.opensAt ||
-    now > catchDeadline
+    now > catchDeadline ||
+    (pendingCall && effectiveAt >= pendingCall.effectiveAt)
   ) {
     throw new GameError("catch_failed", "That player cannot be caught now.");
   }
 
+  const rivalCatch = state.pendingOneCatch;
+  if (rivalCatch && rivalCatch.effectiveAt <= effectiveAt) {
+    return;
+  }
+  state.pendingOneCall = undefined;
+  state.pendingOneCatch = undefined;
+  const resolvesAt = claimSettlesAt(state, effectiveAt, catcherId, targetId);
+  if (resolvesAt > now) {
+    state.pendingOneCatch = { catcherId, targetId, effectiveAt, resolvesAt };
+    return;
+  }
+  finalizeCatch(state, catcher, target);
+}
+
+export function resolvePendingOneCatch(state: GameStateInternal): boolean {
+  const pending = state.pendingOneCatch;
+  if (!pending || Date.now() < pending.resolvesAt || state.pauseReason) {
+    return false;
+  }
+
+  state.pendingOneCatch = undefined;
+  const catcher = findPlayerFast(state, pending.catcherId);
+  const target = findPlayerFast(state, pending.targetId);
+  if (state.phase === "playing" && catcher && target?.hand.length === 1 && state.oneWindow?.playerId === target.id) {
+    finalizeCatch(state, catcher, target);
+  }
+  return true;
+}
+
+function finalizeCatch(state: GameStateInternal, catcher: PlayerState, target: PlayerState): void {
   // Closing the window is the double-catch guard; the caught player must NOT
   // be credited with a One call they never made.
   closeOneWindowForPlayer(state, target.id);
@@ -1452,7 +1582,7 @@ export function resolvePendingOneCall(state: GameStateInternal): boolean {
 // from its own clock. Expiring is silent: missing the call only costs cards
 // when another player actually catches it.
 export function expireOneWindow(state: GameStateInternal): boolean {
-  if (!state.oneWindow || Date.now() <= state.oneWindow.deadline || state.pendingOneCall?.playerId === state.oneWindow.playerId) {
+  if (!state.oneWindow || Date.now() <= state.oneWindow.deadline || hasPendingOneClaim(state, state.oneWindow.playerId)) {
     return false;
   }
 
@@ -1886,7 +2016,8 @@ function samePublicPlayerFields(prev: PublicPlayer, player: PlayerState): boolea
     prev.ping === player.ping &&
     prev.finishedRank === (player.finishedRank || undefined) &&
     Boolean(prev.chaosBusted) === Boolean(player.chaosBusted) &&
-    prev.team === player.team
+    prev.team === player.team &&
+    prev.isBot === player.isBot
   );
 }
 
@@ -2034,6 +2165,7 @@ export function captureBroadcastFrame(
       if (player.finishedRank) pub.finishedRank = player.finishedRank;
       if (player.chaosBusted) pub.chaosBusted = true;
       if (player.team !== undefined) pub.team = player.team;
+      if (player.isBot) pub.isBot = true;
       basePlayers[i] = pub;
     }
 
@@ -2830,7 +2962,10 @@ export function nextWakeAt(state: GameStateInternal, now = Date.now()): number |
   if (state.pendingOneCall && state.pendingOneCall.resolvesAt < earliest) earliest = state.pendingOneCall.resolvesAt;
 
   if (state.oneWindow) {
-    if (state.pendingOneCall?.playerId !== state.oneWindow.playerId) {
+    if (state.pendingOneCatch) {
+      if (state.pendingOneCatch.resolvesAt < earliest) earliest = state.pendingOneCatch.resolvesAt;
+    } else if (state.pendingOneCall?.playerId !== state.oneWindow.playerId) {
+      if (botOneActionDue(state, Number.POSITIVE_INFINITY) && state.botOnePlan!.at < earliest) earliest = state.botOnePlan!.at;
       const exp = state.oneWindow.deadline + 1;
       if (exp < earliest) earliest = exp;
     }
@@ -2911,7 +3046,7 @@ export function tickGame(state: GameStateInternal, now = Date.now()): boolean {
     now < state.turnDeadline
   ) {
     const active = findPlayerBySeatFast(state, state.currentSeat);
-    if (active && active.connected && !active.away && !active.finishedRank) {
+    if (active && !active.isBot && active.connected && !active.away && !active.finishedRank) {
       const players = state.players;
       let availableCount = 0;
       for (let i = 0; i < players.length; i += 1) {
@@ -2946,6 +3081,13 @@ export function tickGame(state: GameStateInternal, now = Date.now()): boolean {
   if (state.pendingOneCall && now >= state.pendingOneCall.resolvesAt) {
     if (resolvePendingOneCall(state)) changed = true;
   }
+  if (state.pendingOneCatch && now >= state.pendingOneCatch.resolvesAt) {
+    if (resolvePendingOneCatch(state)) changed = true;
+  }
+  if (botOneActionDue(state, now)) {
+    playBotOnePlan(state);
+    changed = true;
+  }
   if (state.oneWindow && now > state.oneWindow.deadline) {
     if (expireOneWindow(state)) changed = true;
   }
@@ -2965,7 +3107,7 @@ export function tickGame(state: GameStateInternal, now = Date.now()): boolean {
     now < state.turnDeadline
   ) {
     const active = findPlayerBySeatFast(state, state.currentSeat);
-    if (active && active.connected && !active.away && !active.finishedRank) {
+    if (active && !active.isBot && active.connected && !active.away && !active.finishedRank) {
       const players = state.players;
       let availableCount = 0;
       for (let i = 0; i < players.length; i += 1) {
@@ -2984,6 +3126,56 @@ export function tickGame(state: GameStateInternal, now = Date.now()): boolean {
   const timedOut = handleTurnTimeout(state);
   const autoPlayedAfterTimeout = resolveAutomatedTurns(state);
   return changed || autoPlayedBeforeTimeout || timedOut || autoPlayedAfterTimeout;
+}
+
+function botOneActionDue(state: GameStateInternal, now: number): boolean {
+  const plan = state.botOnePlan;
+  return Boolean(
+    plan &&
+      state.oneWindow &&
+      now >= plan.at &&
+      state.phase === "playing" &&
+      !state.pauseReason &&
+      !state.pendingOneCall &&
+      !state.pendingOneCatch &&
+      !state.pendingBatchPlay &&
+      !state.pendingFlip &&
+      !state.pendingDraw &&
+      !effectBlocksActions(state)
+  );
+}
+
+function playBotOnePlan(state: GameStateInternal): void {
+  const plan = state.botOnePlan!;
+  const ownerId = state.oneWindow!.playerId;
+  state.botOnePlan = undefined;
+  const bot = findPlayerFast(state, plan.botId);
+  // A plan that no longer fits (bot kicked, window past its end) is simply dropped.
+  if (!bot || bot.finishedRank || Date.now() > state.oneWindow!.deadline) return;
+  if (plan.kind === "call") callOne(state, bot.id, true);
+  else catchOne(state, bot.id, ownerId);
+}
+
+function planBotOne(state: GameStateInternal, owner: PlayerState, opensAt: number): GameStateInternal["botOnePlan"] {
+  const between = ([min, max]: readonly [number, number]): number => opensAt + min + Math.floor(Math.random() * (max - min));
+  if (owner.isBot) {
+    return { botId: owner.id, kind: "call", at: between(BOT_CALL_DELAY_MS) };
+  }
+  const catchers = state.players.filter(
+    (player) => player.isBot && !player.finishedRank && !(state.settings.teamsEnabled && player.team === owner.team)
+  );
+  if (catchers.length === 0 || Math.random() >= BOT_CATCH_CHANCE) return undefined;
+  const bot = catchers[Math.floor(Math.random() * catchers.length)]!;
+  return { botId: bot.id, kind: "catch", at: between(BOT_CATCH_DELAY_MS) };
+}
+
+export function ensureCanChat(state: GameStateInternal, playerId: string): PlayerState {
+  const player = findPlayer(state, playerId);
+  ensurePlayerInteractive(player);
+  if (state.phase !== "roundEnd" && state.phase !== "gameEnd") {
+    throw new GameError("chat_closed", "Chat opens when the round is over.");
+  }
+  return player;
 }
 
 export function ensureCanEmote(state: GameStateInternal, playerId: string): void {
@@ -3005,7 +3197,7 @@ export function resolveAutomatedTurns(state: GameStateInternal): boolean {
   const limit = state.players.length * 2 + 5;
 
   for (let count = 0; count < limit; count += 1) {
-    if (state.phase !== "playing" || state.pendingOneCall) {
+    if (state.phase !== "playing" || state.pendingOneCall || state.pendingOneCatch) {
       return changed;
     }
 
@@ -3076,8 +3268,8 @@ export function resolveAutomatedTurns(state: GameStateInternal): boolean {
         return true;
       }
 
-      const stackCardId = state.settings.absentPlayerAction === "autoplay" ? autoStackCardId(state, player, state.pendingStack) : undefined;
-      if (stackCardId && state.settings.absentPlayerAction === "autoplay") {
+      const stackCardId = autoPlaysCards(state, player) ? autoStackCardId(state, player, state.pendingStack) : undefined;
+      if (stackCardId) {
         const stackCard = player.hand.find((item) => item.id === stackCardId)!;
         const declaredColor = needsDeclaredColor(stackCard) ? chooseAutoColor(state, player, stackCardId) : undefined;
         playCard(state, player.id, stackCardId, declaredColor, true);
@@ -3097,10 +3289,10 @@ export function resolveAutomatedTurns(state: GameStateInternal): boolean {
       return true;
     }
 
-    if (state.settings.absentPlayerAction === "draw") {
-      autoDrawTurn(state, player);
-    } else {
+    if (autoPlaysCards(state, player)) {
       autoPlayTurn(state, player);
+    } else {
+      autoDrawTurn(state, player);
     }
     changed = true;
   }
@@ -3740,6 +3932,11 @@ export function chooseChaosCard(state: GameStateInternal, playerId: string, card
   resolveChaosCardChoice(state, pending, cardId);
 }
 
+/** A bot takes the timeout's default pick, only without the wait. */
+function choiceMs(chooser: PlayerState): number {
+  return chooser.isBot ? BOT_CHOICE_MS : CHAOS_CHOICE_MS;
+}
+
 function beginChaosTargetChoice(state: GameStateInternal, pending: PendingChaosInternal, now: number): void {
   const actor = findPlayer(state, pending.actorId);
   const eligibleTargetIds = activePlayers(state)
@@ -3755,7 +3952,7 @@ function beginChaosTargetChoice(state: GameStateInternal, pending: PendingChaosI
   pending.eligibleTargetIds = eligibleTargetIds;
   delete pending.targetId;
   pending.startsAt = now;
-  pending.resolvesAt = now + CHAOS_CHOICE_MS;
+  pending.resolvesAt = now + choiceMs(actor);
   state.currentSeat = actor.seat;
   state.turnDeadline = pending.resolvesAt;
   emitChaosPresentation(state, pending.kind, "chooseTarget", actor.id, pending.id, now, pending.resolvesAt);
@@ -3777,7 +3974,7 @@ function beginChaosCardChoice(state: GameStateInternal, pending: PendingChaosInt
   pending.phase = "chooseCard";
   pending.chooserId = pending.kind === "steal" ? actor.id : target.id;
   pending.startsAt = now;
-  pending.resolvesAt = now + CHAOS_CHOICE_MS;
+  pending.resolvesAt = now + choiceMs(pending.kind === "steal" ? actor : target);
   state.currentSeat = pending.kind === "favor" ? target.seat : actor.seat;
   state.turnDeadline = pending.resolvesAt;
   emitChaosPresentation(state, pending.kind, "chooseCard", actor.id, pending.id, now, pending.resolvesAt, { targetIds: [target.id] });
@@ -4411,11 +4608,11 @@ function updateOneWindowAfterPlay(state: GameStateInternal, player: PlayerState)
   }
 
   if (player.hand.length === 1) {
-    // Compute a per-round delay so the highest-ping player still receives the
-    // snapshot before the window opens. Using RTT/2 (one-way latency) + buffer
-    // ensures every client has the data in hand when opensAt fires.
+    // Compute a per-round delay so the highest-ping player, the owner included,
+    // still receives the snapshot before the window opens. Using RTT/2 (one-way
+    // latency) + buffer ensures every client has the data in hand when opensAt fires.
     const activePings = state.players
-      .filter((p) => p.connected && !p.away && p.id !== player.id)
+      .filter((p) => p.connected && !p.away)
       .map((p) => leadPing(p.ping));
     const maxPing = Math.max(...activePings, 0);
     const networkDelay = Math.max(Math.ceil(maxPing / 2) + ONE_DELAY_EXTRA_MS, MIN_ONE_DELAY_MS);
@@ -4428,6 +4625,7 @@ function updateOneWindowAfterPlay(state: GameStateInternal, player: PlayerState)
       opensAt,
       deadline: opensAt + ONE_CALL_WINDOW_MS
     };
+    state.botOnePlan = planBotOne(state, player, opensAt);
   } else {
     player.calledOne = false;
     closeOneWindowForPlayer(state, player.id);
@@ -4489,7 +4687,7 @@ function startHandSwap(state: GameStateInternal, actor: PlayerState, value: Card
     actorId: actor.id,
     eligibleTargetIds: targets.map((target) => target.id),
     startsAt: now,
-    resolvesAt: now + CHAOS_CHOICE_MS
+    resolvesAt: now + choiceMs(actor)
   };
   state.turnDeadline = state.pendingHandSwap.resolvesAt;
   state.autoPlayPendingAt = undefined;
@@ -4705,6 +4903,7 @@ function maybeCompleteLastStandRound(state: GameStateInternal): boolean {
   state.pendingFlip = undefined;
   state.oneWindow = undefined;
   state.pendingOneCall = undefined;
+  state.pendingOneCatch = undefined;
   state.pauseReason = undefined;
   return true;
 }
@@ -4792,6 +4991,7 @@ function completeRound(state: GameStateInternal, winnerId: string): void {
   state.pendingFlip = undefined;
   state.oneWindow = undefined;
   state.pendingOneCall = undefined;
+  state.pendingOneCatch = undefined;
   state.pauseReason = undefined;
   pushLog(state, "round", `${winner.nickname} won the round with ${score} points.`, {
     kind: "roundEnd",
@@ -4827,6 +5027,13 @@ function closeOneWindowForPlayer(state: GameStateInternal, playerId: string): vo
   if (state.pendingOneCall?.playerId === playerId) {
     state.pendingOneCall = undefined;
   }
+  if (state.pendingOneCatch?.targetId === playerId) {
+    state.pendingOneCatch = undefined;
+  }
+}
+
+function hasPendingOneClaim(state: GameStateInternal, ownerId: string): boolean {
+  return state.pendingOneCall?.playerId === ownerId || state.pendingOneCatch?.targetId === ownerId;
 }
 
 function ensureNoActiveOneWindow(state: GameStateInternal): void {
@@ -4843,7 +5050,7 @@ function hasActiveOneWindow(state: GameStateInternal): boolean {
     return false;
   }
 
-  if (Date.now() > active.deadline && state.pendingOneCall?.playerId !== active.playerId) {
+  if (Date.now() > active.deadline && !hasPendingOneClaim(state, active.playerId)) {
     closeOneWindowForPlayer(state, active.playerId);
     return false;
   }
@@ -4985,7 +5192,7 @@ function queueColorHunt(
   requiredMatches: number,
   continuation: DrawContinuation
 ): void {
-  const automatic = !player.connected || player.away;
+  const automatic = player.isBot || !player.connected || player.away;
   startPendingDraw(state, {
     playerId: player.id,
     reason: "colorHunt",
@@ -5303,13 +5510,13 @@ function syncRoundDealer(state: GameStateInternal): boolean {
   }
 
   const current = deal.dealerPlayerId ? state.players.find((player) => player.id === deal.dealerPlayerId) : undefined;
-  if (current && isAvailablePlayer(current)) {
+  if (current && canDeal(current)) {
     return false;
   }
 
   const replacement =
-    state.players.find((player) => player.isHost && isAvailablePlayer(player)) ??
-    sortedPlayers(state).find(isAvailablePlayer);
+    state.players.find((player) => player.isHost && canDeal(player)) ??
+    sortedPlayers(state).find(canDeal);
   const nextId = replacement?.id;
   if (nextId === deal.dealerPlayerId) {
     return false;
@@ -5467,14 +5674,17 @@ function advanceTurn(state: GameStateInternal, skippedPlayers = 0): void {
 function hasTwoAvailablePlayers(state: GameStateInternal): boolean {
   const players = state.players;
   let availableCount = 0;
+  let hasBot = false;
+  // Someone who already finished still watches the end of a round, so they keep the bots playing.
+  let personPresent = false;
   for (let i = 0; i < players.length; i += 1) {
     const player = players[i]!;
-    if (player.connected && !player.away && !player.finishedRank) {
-      availableCount += 1;
-      if (availableCount >= 2) return true;
-    }
+    if (player.isBot) hasBot = true;
+    if (!player.connected || player.away) continue;
+    if (!player.isBot) personPresent = true;
+    if (!player.finishedRank) availableCount += 1;
   }
-  return false;
+  return availableCount >= 2 && (personPresent || !hasBot);
 }
 
 function activePlayerCount(state: GameStateInternal): number {
@@ -5688,7 +5898,7 @@ function promoteWaitingPlayers(state: GameStateInternal): void {
 
   const waiting = state.viewers.filter((viewer) => viewer.role === "waiting" && viewer.connected);
   for (const viewer of waiting) {
-    if (state.players.length >= state.settings.maxPlayers) {
+    if (state.players.length >= state.settings.maxPlayers && !dropLastBot(state)) {
       return;
     }
 
@@ -5741,6 +5951,7 @@ function rebindPlayerSession(state: GameStateInternal, oldId: string, newId: str
   swap(state.pendingChallenge, "offenderId", "challengerId");
   swap(state.oneWindow, "playerId");
   swap(state.pendingOneCall, "playerId");
+  swap(state.pendingOneCatch, "catcherId", "targetId");
   swap(state.pendingStack, "targetPlayerId", "offenderId", "roundWinnerId");
   swap(state.pendingBatchPlay, "playerId");
   swap(state.pendingFlip, "playerId");
@@ -5875,7 +6086,12 @@ function syncAbsentAutomation(state: GameStateInternal, player: PlayerState): vo
   player.autoPlay = (!player.connected || player.away) && state.settings.absentPlayerAction !== "none";
 }
 
+function autoPlaysCards(state: GameStateInternal, player: PlayerState): boolean {
+  return Boolean(player.isBot) || state.settings.absentPlayerAction === "autoplay";
+}
+
 function isAutoControllable(state: GameStateInternal, player: PlayerState): boolean {
+  if (player.isBot) return !player.finishedRank;
   return state.settings.absentPlayerAction !== "none" && player.autoPlay && !player.finishedRank && (!player.connected || player.away);
 }
 
@@ -5904,7 +6120,7 @@ function autoDrawTurn(state: GameStateInternal, player: PlayerState): void {
   }
 
   player.drawnCardId = undefined;
-  pushLog(state, "draw", `${player.nickname} auto-passed ${autoPlayReason(player)}.`);
+  pushLog(state, "draw", `${player.nickname} ${player.isBot ? "passed after drawing" : `auto-passed ${autoPlayReason(player)}`}.`);
   advanceTurn(state);
 }
 
@@ -5939,7 +6155,7 @@ function autoPlayTurn(state: GameStateInternal, player: PlayerState): void {
   }
 
   player.drawnCardId = undefined;
-  pushLog(state, "draw", `${player.nickname} auto-passed ${autoPlayReason(player)}.`);
+  pushLog(state, "draw", `${player.nickname} ${player.isBot ? "passed after drawing" : `auto-passed ${autoPlayReason(player)}`}.`);
   advanceTurn(state);
 }
 
@@ -6051,7 +6267,8 @@ export function handOverHost(state: GameStateInternal, leavingId: string): boole
   if (!host || host.id !== leavingId || host.connected) {
     return false;
   }
-  const heir = state.players.find((player) => player.connected && !player.away) ?? state.players.find((player) => player.connected);
+  const people = state.players.filter((player) => !player.isBot);
+  const heir = people.find((player) => player.connected && !player.away) ?? people.find((player) => player.connected);
   if (!heir) {
     return false;
   }
@@ -6071,7 +6288,8 @@ function assignHost(state: GameStateInternal): void {
     player.isHost = false;
   }
 
-  const nextHost = state.players.find((player) => player.connected && !player.away) ?? state.players.find((player) => player.connected) ?? state.players[0];
+  const people = state.players.filter((player) => !player.isBot);
+  const nextHost = people.find((player) => player.connected && !player.away) ?? people.find((player) => player.connected) ?? people[0];
   if (nextHost) {
     nextHost.isHost = true;
     pushLog(state, "room", `${nextHost.nickname} is now the host.`);
@@ -6193,6 +6411,11 @@ function isAvailablePlayer(player: PlayerState): boolean {
   return player.connected && !player.away && !player.finishedRank;
 }
 
+/** Dealing by hand is a person's job; a bot dealer would only run into the inactivity timer. */
+function canDeal(player: PlayerState): boolean {
+  return isAvailablePlayer(player) && !player.isBot;
+}
+
 function nextAvailableSeatAfter(state: GameStateInternal, seat: number): number {
   const players = availablePlayers(state);
   if (players.length === 0) {
@@ -6235,6 +6458,9 @@ function ensureNoPendingChallenge(state: GameStateInternal): void {
 }
 
 function ensureNoPendingOneCall(state: GameStateInternal): void {
+  if (state.pendingOneCatch) {
+    throw new GameError("one_call_pending", "A Catch is still being resolved.");
+  }
   const pending = state.pendingOneCall;
   if (!pending) {
     return;

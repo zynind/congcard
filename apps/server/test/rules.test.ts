@@ -1305,7 +1305,7 @@ describe("standard mode", () => {
     expect(state.oneWindow).toBeUndefined();
   });
 
-  it("lets a catch beat a pending One call during arbitration", () => {
+  it("keeps a One call that was pressed before the catch", () => {
     const state = controlledGame();
     state.players[0]!.hand = [card("red-1", "red", 1), card("blue-2", "blue", 2)];
 
@@ -1313,13 +1313,12 @@ describe("standard mode", () => {
     state.oneWindow!.opensAt = Date.now() - 1;
     state.oneWindow!.deadline = Date.now() + 1000;
     callOne(state, "p1");
-    catchOne(state, "p2", "p1");
-    settlePendingDraw(state);
+    expect(() => catchOne(state, "p2", "p1")).toThrow("cannot be caught");
 
-    expect(state.players[0]!.hand).toHaveLength(3);
-    expect(state.players[0]!.calledOne).toBe(false);
-    expect(state.pendingOneCall).toBeUndefined();
-    expect(state.oneWindow).toBeUndefined();
+    state.pendingOneCall!.resolvesAt = Date.now() - 1;
+    expect(resolvePendingOneCall(state)).toBe(true);
+    expect(state.players[0]!.hand).toHaveLength(1);
+    expect(state.players[0]!.calledOne).toBe(true);
   });
 
   it("blocks turn actions while a One call is still being arbitrated", () => {

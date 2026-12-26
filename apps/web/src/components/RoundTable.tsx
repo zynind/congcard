@@ -37,9 +37,14 @@ interface RoundTableProps {
 // clockwise, so direction === 1 visually travels clockwise around the table.
 function seatPosition(index: number, total: number): { left: string; top: string } {
   const theta = (Math.PI / 180) * (90 + (index * 360) / total);
+  const sin = Math.sin(theta);
+  // A crowded table would stack the seats at its left and right ends, so they move apart there.
+  const y = total > 8 ? Math.sign(sin) * Math.abs(sin) ** 0.8 : sin;
+  // The same ellipse as the middle of the rim (see .table-rim's insets below),
+  // so every seat sits on the table's edge; the clamp keeps seats whole on short boards.
   return {
-    left: `${50 + 39 * Math.cos(theta)}%`,
-    top: `${50 + 36 * Math.sin(theta)}%`
+    left: `${50 + 45 * Math.cos(theta)}%`,
+    top: `clamp(66px, ${(50 + 39.5 * y).toFixed(2)}%, calc(100% - 66px))`
   };
 }
 
@@ -258,7 +263,7 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
         className="absolute inset-y-0 left-1/2 max-w-full -translate-x-1/2"
         style={{ aspectRatio: "2.05 / 1" }}
       >
-        <div ref={anchorRef("table")} className="table-rim absolute inset-x-1 inset-y-8 md:inset-x-10 md:inset-y-6">
+        <div ref={anchorRef("table")} className="table-rim absolute inset-x-[4.2%] inset-y-[9%]">
           <div className="table-felt">
             <DirectionRing direction={snapshot.direction} />
           </div>
