@@ -144,9 +144,9 @@ export const PlayerSeat = memo(function PlayerSeat({
         {player.connected ? <PingBadge ping={player.ping} playerId={player.id} /> : null}
       </div>
 
-      <div className="mt-0.5 flex items-center justify-center gap-1.5">
+      <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-1.5">
         <CardCountChip count={player.cardCount} label={t("board.cards", { count: player.cardCount })} oppositeHand={player.oppositeHand} />
-        <span className="text-[10px] font-bold text-[var(--muted)]">{t("board.points", { score: player.score })}</span>
+        <span className="whitespace-nowrap text-[10px] font-bold text-[var(--muted)]">{t("board.points", { score: player.score })}</span>
       </div>
 
       {finished ? (

@@ -130,15 +130,23 @@
     "graphicsHigh": "Tinggi",
     "graphicsLow": "Rendah",
     "graphicsAuto": "Terdeteksi otomatis berdasarkan perangkat",
-      "start": "Mulai permainan",
-      "needPlayers": "Butuh minimal 2 pemain",
-      "modeComingSoon": "Segera Hadir",
+    "start": "Mulai permainan",
+    "needPlayers": "Butuh minimal 2 pemain",
+    "modeComingSoon": "Segera Hadir",
     "copyCode": "Salin kode",
     "copyLink": "Salin link",
     "copied": "Tersalin!",
     "waitingHost": "Menunggu host memulai...",
     "allowMidGameJoin": "Izinkan gabung ronde berikutnya",
-    "allowMidGameJoinHint": "Pengguna terlambat bisa menonton sekarang dan mendapat kursi saat ronde berikutnya mulai."
+    "allowMidGameJoinHint": "Pengguna terlambat bisa menonton sekarang dan mendapat kursi saat ronde berikutnya mulai.",
+    "addBot": "Tambah bot",
+    "botLabel": "Bot",
+    "botHint": "Bot bermain sendiri. Teman yang masuk ke ruangan penuh akan menggantikan kursi bot.",
+    "pointer": "Perangkat penunjuk",
+    "pointerHint": "Dengan trackpad, tombol SATU dan Tangkap muncul di dekat kursor.",
+    "pointerAuto": "Otomatis",
+    "pointerMouse": "Mouse",
+    "pointerTrackpad": "Trackpad"
   },
   "board": {
     "tableTools": "Peralatan meja",
@@ -489,7 +497,8 @@
     "teamsNeedFour": "Tim membutuhkan tepat 4 pemain.",
     "teamsUnbalanced": "Tim harus 2 lawan 2.",
     "kickLockedTeams": "Pemain tidak dapat dikeluarkan selama permainan tim.",
-    "cannotCatchPartner": "Kamu tidak dapat menangkap rekan setimmu."
+    "cannotCatchPartner": "Kamu tidak dapat menangkap rekan setimmu.",
+    "chatClosed": "Obrolan terbuka setelah ronde selesai."
   },
   "challenge": {
     "title": "Tantangan Wild +4",
@@ -669,5 +678,12 @@
       "nuke": "Memulai countdown. Wild dan kartu Chaos diblokir; pemain aktif saat ledakan menerima kartu countdown",
       "mime": "Ambil kartu apapun dari tumpukan discard"
     }
+  },
+  "chat": {
+    "title": "Obrolan",
+    "placeholder": "Tulis pesan...",
+    "send": "Kirim",
+    "empty": "Sapa teman semejamu.",
+    "remaining": "Sisa {count} karakter"
   }
 }

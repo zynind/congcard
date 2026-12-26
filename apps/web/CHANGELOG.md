@@ -6,12 +6,17 @@ The protocol changed. Release the backend and the frontend together.
 
 ### Added
 
+- "Add bot" in the lobby and a chat box on the round results.
+- Mouse or trackpad detection, with a manual choice in the lobby. With a trackpad, One and Catch appear next to the cursor.
 - 0-7 mode, deflect rule, and 2v2 teams in the lobby, board, rules, cards, and round results.
 - Quick reactions shown next to a player's seat.
 - Lazily loaded 3D table with stacked piles, flying cards, and landing chips, plus a flat fallback.
 
 ### Changed
 
+- One and Catch react to the press instead of the release, and a played card lifts at once.
+- The table is wider, and every seat sits whole on its rim. Cards that cannot be played stay solid.
+- The server clock includes the travel time of a packet, so timed windows open together for near and far players.
 - Draw cards that would pass a penalty to the player who already went out are no longer offered.
 - Avatars are static SVG files, and zod is no longer part of the client bundle.
 - Waiting for a turn costs a fraction of the CPU it did: glows, the card shine, and the pulsing ring only move layers and fade them, and clocks wake a component when something changes instead of 4 to 20 times a second.
@@ -25,6 +30,8 @@ The protocol changed. Release the backend and the frontend together.
 
 ### Fixed
 
+- One and Catch could sit under the table tools or wait for an animation, which cost Safari players the penalty.
+- The 3D table no longer turns flat at a steady 30 frames per second, the cap of Safari in Low Power Mode.
 - Garbled trophy symbol in the Last Stand results.
 - The turn banner no longer covers an effect that is still resolving, and an unseen announcement no longer plays again on the next turn.
 - The jump-in shortcut stays off while a challenge is open.

@@ -652,6 +652,10 @@ function animateFlightElement(
       ]
     : [{ ...start, easing: QUAD_OUT }, { transform: pose(endX, endY, 0, 1), opacity: 0 }];
 
+  // Only the animation shows the element. Safari can paint a frame before it has
+  // started one, and that frame must not show a card in the corner of the screen.
+  el.style.opacity = "0";
+  el.style.transform = start.transform;
   // Filling both ways keeps the card at its start while it waits for its turn.
   const animation = el.animate(keyframes, { delay: (flight.delay ?? 0) * 1000, duration: total * 1000, fill: "both" });
   animation.onfinish = () => {

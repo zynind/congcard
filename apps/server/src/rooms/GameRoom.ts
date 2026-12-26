@@ -1,7 +1,8 @@
 import { Client, Room } from "@colyseus/core";
-import { EMOTE_COOLDOWN_MS, type EmoteMessage } from "@congcard/shared/protocol";
+import { CHAT_COOLDOWN_MS, EMOTE_COOLDOWN_MS, type ChatMessage, type EmoteMessage } from "@congcard/shared/protocol";
 import {
   challengeSchema,
+  chatSchema,
   chooseChaosCardSchema,
   chooseChaosTargetSchema,
   chooseColorDrawSchema,
@@ -20,6 +21,7 @@ import {
 } from "@congcard/shared/schemas";
 import { config } from "../config.js";
 import {
+  addBot,
   addPlayer,
   autoDealRound,
   beginManualDeal,
@@ -36,6 +38,7 @@ import {
   drawCard,
   drawColorCard,
   dealRoundCard,
+  ensureCanChat,
   ensureCanEmote,
   GameError,
   handOverHost,
@@ -92,6 +95,8 @@ export class GameRoom extends Room {
   private readonly deltaClients = new Set<string>();
   private readonly clientSyncedFrame = new Map<string, number>();
   private readonly lastEmoteAt = new Map<string, number>();
+  private readonly lastChatAt = new Map<string, number>();
+  private chatSeq = 0;
   private frameSeq = 0;
   private prevFrame: BroadcastFrame | null = null;
   private nextTickHandle: { clear(): void } | null = null;
@@ -134,6 +139,11 @@ export class GameRoom extends Room {
     this.onMessage("room.setTeam", (client, message) => this.safe(client, () => {
       const payload = setTeamSchema.parse(message);
       setTeam(this.game, client.sessionId, payload.team);
+      this.broadcastState();
+    }));
+
+    this.onMessage("room.addBot", (client) => this.safe(client, () => {
+      addBot(this.game, client.sessionId);
       this.broadcastState();
     }));
 
@@ -269,6 +279,19 @@ export class GameRoom extends Room {
       }
     }));
 
+    this.onMessage("chat.send", (client, message) => this.safe(client, () => {
+      const { text } = chatSchema.parse(message);
+      const player = ensureCanChat(this.game, client.sessionId);
+      const now = Date.now();
+      if (now - (this.lastChatAt.get(client.sessionId) ?? 0) < CHAT_COOLDOWN_MS) {
+        throw new GameError("rate_limited", "Too many messages. Slow down.");
+      }
+      this.lastChatAt.set(client.sessionId, now);
+      this.chatSeq += 1;
+      const chat: ChatMessage = { id: this.chatSeq, playerId: player.id, nickname: player.nickname, text };
+      this.broadcast("chat.message", chat);
+    }));
+
     this.onMessage("room.ping", (client, message) => {
       // Silently drop floods: an abusive client must not be able to amplify
       // pings into snapshot fan-out. Legitimate pings (~1/s) are well under cap.
@@ -335,6 +358,7 @@ export class GameRoom extends Room {
   onLeave(client: Client): void {
     this.clientRateBuckets.delete(client.sessionId);
     this.lastEmoteAt.delete(client.sessionId);
+    this.lastChatAt.delete(client.sessionId);
     this.deltaClients.delete(client.sessionId);
     this.clientSyncedFrame.delete(client.sessionId);
     if (this.game.viewers.some((item) => item.id === client.sessionId)) {

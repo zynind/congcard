@@ -12,7 +12,9 @@ export default defineConfig({
     trace: "retain-on-failure"
   },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } }
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    // Safari shows the timed One and Catch buttons through a different engine, so they are checked there too.
+    { name: "webkit", testMatch: /one-window\.spec\.ts/, use: { ...devices["Desktop Safari"] } }
   ],
   webServer: [
     {

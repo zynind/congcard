@@ -81,6 +81,7 @@ const K_AUTO_PLAY = fixKey("autoPlay");
 const K_MISSED = fixKey("missedDisconnectedTurns");
 const K_PING = fixKey("ping");
 const K_TEAM = fixKey("team");
+const K_IS_BOT = fixKey("isBot");
 const K_FINISHED_RANK = fixKey("finishedRank");
 const K_CHAOS_BUSTED = fixKey("chaosBusted");
 const K_OPPOSITE_HAND = fixKey("oppositeHand");
@@ -466,6 +467,7 @@ function writePublicPlayer(w: MpWriter, p: PublicPlayer, includeOpposite: boolea
   if (p.finishedRank !== undefined) count += 1;
   if (p.chaosBusted !== undefined) count += 1;
   if (p.team !== undefined) count += 1;
+  if (p.isBot !== undefined) count += 1;
   const opp = includeOpposite ? p.oppositeHand : undefined;
   if (opp !== undefined) count += 1;
   w.mapHeader(count);
@@ -486,6 +488,7 @@ function writePublicPlayer(w: MpWriter, p: PublicPlayer, includeOpposite: boolea
   if (p.finishedRank !== undefined) { w.raw(K_FINISHED_RANK); w.num(p.finishedRank); }
   if (p.chaosBusted !== undefined) { w.raw(K_CHAOS_BUSTED); w.bool(p.chaosBusted); }
   if (p.team !== undefined) { w.raw(K_TEAM); w.num(p.team); }
+  if (p.isBot !== undefined) { w.raw(K_IS_BOT); w.bool(p.isBot); }
   if (opp !== undefined) { w.raw(K_OPPOSITE_HAND); writeOpponentHand(w, opp); }
 }
 

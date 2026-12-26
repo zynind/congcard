@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { applySnapshotDelta, EMOTE_IDS, type EmoteId, type EmoteMessage, type GameSnapshot, type GameSnapshotDelta, type PlayerDelta } from "@congcard/shared/protocol";
+import { applySnapshotDelta, EMOTE_IDS, type ChatMessage, type EmoteId, type EmoteMessage, type GameSnapshot, type GameSnapshotDelta, type PlayerDelta } from "@congcard/shared/protocol";
 import { diffSnapshots, eventActionLockMs, isVisibleUiEvent, type UiEvent } from "./events";
 import { playUiEventSounds, stopNukeCountdownAudio } from "./sound";
 
@@ -27,6 +27,8 @@ interface RoomStore {
   events: UiEvent[];
   /** Latest reaction per player id; entries remove themselves after REACTION_VISIBLE_MS. */
   reactions: Record<string, ActiveReaction>;
+  /** What was said after rounds in this room, oldest first. */
+  chat: ChatMessage[];
   error: RoomError | null;
   /** serverNow - Date.now(); add to local time to get server time. */
   clockOffset: number;
@@ -35,6 +37,9 @@ interface RoomStore {
   applyDelta: (delta: GameSnapshotDelta) => boolean;
   dismissEvent: (id: number) => void;
   showReaction: (message: EmoteMessage) => void;
+  addChat: (message: ChatMessage) => void;
+  /** Feeds a measured round trip into the server clock. */
+  noteRoundTrip: (ms: number) => void;
   setError: (message: string, code?: string) => void;
   reset: () => void;
 }
@@ -139,12 +144,18 @@ function extractPings(snapshot: GameSnapshot, prev: Record<string, number>): Rec
 
 const MAX_VISIBLE_EVENTS = 4;
 const CLOCK_OFFSET_WINDOW = 40;
+const ROUND_TRIP_WINDOW = 20;
+const MAX_ONE_WAY_MS = 200;
+const CLOCK_STEP_MS = 5;
+const MAX_CHAT_MESSAGES = 50;
 export const REACTION_VISIBLE_MS = 2_600;
 
 let nextErrorId = 0;
 let nextReactionId = 0;
 const reactionTimers = new Map<string, ReturnType<typeof setTimeout>>();
 let clockOffsetSamples: number[] = [];
+let roundTrips: number[] = [];
+let oneWayMs = 0;
 
 // serverNow is stamped when the snapshot is sent, so every sample reads
 // trueOffset minus that packet's delivery delay. Rebasing on each snapshot
@@ -152,6 +163,8 @@ let clockOffsetSamples: number[] = [];
 // sounds (fixed at receipt) drift apart from animations (compared against the
 // live clock). The least-delayed packet in the window — the max — is the
 // closest to the true offset, and it keeps the clock steady between spikes.
+// Even that packet travelled for a while; half the best round trip makes up for
+// it, so a One window opens at the same moment for near and far players.
 function stableClockOffset(serverNow: unknown, previous: number): number {
   if (typeof serverNow !== "number") {
     return previous;
@@ -161,7 +174,7 @@ function stableClockOffset(serverNow: unknown, previous: number): number {
   if (clockOffsetSamples.length > CLOCK_OFFSET_WINDOW) {
     clockOffsetSamples.shift();
   }
-  return Math.max(...clockOffsetSamples);
+  return Math.max(...clockOffsetSamples) + oneWayMs;
 }
 
 function chaosChainKey(event: UiEvent): string | undefined {
@@ -189,6 +202,7 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
   pings: {},
   events: [],
   reactions: {},
+  chat: [],
   error: null,
   clockOffset: 0,
   eventLockUntil: 0,
@@ -276,6 +290,17 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
       });
     }, REACTION_VISIBLE_MS));
   },
+  addChat: (message) => set((state) => ({ chat: [...state.chat, message].slice(-MAX_CHAT_MESSAGES) })),
+  noteRoundTrip: (ms) => {
+    if (!Number.isFinite(ms) || ms < 0) return;
+    roundTrips.push(ms);
+    if (roundTrips.length > ROUND_TRIP_WINDOW) roundTrips.shift();
+    const next = Math.min(MAX_ONE_WAY_MS, Math.min(...roundTrips) / 2);
+    // Small changes would only re-render the board.
+    if (clockOffsetSamples.length === 0 || Math.abs(next - oneWayMs) < CLOCK_STEP_MS) return;
+    oneWayMs = next;
+    set({ clockOffset: Math.max(...clockOffsetSamples) + oneWayMs });
+  },
   setError: (message, code) => {
     if (!message) {
       set({ error: null });
@@ -288,6 +313,8 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
   reset: () => {
     stopNukeCountdownAudio();
     clockOffsetSamples = [];
+    roundTrips = [];
+    oneWayMs = 0;
     for (const timer of reactionTimers.values()) clearTimeout(timer);
     reactionTimers.clear();
     set({
@@ -297,6 +324,7 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
       pings: {},
       events: [],
       reactions: {},
+      chat: [],
       error: null,
       clockOffset: 0,
       eventLockUntil: 0

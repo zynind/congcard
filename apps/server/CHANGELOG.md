@@ -6,6 +6,8 @@ The protocol changed. Release the backend and the frontend together.
 
 ### Added
 
+- Bots (`room.addBot`): the host fills seats, bots play and call or catch One at a human pace, and a person who joins a full room takes over a bot's seat. The game waits while no person is present.
+- `chat.send`: free text of up to 100 characters between rounds, cleaned by `normalizeChatText`, with a cooldown and no storage.
 - 0-7 mode: a 7 swaps hands with a chosen player, a 0 passes every hand along the turn direction.
 - Deflect house rule (`deflectEnabled`): a Skip or Reverse in the active color redirects a pending draw penalty.
 - 2v2 teams (`teamsEnabled`) for Standard, 0-7, and Flip, with alternating seats and shared round scores.
@@ -15,6 +17,7 @@ The protocol changed. Release the backend and the frontend together.
 
 ### Changed
 
+- One and Catch are ordered by when they were pressed, not by when they arrived: half of each player's ping is taken off, and a claim waits until an earlier press could still come in. A catch no longer beats a One call that was pressed first.
 - A draw card can no longer be stacked, batched, or jumped in when the penalty would reach the player who already played their last card.
 - Patched versions of zod, ws, nanoid, body-parser, qs, and proxy-addr.
 - The shared package is split into `protocol.ts` and `schemas.ts`, so clients can use the types without zod.

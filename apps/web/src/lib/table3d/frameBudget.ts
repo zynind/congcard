@@ -1,7 +1,8 @@
 export type FrameVerdict = "ok" | "reduce" | "give-up";
 
 export const FRAME_WINDOW = 40;
-export const SLOW_FRAME_MS = 28;
+/** Above the steady 33 ms of Safari in Low Power Mode, which is a cap and not a struggling GPU. */
+export const SLOW_FRAME_MS = 40;
 
 /** Watches consecutive animation frames: first asks for fewer pixels, then for the flat table. */
 export class FrameBudget {

@@ -148,6 +148,7 @@ describe("nextWakeAt scheduler spin-loop regressions", () => {
     };
     state.pendingOneCall = {
       playerId: activeId,
+      effectiveAt: Date.now(),
       resolvesAt: now + 800
     };
     expect(nextWakeAt(state, now)).toBe(now + 800);

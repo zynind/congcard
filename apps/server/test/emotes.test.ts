@@ -3,13 +3,14 @@ import { Server } from "@colyseus/core";
 import { ColyseusTestServer } from "@colyseus/testing";
 import { WebSocketTransport } from "@colyseus/ws-transport";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { EMOTE_COOLDOWN_MS, EMOTE_IDS, type EmoteMessage, type GameSnapshot, type RoomSettingsInput } from "@congcard/shared";
+import { CHAT_COOLDOWN_MS, EMOTE_COOLDOWN_MS, EMOTE_IDS, normalizeChatText, type ChatMessage, type EmoteMessage, type GameSnapshot, type RoomSettingsInput } from "@congcard/shared";
 import type { GameStateInternal } from "../src/engine/game.js";
 import { GameRoom } from "../src/rooms/GameRoom.js";
 
 interface TestClient {
   id: string;
   emotes: EmoteMessage[];
+  chats: ChatMessage[];
   errors: string[];
   states: GameSnapshot[];
   send: (type: string, payload?: unknown) => void;
@@ -38,12 +39,14 @@ async function join(room: GameRoom, nickname: string): Promise<TestClient> {
   const client: TestClient = {
     id: connection.sessionId,
     emotes: [],
+    chats: [],
     errors: [],
     states: [],
     send: (type, payload) => connection.send(type, payload),
     leave: () => connection.leave()
   };
   connection.onMessage("chat.emote", (message: EmoteMessage) => client.emotes.push(message));
+  connection.onMessage("chat.message", (message: ChatMessage) => client.chats.push(message));
   connection.onMessage("error", (message: { code: string }) => client.errors.push(message.code));
   connection.onMessage("state", (snapshot: GameSnapshot) => client.states.push(snapshot));
   return client;
@@ -151,6 +154,37 @@ describe("room messages", () => {
     });
     await settled(ava);
     expect(ava.emotes).toEqual([]);
+  });
+
+  it("opens chat only after a round, for seated players, within the limits", async () => {
+    const { room, game } = await openRoom();
+    const ava = await join(room, "Ava");
+    const ben = await join(room, "Ben");
+    ava.send("chat.send", { text: "too early" });
+    await vi.waitFor(() => expect(ava.errors).toEqual(["chat_closed"]));
+
+    game.phase = "roundEnd";
+    const wes = await join(room, "Wes");
+    ava.send("chat.send", { text: "  gg   semua <b>!</b> " });
+    const expected = [{ id: 1, playerId: ava.id, nickname: "Ava", text: "gg semua <b>!</b>" }];
+    await vi.waitFor(() => expect([ava.chats, ben.chats, wes.chats]).toEqual([expected, expected, expected]));
+
+    ava.send("chat.send", { text: "again" });
+    await vi.waitFor(() => expect(ava.errors.at(-1)).toBe("rate_limited"));
+    clockOffset += CHAT_COOLDOWN_MS;
+    for (const text of ["x".repeat(101), "   ", "\u200b\u202e", 7]) ava.send("chat.send", { text });
+    wes.send("chat.send", { text: "hi" });
+    await vi.waitFor(() => expect(wes.errors).toEqual(["player_not_found"]));
+    ava.send("chat.send", { text: "x".repeat(100) });
+    await vi.waitFor(() => expect(ben.chats).toHaveLength(2));
+  });
+
+  it("cleans chat text without breaking names, accents or emoji", () => {
+    expect(normalizeChatText("a\u202eb\nc")).toBe("ab c");
+    expect(normalizeChatText("e" + "\u0301".repeat(30))!.length).toBeLessThan(5);
+    expect(normalizeChatText("👨‍👩‍👧 mantap é")).toBe("👨‍👩‍👧 mantap é");
+    expect(normalizeChatText("😀".repeat(100))).not.toBeNull();
+    expect(normalizeChatText("😀".repeat(101))).toBeNull();
   });
 
   it("routes room.setTeam to the engine", async () => {

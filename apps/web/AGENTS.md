@@ -98,7 +98,7 @@ Run `bun run build` too when the change touches Next.js routing, config, package
 ## Security and operations
 
 - Do not commit secrets. Only `NEXT_PUBLIC_*` values belong in client-exposed environment variables, and `.env.example` should document them.
-- Do not add free-text chat or unescaped user-generated content without an explicit moderation/sanitization plan.
+- Free-text chat exists only between rounds: `normalizeChatText` cleans it on both ends, React escapes it, the server limits its rate, and nothing is stored. Do not add other user-generated content without an explicit moderation/sanitization plan.
 - Do not bypass server validation or persist private game state in local storage.
 - Treat reconnect tokens and room IDs carefully; avoid logging or exposing more than the UI needs.
 
