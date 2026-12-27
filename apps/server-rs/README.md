@@ -126,6 +126,22 @@ bun apps/server-rs/bench/run.ts --server both
 
 ### Results
 
-<!-- TODO: fill in from bench/run.ts, with machine, date and commit. -->
+MacBook Air M1 with 8 GB, macOS 27.3, 27 December 2026, Bun 1.5.0, production mode. Medians of three runs with a fresh process each. Memory is resident memory (RSS).
 
-Not measured yet.
+| | TypeScript | Rust | TypeScript / Rust |
+| --- | --- | --- | --- |
+| Idle: CPU, % of a core | 1.78 | 0 | |
+| Idle: memory, MB | 77.9 | 1.8 | 43 |
+| 1 room of 4: CPU, % of a core | 2.58 | 0.105 | 25 |
+| 1 room of 4: memory, MB | 105.6 | 3.1 | 34 |
+| 100 rooms of 4: CPU, % of a core | 14.8 | 5.96 | 2.5 |
+| 100 rooms of 4: memory, MB | 125.7 | 6.0 | 21 |
+| 100 rooms of 4: latency p50 / p99, ms | 0.35 / 18.2 | 0.26 / 0.69 | 1.3 / 26 |
+| `POST /rooms`: CPU per request, µs | 72.1 | 6.68 | 11 |
+| `GET /healthz`: CPU per request, µs | 8.46 | 4.78 | 1.8 |
+| Start until the first answer, ms | 146 | 10 | 15 |
+| Files to deploy, MB | 156 | 0.94 | 166 |
+
+With many rooms the kernel does most of the work: every client gets its own packet, whichever server sends it. In the run with 100 rooms both spent 1.3 s in the kernel, and 3.66 s against 0.46 s outside it.
+
+These numbers are from macOS. The hosted service runs on Linux, where the absolute values differ. [bench/RESULTS.md](bench/RESULTS.md) has all tables, and the experiments that did and did not help.
