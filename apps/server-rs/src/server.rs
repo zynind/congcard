@@ -36,6 +36,8 @@ pub struct Server {
     config: Config,
     poll: Poll,
     listener: Option<TcpListener>,
+    /// Clients are waiting that could not be accepted, for example because all file descriptors are taken.
+    accepts_later: bool,
     signals: UnixStream,
     cx: Context,
     rooms: HashMap<Id, Room>,
@@ -78,6 +80,7 @@ impl Server {
             config,
             poll,
             listener: Some(listener),
+            accepts_later: false,
             signals,
             rooms: HashMap::new(),
             codes: HashMap::new(),
@@ -151,7 +154,7 @@ impl Server {
             return Some(Duration::ZERO);
         }
         let room = self.timers.peek().map(|Reverse((due, _))| *due);
-        let sweep = (!self.cx.net.conns.is_empty()).then_some(self.swept + SWEEP_MS);
+        let sweep = (self.accepts_later || !self.cx.net.conns.is_empty()).then_some(self.swept + SWEEP_MS);
         let next = room.into_iter().chain(sweep).chain(self.stops_at).min()?;
         Some(Duration::from_millis(next.saturating_sub(clock()).max(0) as u64))
     }
@@ -161,6 +164,9 @@ impl Server {
         if now - self.swept >= SWEEP_MS || now < self.swept {
             self.swept = now;
             self.cx.net.sweep(now);
+            if self.accepts_later {
+                self.accept();
+            }
         }
         while let Some(Reverse((due, id))) = self.timers.peek().copied()
             && due <= now
@@ -226,7 +232,10 @@ impl Server {
             let mut stream = match listener.accept() {
                 Ok((stream, _)) => stream,
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(_) => return,
+                Err(error) => {
+                    self.accepts_later = error.kind() != io::ErrorKind::WouldBlock;
+                    return;
+                }
             };
             let _ = stream.set_nodelay(true);
             let entry = self.cx.net.conns.vacant_key();
