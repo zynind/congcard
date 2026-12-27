@@ -13,6 +13,7 @@ import {
   Bot,
   Check,
   Copy,
+  Crown,
   Eye,
   Gamepad2,
   Link2,
@@ -661,17 +662,16 @@ export function Lobby({
       <div className="surface lobby-players-panel">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="section-label">{t("room.title", { code })}</p>
             <h2 className="display mt-1 text-xl font-black">{t("lobby.players")}</h2>
           </div>
           <div className="lobby-actions">
             <button className="button secondary !min-h-9 !px-3 text-sm" onClick={() => copy("code")}>
               {copied === "code" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-              {copied === "code" ? t("lobby.copied") : `📋 ${t("lobby.copyCode")}`}
+              {copied === "code" ? t("lobby.copied") : t("lobby.copyCode")}
             </button>
             <button className="button secondary !min-h-9 !px-3 text-sm" onClick={() => copy("link")}>
               {copied === "link" ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
-              {copied === "link" ? t("lobby.copied") : `🔗 ${t("lobby.copyLink")}`}
+              {copied === "link" ? t("lobby.copied") : t("lobby.copyLink")}
             </button>
             <button className="button !min-h-9 !px-3 text-sm" disabled={me?.away} onClick={() => send("room.ready", { ready: !me?.ready })}>
               <Check size={16} aria-hidden="true" />
@@ -694,7 +694,7 @@ export function Lobby({
                   <div className="min-w-0">
                     <div className="truncate font-black">
                       {teamsOn && player.team !== undefined ? <><TeamBadge team={player.team} /> </> : null}
-                      {player.isHost ? "👑 " : ""}
+                      {player.isHost ? <Crown size={15} aria-label={t("lobby.host")} className="mr-1 inline text-[var(--gold)]" /> : null}
                       {player.nickname}
                       {player.id === snapshot.self?.id ? <span className="text-[var(--gold)]"> ★</span> : null}
                       {player.isBot ? <span className="bot-tag">{t("lobby.botLabel")}</span> : null}

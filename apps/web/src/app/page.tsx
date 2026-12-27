@@ -2,10 +2,8 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { LazyMotion, m as motion } from "framer-motion";
-import { DoorOpen, KeyRound, LoaderCircle, Sparkles, Users } from "lucide-react";
+import { ArrowRight, Crown, LoaderCircle, Plus, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { Card } from "@congcard/shared/protocol";
 import { AVATARS } from "@congcard/shared/protocol";
 import "@/styles/landing.css";
 import { createRoom, resolveRoom } from "@/lib/api";
@@ -13,19 +11,7 @@ import { afterFirstPaint } from "@/lib/idle";
 import { formatRoomCodeInput } from "@/lib/roomCode";
 import { safeGet, safeSet } from "@/lib/storage";
 import { AvatarGrid } from "@/components/AvatarGrid";
-import { CardView } from "@/components/CardView";
 import { LanguageToggle } from "@/components/LanguageToggle";
-
-const HERO_CARDS: Card[] = [
-  { id: "hero-red-7", color: "red", value: 7, deckIndex: 0 },
-  { id: "hero-yellow-skip", color: "yellow", value: "skip", deckIndex: 0 },
-  { id: "hero-wild", color: null, value: "wild", deckIndex: 0 },
-  { id: "hero-green-reverse", color: "green", value: "reverse", deckIndex: 0 },
-  { id: "hero-blue-2", color: "blue", value: 2, deckIndex: 0 }
-];
-
-// Only the hand of cards moves here, so the features may arrive after the first paint.
-const loadMotionFeatures = () => import("@/lib/motionFeatures").then((module) => module.default);
 
 export default function HomePage() {
   const t = useTranslations();
@@ -86,55 +72,19 @@ export default function HomePage() {
     <main className="landing-shell">
       <div className="app-shell">
         <header className="landing-nav">
-          <div className="brand-lockup">
-            <img src="/icon.svg" alt="" />
-            <strong>{t("common.appName")}</strong>
-          </div>
+          <div className="player-limit"><Users size={17} aria-hidden="true" />{t("landing.players")}</div>
           <LanguageToggle />
         </header>
 
         <section className="landing-stage">
           <div className="landing-copy">
-            <div className="section-label flex items-center gap-2">
-              <Sparkles size={14} aria-hidden="true" />
-              {t("common.appName")}
-            </div>
-            <h1 className="landing-title display">{t("landing.headline")}</h1>
-            <p className="landing-subtitle flex items-center gap-2">
-              <Users size={19} aria-hidden="true" />
-              {t("landing.subline")}
-            </p>
-
-            <LazyMotion features={loadMotionFeatures} strict>
-              <div className="hero-card-stage" aria-hidden="true">
-                <div className="flex">
-                  {HERO_CARDS.map((card, index) => {
-                    const center = (HERO_CARDS.length - 1) / 2;
-                    return (
-                      <motion.div
-                        key={card.id}
-                        className="-ml-8 first:ml-0"
-                        style={{ transformOrigin: "bottom center", zIndex: index }}
-                        animate={{
-                          y: Math.abs(index - center) * 9,
-                          rotate: (index - center) * 9
-                        }}
-                        whileHover={{ y: Math.abs(index - center) * 9 - 16, scale: 1.06 }}
-                        transition={{ type: "spring", stiffness: 260, damping: 20 }}
-                      >
-                        <CardView card={card} />
-                      </motion.div>
-                    );
-                  })}
-                </div>
-              </div>
-            </LazyMotion>
+            <img className="landing-deck" src="/table/deck.webp" width="1700" height="1280" alt="" fetchPriority="high" />
+            <div className="landing-crest" aria-hidden="true"><Crown strokeWidth={1.25} /></div>
+            <h1 className="landing-title">{t("common.appName")}</h1>
           </div>
 
-          <section className="landing-profile surface" aria-label={t("landing.nickname")}>
-            <p className="section-label">{t("landing.avatar")}</p>
-            <h2 className="landing-form-heading">{t("landing.create")}</h2>
-
+          <section className="landing-profile" aria-labelledby="profile-heading">
+            <h2 id="profile-heading" className="landing-form-heading">{t("landing.profile")}</h2>
             <div className="grid gap-4">
               <label className="grid gap-2">
                 <span className="text-sm font-bold text-[var(--text-soft)]">{t("landing.nickname")}</span>
@@ -154,14 +104,14 @@ export default function HomePage() {
 
               <form onSubmit={submitCreate}>
                 <button className="button flex w-full items-center justify-center gap-2" disabled={busy || !nickname.trim()}>
-                  {busy ? <LoaderCircle className="animate-spin" size={18} aria-hidden="true" /> : <DoorOpen size={18} aria-hidden="true" />}
+                  {busy ? <LoaderCircle className="animate-spin" size={18} aria-hidden="true" /> : <Plus size={19} aria-hidden="true" />}
                   {t("landing.create")}
                 </button>
               </form>
 
               <div className="flex items-center gap-3 text-xs font-black uppercase tracking-[0.14em] text-[var(--text-faint)]">
                 <span className="h-px flex-1 bg-[var(--border-soft)]" />
-                {t("landing.join")}
+                {t("landing.or")}
                 <span className="h-px flex-1 bg-[var(--border-soft)]" />
               </div>
 
@@ -173,7 +123,7 @@ export default function HomePage() {
                   maxLength={6}
                   value={roomCode}
                   onChange={(event) => setRoomCode(formatRoomCodeInput(event.target.value))}
-                  placeholder="ABC234"
+                  placeholder={t("landing.roomCode")}
                   inputMode="text"
                   autoComplete="off"
                 />
@@ -181,8 +131,8 @@ export default function HomePage() {
                   className="button secondary flex items-center justify-center gap-2"
                   disabled={busy || roomCode.trim().length < 6 || !nickname.trim()}
                 >
-                  <KeyRound size={18} aria-hidden="true" />
                   {t("landing.join")}
+                  <ArrowRight size={17} aria-hidden="true" />
                 </button>
               </form>
 

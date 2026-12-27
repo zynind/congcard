@@ -697,9 +697,9 @@
 }
 
 .opposite-mini-card:nth-child(1) { left: 0; }
-.opposite-mini-card:nth-child(2) { left: 6px; }
-.opposite-mini-card:nth-child(3) { left: 12px; }
-.opposite-mini-card:nth-child(4) { left: 18px; }
+.opposite-mini-card:nth-child(2) { left: 4px; }
+.opposite-mini-card:nth-child(3) { left: 8px; }
+.opposite-mini-card:nth-child(4) { left: 12px; }
 
 .opposite-mini-card .card-face {
   --card-width: 12px;
@@ -1650,10 +1650,7 @@ body.flip-dark .card-wild {
 }
 
 body.flip-dark .card-back {
-  background:
-    radial-gradient(circle at 50% 42%, rgba(143, 118, 255, 0.58), transparent 52%),
-    repeating-linear-gradient(135deg, #202342 0 10px, #12162e 10px 20px),
-    linear-gradient(180deg, #262a50, #0b0e22);
+  background-image: linear-gradient(#5739ce52, #5739ce52), url("/table/crest.svg");
 }
 
 @keyframes seat-glow-rest {

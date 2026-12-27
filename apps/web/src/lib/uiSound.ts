@@ -97,7 +97,7 @@ function sharedNoiseBuffer(ctx: AudioContext): AudioBuffer {
 }
 
 /** Short percussive noise burst (clap/snare-like). */
-export function noise(ctx: AudioContext, start: number, opts: { dur: number; gain?: number; lp?: number; hp?: number }): void {
+export function noise(ctx: AudioContext, start: number, opts: { dur: number; gain?: number; lp?: number; hp?: number; output?: AudioNode }): void {
   const { dur, gain = 0.3, lp = 6000, hp = 200 } = opts;
   const buf = sharedNoiseBuffer(ctx);
   const src = ctx.createBufferSource();
@@ -116,7 +116,7 @@ export function noise(ctx: AudioContext, start: number, opts: { dur: number; gai
   src.connect(hpF);
   hpF.connect(lpF);
   lpF.connect(g);
-  g.connect(sfxDestination());
+  g.connect(opts.output ?? sfxDestination());
   const maxOffset = Math.max(0, buf.duration - Math.min(dur, buf.duration));
   src.start(start, maxOffset > 0 ? Math.random() * maxOffset : 0, dur + 0.02);
 }

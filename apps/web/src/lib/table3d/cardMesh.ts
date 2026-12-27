@@ -15,7 +15,8 @@ import { cellOrigin } from "./atlasCells";
 import type { CardAtlas } from "./cardAtlas";
 import { buildOutline } from "./outline";
 
-export const CARD_CAPACITY = 128;
+// Allow ten seven-card fans, both piles and an entire deal in transit.
+export const CARD_CAPACITY = 192;
 
 const FRONT = 0;
 const BACK = 1;
@@ -35,11 +36,11 @@ void main() {
   vec3 toLamp = normalize(uLamp - world.xyz);
   vec3 toEye = normalize(cameraPosition - world.xyz);
   float lit = max(dot(n, toLamp), 0.0);
-  // Resting cards stay matte so their colours match the hand; a tilted card catches the lamp.
-  float tilted = clamp((1.0 - abs(n.z)) * 9.0, 0.0, 1.0);
-  float gloss = pow(max(dot(n, normalize(toLamp + toEye)), 0.0), 60.0) * tilted;
+  float fresnel = 0.035 + 0.965 * pow(1.0 - max(0.0, dot(n, toEye)), 5.0);
+  float gloss = pow(max(dot(n, normalize(toLamp + toEye)), 0.0), 45.0);
+  float light = aPart > 1.5 ? (0.43 + 0.46 * lit) * aLook.y : 0.61 + 0.48 * lit;
   vUv = (aPart < 0.5 ? aCells.xy : aCells.zw) + uv * uCellSize;
-  vLight = vec4(aPart, aPart > 1.5 ? (0.45 + 0.55 * lit) * aLook.y : 0.68 + 0.34 * lit, gloss * 0.09, aLook.x);
+  vLight = vec4(aPart, light, fresnel * (gloss * 1.25 + 0.13), aLook.x);
   gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
@@ -59,7 +60,7 @@ void main() {
 
 /** Unit card: 1 wide, 1.4 high, 1 thick; the instance matrix sets the real size. */
 function createCardGeometry(): BufferGeometry {
-  const outline = buildOutline({ cx: 0, cy: 0, halfWidth: 0.5, halfHeight: 0.7, radiusX: 0.16, radiusY: 0.16 }, 7);
+  const outline = buildOutline({ cx: 0, cy: 0, halfWidth: 0.5, halfHeight: 0.7, radiusX: 0.085, radiusY: 0.085 }, 7);
   const count = outline.count;
   const position: number[] = [];
   const normal: number[] = [];
@@ -176,7 +177,7 @@ export class CardMesh {
     });
     this.mesh = new InstancedMesh(geometry, material, CARD_CAPACITY);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
-    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = true;
     this.mesh.renderOrder = 2;
   }
 
@@ -215,6 +216,7 @@ export class CardMesh {
     this.mesh.count = this.used;
     this.mesh.visible = this.used > 0;
     if (this.used === 0) return;
+    this.mesh.computeBoundingSphere();
     this.mesh.instanceMatrix.clearUpdateRanges();
     this.mesh.instanceMatrix.addUpdateRange(0, this.used * 16);
     this.mesh.instanceMatrix.needsUpdate = true;

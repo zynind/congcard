@@ -28,8 +28,9 @@
     "wild": "Bebas"
   },
   "landing": {
-    "headline": "Adu kartu seru di ruangan privat bersama teman.",
-    "subline": "2–10 pemain · realtime · tanpa registrasi",
+    "players": "2–10 pemain",
+    "profile": "Profil pemain",
+    "or": "atau",
     "nickname": "Nama panggilan",
     "nicknamePlaceholder": "Nama panggilan",
     "avatar": "Avatar",

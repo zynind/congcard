@@ -6,8 +6,26 @@
 }
 
 .lobby-players-panel {
+  position: relative;
+  isolation: isolate;
   min-height: min(680px, calc(100dvh - 104px));
+  background: linear-gradient(155deg, #102a26, #071815);
+  overflow: hidden;
   padding: clamp(14px, 2vw, 20px);
+}
+
+.lobby-players-panel::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: url("/table/deck.webp") center bottom / 100% auto no-repeat;
+  mask-image: linear-gradient(transparent 32%, black);
+  opacity: .56;
+}
+
+.lobby-layout .display, .lobby-layout .settings-section > summary {
+  font-family: var(--font-body), sans-serif;
 }
 
 .lobby-actions button {
@@ -25,14 +43,32 @@
   gap: 12px;
   border: 1px solid var(--border-soft);
   border-radius: var(--radius-md);
-  background: rgba(0, 0, 0, 0.2);
+  background: #0b1d1be8;
   padding: 12px;
   transition: border-color var(--motion-base) ease, background-color var(--motion-base) ease;
 }
 
 .lobby-player-row.is-ready {
   border-color: rgba(83, 201, 129, 0.32);
-  background: rgba(31, 102, 60, 0.13);
+  background: #10352de8;
+}
+
+.lobby-player-row .button.danger {
+  background: #241d1d80;
+  box-shadow: none;
+  border: 1px solid #ff988747;
+  color: #ffb4a4;
+  text-shadow: none;
+  border-radius: 9px;
+  font-size: .84rem;
+}
+
+.lobby-player-row .button.danger:hover {
+  background: #602823;
+}
+
+.lobby-settings-panel.surface {
+  background-color: #0b1e1c;
 }
 
 .team-picker {
@@ -212,6 +248,10 @@
 @media (max-width: 860px) {
   .lobby-layout {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lobby-players-panel::before {
+    display: none;
   }
 
   .lobby-players-panel {

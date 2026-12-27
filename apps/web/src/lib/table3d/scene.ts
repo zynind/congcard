@@ -1,7 +1,12 @@
-import { Color, HemisphereLight, PerspectiveCamera, Scene, SpotLight, Vector3, WebGLRenderer } from "three";
+import {
+  ACESFilmicToneMapping, Color, DirectionalLight, EquirectangularReflectionMapping,
+  HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer
+} from "three";
+import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { anchorElement, onAnchorsChange } from "@/lib/anchors";
 import { CardAtlas } from "./cardAtlas";
 import { CardMesh, type CardPlacement } from "./cardMesh";
+import { paperImpact } from "./impact";
 import { faceKey } from "./faceKey";
 import { FrameBudget, pixelRatioFor } from "./frameBudget";
 import {
@@ -15,7 +20,6 @@ import {
   flightPose,
   landingPitch,
   smoothstep,
-  type CardPose,
   type FlightPath
 } from "./motion";
 import { resolveRadius, type TableBox } from "./outline";
@@ -23,7 +27,7 @@ import { GOLD_CHIPS, PENALTY_CHIPS, chipColors } from "./palette";
 import { ParticleMesh } from "./particleMesh";
 import { landingBurstCount, penaltyBurstCount } from "./particles";
 import { CARD_THICKNESS, DRAW_PILE_LAYERS, DiscardPile, drawPileLayers, pileOffset } from "./piles";
-import { createView, frustumPlanes, heightLimit, raiseToHeight, sizeAtHeight, type Point2, type TableView } from "./projection";
+import { createView, frustumPlanes, heightLimit, pixelToPlane, raiseToHeight, sizeAtHeight, type Point2, type TableView } from "./projection";
 import { hashText } from "./random";
 import { ShadowMesh } from "./shadowMesh";
 import { TableMesh, rimSize } from "./tableMesh";
@@ -69,6 +73,12 @@ interface PlannedBurst {
   at: number;
 }
 
+interface Fan extends Slot {
+  spin: number;
+  width: number;
+  count: number;
+}
+
 interface Slot {
   x: number;
   y: number;
@@ -80,7 +90,8 @@ const SEAT_SIZE = 0.56;
 const CARD_ASPECT = 1.4;
 const MIN_ARC = 18;
 const TRAIL_CHIPS = 3;
-const LAMP_COLOR = "#ffefd6";
+// Warm key and cool fill, approximating 3800 K and 8000 K.
+const LAMP_COLOR = "#ffdbab";
 
 export async function createTable3d(options: Table3dOptions): Promise<Table3d> {
   await fontsReady();
@@ -112,8 +123,9 @@ class TableScene3d implements Table3d {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera();
   private readonly lamp = new Vector3(0, 0, 900);
-  private readonly hemisphere = new HemisphereLight("#fdf6ea", "#3a2c20", 1.5);
-  private readonly spot = new SpotLight(LAMP_COLOR, 2.5, 0, 0.8, 0.9, 0);
+  private readonly hemisphere = new HemisphereLight("#d0e5ff", "#886441", 0.65);
+  private readonly keyLight = new DirectionalLight(LAMP_COLOR, 2.25);
+  private readonly rimLight = new DirectionalLight("#c8deff", 1.1);
   private readonly atlas: CardAtlas;
   private readonly cards: CardMesh;
   private readonly shadows = new ShadowMesh();
@@ -131,11 +143,11 @@ class TableScene3d implements Table3d {
   private pixelRatio = 1;
   private pixelRatioCap = Infinity;
   private box: TableBox | null = null;
-  private hostRect: DOMRect | null = null;
   private builtKey = "";
   private cardWidth = 0;
   private drawSlot: Slot | null = null;
   private discardSlot: Slot | null = null;
+  private readonly fans = new Map<string, Fan>();
 
   private state: TableState | null = null;
   private readonly discard = new DiscardPile();
@@ -143,6 +155,10 @@ class TableScene3d implements Table3d {
   private drawTop = "back";
   private drawTopBefore = "back";
   private drawTurnedAt = -Infinity;
+  private drawFocus = 0;
+  private drawFocusFrom = 0;
+  private drawFocusGoal = 0;
+  private drawFocusedAt = -Infinity;
   private landingX = 0;
   private landingY = 1;
   private readonly flights: Flight[] = [];
@@ -177,6 +193,11 @@ class TableScene3d implements Table3d {
     this.compact = window.matchMedia("(pointer: coarse), (max-width: 760px)").matches;
     this.renderer = new WebGLRenderer({ antialias: true, alpha: true, powerPreference: "default" });
     this.renderer.setClearColor(new Color(0x000000), 0);
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
     const canvas = this.renderer.domElement;
     canvas.className = "table3d-canvas";
     canvas.addEventListener("webglcontextlost", this.onContextLost);
@@ -185,11 +206,32 @@ class TableScene3d implements Table3d {
     this.atlas.setDark(this.theme === "dark");
     this.atlas.ensure(null);
     this.cards = new CardMesh(this.atlas, this.lamp);
-    this.table = new TableMesh(this.scene);
-    this.scene.add(this.hemisphere, this.spot, this.spot.target, this.shadows.mesh, this.cards.mesh, this.particles.mesh);
-    this.camera.matrixAutoUpdate = false;
-    // "Up" is towards the viewer here, not along the y axis.
+    this.table = new TableMesh(this.scene, this.compact);
+    this.scene.add(this.hemisphere, this.keyLight, this.keyLight.target, this.rimLight,
+      this.shadows.mesh, this.cards.mesh, this.particles.mesh);
     this.hemisphere.position.set(0, 0, 1);
+    this.rimLight.position.set(0.65, 1, 0.42);
+    this.keyLight.castShadow = true;
+    const shadow = this.keyLight.shadow;
+    const resolution = this.compact ? 512 : 1024;
+    shadow.mapSize.set(resolution, resolution);
+    shadow.radius = 3;
+    shadow.bias = -0.0003;
+    shadow.normalBias = 0.45;
+    // Blender's capture is Z-up. Three samples a Y-up equirectangular panorama.
+    this.scene.environmentRotation.x = Math.PI / 2;
+    this.scene.environmentIntensity = 0.44;
+    new HDRLoader().load("/table/lounge.hdr", (texture) => {
+      if (this.disposed) {
+        texture.dispose();
+        return;
+      }
+      texture.mapping = EquirectangularReflectionMapping;
+      this.scene.environment = texture;
+      this.requestFrame();
+    }, undefined, () => {
+      // Keep direct lighting if the probe could not be fetched.
+    });
 
     this.resizeObserver = new ResizeObserver(() => this.requestMeasure());
     this.themeObserver = new MutationObserver(this.onBodyClass);
@@ -211,7 +253,6 @@ class TableScene3d implements Table3d {
     // The next sync loads the pictures of the new state before the table is shown.
     this.artReady = false;
     this.cardsDirty = true;
-    this.hostRect = null;
     this.stateKey = "";
     this.layoutKey = "";
     options.host.appendChild(this.renderer.domElement);
@@ -229,6 +270,7 @@ class TableScene3d implements Table3d {
     this.frame = 0;
     this.timer = 0;
     this.finishFlights(performance.now());
+    this.drawFocus = this.drawFocusFrom = this.drawFocusGoal = 0;
     this.bursts.length = 0;
     this.particles.clear();
     this.resizeObserver.disconnect();
@@ -254,7 +296,8 @@ class TableScene3d implements Table3d {
     if (!this.artReady) void this.prepareArt(state);
     // Most snapshots only carry pings and timers; those may move the layout but not the picture.
     const top = state.discardTop;
-    const stateKey = `${state.roundKey}|${state.holdDiscard ? 1 : 0}|${state.drawPileCount}|${drawTop}|${top ? `${top.id}:${top.face.color ?? ""}:${top.face.value}:${top.face.side ?? ""}` : ""}`;
+    const counts = state.opponents.map(({ id, count }) => `${id}:${count}`).join(",");
+    const stateKey = `${counts}|${state.roundKey}|${state.holdDiscard ? 1 : 0}|${state.drawPileCount}|${drawTop}|${top ? `${top.id}:${top.face.color ?? ""}:${top.face.value}:${top.face.side ?? ""}` : ""}`;
     if (stateKey !== this.stateKey) {
       this.stateKey = stateKey;
       this.cardsDirty = true;
@@ -263,6 +306,15 @@ class TableScene3d implements Table3d {
     } else if (!this.box) {
       this.requestMeasure();
     }
+  }
+
+  focusDraw(focused: boolean): void {
+    const goal = focused ? 1 : 0;
+    if (this.drawFocusGoal === goal || this.disposed) return;
+    this.drawFocusFrom = this.drawFocus;
+    this.drawFocusGoal = goal;
+    this.drawFocusedAt = performance.now();
+    this.requestFrame();
   }
 
   fly(spec: TableFlight): boolean {
@@ -313,7 +365,9 @@ class TableScene3d implements Table3d {
     this.shadows.dispose();
     this.particles.dispose();
     this.atlas.dispose();
-    this.spot.dispose();
+    this.scene.environment?.dispose();
+    this.keyLight.dispose();
+    this.rimLight.dispose();
     this.hemisphere.dispose();
     const canvas = this.renderer.domElement;
     canvas.removeEventListener("webglcontextlost", this.onContextLost);
@@ -448,17 +502,20 @@ class TableScene3d implements Table3d {
       this.stats.pixelRatio = ratio;
       this.renderer.setPixelRatio(ratio);
       this.renderer.setSize(width, height, false);
-      this.view = createView(width, height);
-      this.placeCamera();
     }
 
     this.observe(host);
     const hostRect = host.getBoundingClientRect();
-    this.hostRect = hostRect;
-    this.box = this.readTableBox(hostRect);
+    const tableRect = anchorElement("table")?.getBoundingClientRect();
+    this.view = createView(width, height,
+      tableRect ? tableRect.left + tableRect.width / 2 - hostRect.left : width / 2,
+      tableRect ? tableRect.top + tableRect.height / 2 - hostRect.top : height / 2);
+    this.placeCamera();
+    this.box = this.readTableBox(tableRect);
     this.drawSlot = this.readSlot(hostRect, "draw");
     this.discardSlot = this.readSlot(hostRect, "discard");
     this.rebuildTable();
+    this.measureFans(hostRect);
     for (const flight of this.flights) {
       const path = this.createPath(flight.spec);
       if (path) flight.path = path;
@@ -466,7 +523,7 @@ class TableScene3d implements Table3d {
     const b = this.box;
     const dr = this.drawSlot;
     const di = this.discardSlot;
-    const layoutKey = `${width}|${height}|${ratio}|${this.cardWidth}|${b ? `${b.cx},${b.cy},${b.halfWidth},${b.halfHeight},${b.radiusX},${b.radiusY}` : ""}|${dr ? `${dr.x},${dr.y}` : ""}|${di ? `${di.x},${di.y}` : ""}`;
+    const layoutKey = `${width}|${height}|${this.view.cx}|${this.view.cy}|${ratio}|${this.cardWidth}|${b ? `${b.cx},${b.cy},${b.halfWidth},${b.halfHeight},${b.radiusX},${b.radiusY}` : ""}|${dr ? `${dr.x},${dr.y}` : ""}|${di ? `${di.x},${di.y}` : ""}`;
     if (layoutKey === this.layoutKey) return false;
     this.layoutKey = layoutKey;
     this.cardsDirty = true;
@@ -490,9 +547,8 @@ class TableScene3d implements Table3d {
 
   private placeCamera(): void {
     const { view, camera } = this;
-    camera.matrix.makeTranslation(view.eyeX, view.eyeY, view.eyeZ);
-    camera.position.set(view.eyeX, view.eyeY, view.eyeZ);
-    camera.matrixWorldNeedsUpdate = true;
+    camera.position.set(0, -view.distance * view.sin, view.distance * view.cos);
+    camera.rotation.x = Math.atan2(view.sin, view.cos);
     camera.near = view.near;
     camera.far = view.far;
     const planes = frustumPlanes(view);
@@ -501,26 +557,28 @@ class TableScene3d implements Table3d {
   }
 
   private toPlane(host: DOMRect, rect: DOMRect): Slot {
-    return {
-      x: rect.left + rect.width / 2 - host.left - this.view.width / 2,
-      y: this.view.height / 2 - (rect.top + rect.height / 2 - host.top)
-    };
+    return pixelToPlane(this.view, rect.left + rect.width / 2 - host.left, rect.top + rect.height / 2 - host.top);
   }
 
-  private readTableBox(hostRect: DOMRect): TableBox | null {
+  private readTableBox(rect: DOMRect | undefined): TableBox | null {
     const element = anchorElement("table");
-    if (!element) return null;
-    const rect = element.getBoundingClientRect();
-    if (rect.width < 40 || rect.height < 40) return null;
-    const center = this.toPlane(hostRect, rect);
-    const radius = resolveRadius(getComputedStyle(element).borderTopLeftRadius, rect.width, rect.height);
+    if (!element || !rect) return null;
+    const { width, height } = rect;
+    if (width < 40 || height < 40) return null;
+    const radius = resolveRadius(getComputedStyle(element).borderTopLeftRadius, width, height);
+    const { view } = this;
+    const far = pixelToPlane(view, view.cx, view.cy - height / 2);
+    const near = pixelToPlane(view, view.cx, view.cy + height / 2);
+    // A projected ellipse has a displaced centre. Recover its true axes from
+    // the near and far intersections. Leave space for the apron on phones.
+    const oval = radius.x >= width * 0.49;
+    const taper = height * view.sin / (2 * view.distance * view.cos);
+    const halfWidth = width / 2 * (oval ? 1 / Math.sqrt(1 - taper * taper) : 1 / (1 + taper));
+    const halfHeight = (far.y - near.y) / 2;
     return {
-      cx: center.x,
-      cy: center.y,
-      halfWidth: rect.width / 2,
-      halfHeight: rect.height / 2,
-      radiusX: radius.x,
-      radiusY: radius.y
+      cx: 0, cy: (far.y + near.y) / 2, halfWidth, halfHeight,
+      radiusX: oval ? halfWidth : radius.x,
+      radiusY: oval ? halfHeight : radius.y
     };
   }
 
@@ -542,9 +600,13 @@ class TableScene3d implements Table3d {
     this.builtKey = key;
     this.table.rebuild(box, this.theme, this.pixelRatio);
     const lampHeight = Math.max(620, box.halfWidth * 1.7);
-    this.lamp.set(box.cx, box.cy + box.halfHeight * 0.45, lampHeight);
-    this.spot.position.copy(this.lamp);
-    this.spot.target.position.set(box.cx, box.cy - box.halfHeight * 0.1, 0);
+    this.lamp.set(box.cx - lampHeight * 0.52, box.cy + lampHeight * 0.44, lampHeight);
+    this.keyLight.position.copy(this.lamp);
+    this.keyLight.target.position.set(box.cx, box.cy, 0);
+    const extent = Math.max(box.halfWidth, box.halfHeight) * 1.12;
+    const shadowCamera = this.keyLight.shadow.camera;
+    Object.assign(shadowCamera, { left: -extent, right: extent, top: extent, bottom: -extent, near: 1, far: lampHeight * 2.5 });
+    shadowCamera.updateProjectionMatrix();
   }
 
   private get thickness(): number {
@@ -557,12 +619,74 @@ class TableScene3d implements Table3d {
     return 0;
   }
 
+  /** The backs lie on the cloth inside each seat. The strip uses its own mini fan. */
+  private measureFans(host: DOMRect): void {
+    this.fans.clear();
+    const { view, box } = this;
+    if (!box || box.radiusX < box.halfWidth * 0.9 || box.halfWidth < 318 || box.halfHeight < 185) return;
+    const stage = anchorElement("table")?.parentElement;
+    if (!stage) return;
+    const { width, height } = stage.getBoundingClientRect();
+    const crowded = (this.state?.opponents.length ?? 0) > 6;
+    const size = Math.min(crowded ? 32 : 42, height * (crowded ? 0.053 : 0.072), width * 0.037);
+    for (const { id, count } of this.state?.opponents ?? []) {
+      const key = `seat:${id}`;
+      const seat = anchorElement(key);
+      if (!seat || count <= 0) continue;
+      const rect = seat.getBoundingClientRect();
+      const dx = rect.left + rect.width / 2 - host.left - view.cx;
+      const dy = rect.top + rect.height / 2 - host.top - view.cy;
+      // Shrink both seat radii proportionally. A fixed inset along the
+      // normal makes adjacent fans intersect at the ends of a long table.
+      const px = dx * (1 - (rect.width / 2 + size * 1.41) / (width * 0.4));
+      const py = dy * (1 - (rect.height / 2 + size * (1.02 + Math.abs(dx) / width)) / (height * 0.4));
+      const angle = Math.atan2(dx / width ** 2, -dy / height ** 2);
+      if (Math.abs(px) < this.cardWidth * 1.8 && Math.abs(py) < this.cardWidth * 1.12 + size) continue;
+      const slot = pixelToPlane(view, view.cx + px, view.cy + py);
+      this.fans.set(key, { ...slot, count: Math.min(count, 7), spin: angle, width: size * sizeAtHeight(view, slot.y, 0) });
+    }
+  }
+
+  private addFans(): void {
+    const back = this.atlas.cellOf("back");
+    const card = this.placement;
+    for (const { x, y, spin, width, count } of this.fans.values()) {
+      const span = Math.min(0.38, 2 / count);
+      const cos = Math.cos(spin);
+      const sin = Math.sin(spin);
+      card.front = card.back = back;
+      card.alpha = card.edgeTone = 1;
+      card.pitch = card.flip = 0;
+      card.size = width;
+      card.thickness = width * CARD_THICKNESS;
+      for (let i = 0; i < count; i++) {
+        const delta = i - (count - 1) / 2;
+        const u = delta * width * span;
+        const v = width * 0.024 * delta ** 2;
+        card.x = x + u * cos - v * sin;
+        card.y = y + u * sin + v * cos;
+        card.z = (i + 0.5) * card.thickness;
+        card.spin = spin + delta * 0.136;
+        this.cards.add(card);
+        this.shadows.add(card.x, card.y - 1.5, 0.12, width * 0.5, width * 0.7, width * 0.085, card.spin, 5, 0.4);
+      }
+    }
+  }
+
+  private seatSize(key: string): number {
+    const fan = this.fans.get(key);
+    if (fan) return fan.width / (this.cardWidth * sizeAtHeight(this.view, fan.y, 0));
+    return key.startsWith("seat:") ? SEAT_SIZE : 1;
+  }
+
   private locate(key: string): Slot | null {
     if (key === "draw" && this.drawSlot) return this.drawSlot;
     if (key === "discard" && this.discardSlot) return this.discardSlot;
+    const fan = this.fans.get(key);
+    if (fan) return fan;
     const element = anchorElement(key);
     if (!element || !this.options) return null;
-    const hostRect = this.hostRect ?? this.options.host.getBoundingClientRect();
+    const hostRect = this.options.host.getBoundingClientRect();
     return this.toPlane(hostRect, element.getBoundingClientRect());
   }
 
@@ -583,15 +707,15 @@ class TableScene3d implements Table3d {
       fromY: from.y,
       toX: to.x,
       toY: to.y,
-      fromZ: this.surfaceHeight(spec.from),
+      fromZ: Math.max(0, this.surfaceHeight(spec.from) - this.thickness),
       toZ: this.surfaceHeight(spec.to),
       // Seats at the far edge leave little room above them before the canvas ends.
       arc: Math.max(MIN_ARC, Math.min(ceiling, arcHeight(distance, spec.durationMs))),
       bow,
-      fromSize: spec.from.startsWith("seat:") ? SEAT_SIZE : 1,
-      toSize: spec.to.startsWith("seat:") ? SEAT_SIZE : 1,
-      fromSpin: spec.from === "draw" ? 0 : lean * 0.5 + seed * 0.3,
-      toSpin: toPile ? 0 : -lean * 0.35 + seed * 0.4,
+      fromSize: this.seatSize(spec.from),
+      toSize: this.seatSize(spec.to),
+      fromSpin: this.fans.get(spec.from)?.spin ?? (spec.from === "draw" ? 0 : lean * 0.5 + seed * 0.3),
+      toSpin: this.fans.get(spec.to)?.spin ?? (toPile ? 0 : -lean * 0.35 + seed * 0.4),
       fromFlip: spec.face === null || turnsOver ? Math.PI : 0,
       toFlip: spec.face === null ? Math.PI : 0
     };
@@ -607,7 +731,13 @@ class TableScene3d implements Table3d {
     const hadFlights = this.flights.length > 0;
     const flightsActive = this.advanceFlights(now);
     busy = flightsActive || busy;
-    const pilesMoving = this.pilesMove(now);
+    const focusMoving = this.drawFocus !== this.drawFocusGoal;
+    if (focusMoving) {
+      const t = (now - this.drawFocusedAt) / 190;
+      this.drawFocus = t >= 1 ? this.drawFocusGoal
+        : this.drawFocusFrom + (this.drawFocusGoal - this.drawFocusFrom) * smoothstep(t);
+    }
+    const pilesMoving = focusMoving || this.pilesMove(now);
     busy = pilesMoving || busy;
 
     // Skip rebuilding and uploading card/shadow instance buffers on particle-only frames.
@@ -616,12 +746,14 @@ class TableScene3d implements Table3d {
       this.cards.begin();
       this.shadows.begin();
       this.addFloorShadow();
+      this.addFans();
       this.addDrawPile(now);
       this.addDiscardPile(now);
       for (const flight of this.flights) {
         if (now >= flight.startsAt) this.addFlight(flight, now);
       }
       this.cards.commit();
+      this.renderer.shadowMap.needsUpdate = true;
       this.shadows.commit();
     }
 
@@ -654,8 +786,10 @@ class TableScene3d implements Table3d {
       this.cardsDirty = true;
     }
     const light = progress >= 1 ? 1 : 1 - 0.7 * Math.sin(Math.PI * progress);
-    this.spot.intensity = 2.5 * light;
-    this.hemisphere.intensity = 1.5 * light;
+    this.keyLight.intensity = 2.25 * light;
+    this.rimLight.intensity = 1.1 * light;
+    this.hemisphere.intensity = 0.65 * light;
+    this.scene.environmentIntensity = 0.44 * light;
     this.cards.dim = light;
     return progress < 1;
   }
@@ -681,6 +815,9 @@ class TableScene3d implements Table3d {
     flight.landed = true;
     const { spec, path } = flight;
     const seconds = now / 1_000;
+    if (celebrate && this.box) {
+      paperImpact(path.toX / this.box.halfWidth, path.toY / this.box.halfHeight);
+    }
     if (spec.to === "discard" && spec.cardId !== undefined && spec.face) {
       this.discard.land(spec.cardId, spec.face, now);
       const distance = Math.hypot(path.toX - path.fromX, path.toY - path.fromY);
@@ -732,9 +869,8 @@ class TableScene3d implements Table3d {
 
   private spawnBurst(options: BurstOptions, seconds: number): void {
     if (!this.options) return;
-    const host = this.hostRect ?? this.options.host.getBoundingClientRect();
-    const x = options.x - host.left - this.view.width / 2;
-    const y = this.view.height / 2 - (options.y - host.top);
+    const host = this.options.host.getBoundingClientRect();
+    const { x, y } = pixelToPlane(this.view, options.x - host.left, options.y - host.top);
     this.particles.burst({ x, y, z: 0, radiusX: 24, radiusY: 24 }, options, seconds, Math.random);
   }
 
@@ -765,9 +901,9 @@ class TableScene3d implements Table3d {
     if (!slot || layers === 0) return;
     const { thickness, cardWidth, view, placement } = this;
     const height = layers * thickness;
-    const base = raiseToHeight(view, slot.x, slot.y, height * 0.45, this.point);
+    const base = raiseToHeight(view, slot.x, slot.y, height, this.point);
     const { x, y } = base;
-    const size = cardWidth * sizeAtHeight(view, height * 0.45);
+    const size = cardWidth * sizeAtHeight(view, y, height);
     this.addPileShadow(x, y, height, 0);
 
     const turn = clamp01((now - this.drawTurnedAt) / TURN_MS);
@@ -788,6 +924,13 @@ class TableScene3d implements Table3d {
       placement.alpha = 1;
       placement.edgeTone = layer % 2 === 0 ? 1 : 0.72;
       if (top && turn < 1) this.applyTurn(turn, this.atlas.cellOf(this.drawTopBefore));
+      else if (top && this.drawFocus > 0) {
+        placement.dirX = 0;
+        placement.dirY = 1;
+        placement.pitch = -0.11 * this.drawFocus;
+        placement.z += this.drawFocus * size * 0.125;
+        placement.y -= this.drawFocus * size * 0.045;
+      }
       this.cards.add(placement);
     }
   }
@@ -797,10 +940,10 @@ class TableScene3d implements Table3d {
     const { cards } = this.discard;
     if (!slot || cards.length === 0) return;
     const { thickness, cardWidth, view, placement } = this;
-    const topHeight = (cards.length - 0.5) * thickness;
+    const topHeight = cards.length * thickness;
     const base = raiseToHeight(view, slot.x, slot.y, topHeight, this.point);
     const { x, y } = base;
-    const size = cardWidth * sizeAtHeight(view, topHeight);
+    const size = cardWidth * sizeAtHeight(view, y, topHeight);
     this.addPileShadow(x, y, cards.length * thickness, 0);
 
     for (let index = 0; index < cards.length; index += 1) {
@@ -810,7 +953,7 @@ class TableScene3d implements Table3d {
       const pitch = top ? landingPitch(now - card.landedAt) : 0;
       placement.x = x + card.offset.dx * cardWidth * aside;
       placement.y = y + card.offset.dy * cardWidth * aside;
-      placement.z = (index + 0.5) * thickness + edgeClearance(pitch, size);
+      placement.z = (index + 0.5) * thickness + edgeClearance(pitch, size, this.landingX, this.landingY);
       placement.size = size;
       placement.thickness = thickness;
       placement.spin = card.offset.angle * aside;
@@ -844,11 +987,11 @@ class TableScene3d implements Table3d {
     const progress = (now - flight.startsAt) / (flight.endsAt - flight.startsAt);
     const pose = flightPose(flight.path, progress, cardWidth, this.pose);
     const gone = clamp01((now - flight.endsAt) / FADE_MS);
-    const base = raiseToHeight(view, pose.x, pose.y, pose.baseZ, this.point);
+    const base = raiseToHeight(view, pose.x, pose.y, pose.baseZ + thickness, this.point);
     placement.x = base.x;
     placement.y = base.y;
     placement.z = pose.baseZ + pose.lift + thickness / 2;
-    placement.size = cardWidth * pose.size * sizeAtHeight(view, pose.baseZ) * (1 - gone * 0.25);
+    placement.size = cardWidth * pose.size * sizeAtHeight(view, base.y, pose.baseZ + thickness) * (1 - gone * 0.25);
     placement.thickness = thickness;
     placement.spin = pose.spin;
     placement.pitch = pose.pitch;
@@ -860,26 +1003,10 @@ class TableScene3d implements Table3d {
     placement.alpha = 1 - gone;
     placement.edgeTone = 1;
     this.cards.add(placement);
-    this.addFlightShadow(placement, pose, 1 - gone);
-  }
-
-  private addFlightShadow(card: CardPlacement, pose: CardPose, alpha: number): void {
-    const { lamp } = this;
-    const height = Math.max(0, pose.lift);
-    // The lamp hangs above the table, so a rising card casts its shadow further outwards.
-    const reach = height / Math.max(1, lamp.z - height);
-    const x = card.x + (card.x - lamp.x) * reach;
-    const y = card.y + (card.y - lamp.y) * reach - 4;
-    const grown = card.size * (1 + reach * 0.6);
-    const narrow = 0.35 + 0.65 * Math.abs(Math.cos(pose.flip));
-    this.shadows.add(
-      x, y, 0.6, (grown / 2) * narrow, grown * 0.7, grown * 0.16, pose.spin,
-      8 + height * 0.16, alpha * Math.max(0.12, 0.46 - height * 0.0022)
-    );
   }
 
   private addPileShadow(x: number, y: number, height: number, angle: number): void {
     const { cardWidth } = this;
-    this.shadows.add(x, y - 5 - height * 0.35, 0.5, cardWidth * 0.52, cardWidth * 0.72, cardWidth * 0.16, angle, 11 + height * 0.3, 0.62);
+    this.shadows.add(x + 1, y - 2, 0.25, cardWidth * 0.52, cardWidth * 0.72, cardWidth * 0.09, angle, 6 + height * 0.22, 0.72);
   }
 }

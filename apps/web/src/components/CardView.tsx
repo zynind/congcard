@@ -59,13 +59,7 @@ export const CardView = memo(function CardView({
   const compact = Boolean(small || micro);
   const sizeClass = micro ? "card-micro" : compact ? "card-small" : "card-normal";
   if (hidden || !card) {
-    return (
-      <div className={`card-face ${sizeClass} card-back grid place-items-center`} aria-label="Hidden card">
-        <div className="relative z-10 grid place-items-center">
-          <div className="card-back-mark">CC</div>
-        </div>
-      </div>
-    );
+    return <div className={`card-face ${sizeClass} card-back`} aria-label="Hidden card" />;
   }
 
   const isWild = !card.color;

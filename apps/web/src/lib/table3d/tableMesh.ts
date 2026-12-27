@@ -6,7 +6,7 @@ import {
   LinearFilter,
   LinearMipmapLinearFilter,
   Mesh,
-  MeshLambertMaterial,
+  MeshPhysicalMaterial,
   MeshStandardMaterial,
   NoColorSpace,
   RepeatWrapping,
@@ -29,8 +29,8 @@ export interface RimSize {
 
 /** Rim cross-section for a table of this size; phones get a slimmer one. */
 export function rimSize(box: TableBox): RimSize {
-  const width = Math.min(30, Math.max(13, box.halfWidth * 0.052));
-  return { width, height: width * 0.86, apron: width * 1.5 };
+  const width = Math.min(42, Math.max(12, Math.min(box.halfWidth * 0.078, box.halfHeight * 0.15)));
+  return { width, height: width * 0.56, apron: width * 1.18 };
 }
 
 /** Rim, inlay and felt: three meshes that are rebuilt only when the table's box or theme changes. */
@@ -40,23 +40,25 @@ export class TableMesh {
   private readonly feltCanvas = document.createElement("canvas");
   private feltMap: CanvasTexture | null = null;
   private geometryKey = "";
-  private readonly rim: Mesh<BufferGeometry, MeshStandardMaterial>;
-  private readonly inlay: Mesh<BufferGeometry, MeshStandardMaterial>;
-  private readonly felt: Mesh<BufferGeometry, MeshLambertMaterial>;
+  private readonly rim: Mesh<BufferGeometry, MeshPhysicalMaterial>;
+  private readonly inlay: Mesh<BufferGeometry, MeshPhysicalMaterial>;
+  private readonly felt: Mesh<BufferGeometry, MeshStandardMaterial>;
 
-  constructor(private readonly scene: Scene) {
-    this.rim = new Mesh(
-      new BufferGeometry(),
-      new MeshStandardMaterial({ map: this.wood, bumpMap: this.wood, bumpScale: 0.6, roughness: 0.42, metalness: 0 })
-    );
-    this.inlay = new Mesh(new BufferGeometry(), new MeshStandardMaterial({ roughness: 0.32, metalness: 0.35 }));
-    // Cloth has no sheen; a glossy material would wash the green out.
-    this.felt = new Mesh(new BufferGeometry(), new MeshLambertMaterial({ normalMap: this.weave }));
-    this.felt.material.normalScale.set(0.55, 0.55);
-    for (const mesh of [this.rim, this.inlay, this.felt]) {
-      mesh.frustumCulled = false;
-      this.scene.add(mesh);
-    }
+  constructor(private readonly scene: Scene, private readonly compact: boolean) {
+    this.rim = new Mesh(new BufferGeometry(), new MeshPhysicalMaterial({
+      map: this.wood, roughnessMap: this.wood, bumpMap: this.wood, bumpScale: 0.34,
+      roughness: 0.48, clearcoat: 0.75, clearcoatRoughness: 0.2
+    }));
+    this.inlay = new Mesh(new BufferGeometry(), new MeshPhysicalMaterial({
+      roughness: 0.3, metalness: 0.86, anisotropy: compact ? 0 : 0.44
+    }));
+    this.felt = new Mesh(new BufferGeometry(), new MeshStandardMaterial({
+      normalMap: this.weave, roughness: 0.94
+    }));
+    this.felt.material.normalScale.set(0.85, 0.85);
+    this.rim.castShadow = true;
+    this.felt.receiveShadow = true;
+    for (const mesh of [this.rim, this.inlay, this.felt]) this.scene.add(mesh);
   }
 
   rebuild(box: TableBox, theme: TableTheme, pixelRatio: number): void {
@@ -65,7 +67,7 @@ export class TableMesh {
     // Reuse rim, inlay, and felt geometry on theme-only transitions (e.g., Flip light/dark).
     if (geomKey !== this.geometryKey) {
       this.geometryKey = geomKey;
-      const outline = buildOutline(box, 36);
+      const outline = buildOutline(box, this.compact ? 22 : 48);
       replaceGeometry(
         this.rim,
         sweep(
@@ -78,13 +80,13 @@ export class TableMesh {
               outerRadius: size.width * 0.42,
               innerRadius: size.width * 0.3
             },
-            6
+            this.compact ? 4 : 8
           ),
           460
         )
       );
-      const strip = Math.max(1.6, size.width * 0.1);
-      replaceGeometry(this.inlay, sweep(outline, stripProfile(size.width * 0.62, strip, size.height - 0.2, strip * 0.4, 4), 460));
+      const strip = Math.max(1.6, size.width * 0.085);
+      replaceGeometry(this.inlay, sweep(outline, stripProfile(size.width * 0.51, strip, size.height - 0.08, strip * 0.35, 5), 460));
       replaceGeometry(this.felt, fillOutline(outline, box, size.width * 0.8, 0));
     }
     this.paintFelt(box, theme, size, pixelRatio);
@@ -93,7 +95,7 @@ export class TableMesh {
     this.rim.material.color.set(colors.wood);
     this.inlay.material.color.set(colors.inlay);
     this.inlay.material.emissive.set(colors.inlay);
-    this.inlay.material.emissiveIntensity = 0.12;
+    this.inlay.material.emissiveIntensity = 0.09;
   }
 
   dispose(): void {
@@ -110,7 +112,7 @@ export class TableMesh {
   private paintFelt(box: TableBox, theme: TableTheme, size: RimSize, pixelRatio: number): void {
     const width = box.halfWidth * 2;
     const height = box.halfHeight * 2;
-    const scale = Math.min(pixelRatio, 1_024 / Math.max(width, height));
+    const scale = Math.min(Math.max(1.25, pixelRatio), (this.compact ? 768 : 1_536) / Math.max(width, height));
     const targetW = Math.max(2, Math.round(width * scale));
     const targetH = Math.max(2, Math.round(height * scale));
     const canvas = this.feltCanvas;
@@ -134,6 +136,7 @@ export class TableMesh {
     ctx.fillRect(-4, -4, 8, 8);
     ctx.restore();
 
+    paintMarkings(ctx, box, size, width, height, colors.inlay);
     if (colors.stars) paintStars(ctx, width, height);
     paintRimShade(ctx, box, size, width, height);
 
@@ -142,15 +145,14 @@ export class TableMesh {
       const map = new CanvasTexture(canvas);
       map.colorSpace = SRGBColorSpace;
       map.flipY = false;
-      map.generateMipmaps = false;
-      map.minFilter = LinearFilter;
+      map.anisotropy = 4;
       this.feltMap = map;
       this.felt.material.map = map;
       this.felt.material.needsUpdate = true;
     } else {
       this.feltMap.needsUpdate = true;
     }
-    this.weave.repeat.set(width / 64, height / 64);
+    this.weave.repeat.set(width / 103, height / 103);
   }
 }
 
@@ -184,14 +186,49 @@ function paintStars(ctx: CanvasRenderingContext2D, width: number, height: number
   }
 }
 
-/** Darkens the felt towards the rim, where a raised rail keeps some light away. */
-function paintRimShade(ctx: CanvasRenderingContext2D, box: TableBox, size: RimSize, width: number, height: number): void {
-  const inset = size.width * 0.8;
-  const steps = 7;
+/** Printed concentric pinstripes, diamond markers and wear baked into the albedo. */
+function paintMarkings(ctx: CanvasRenderingContext2D, box: TableBox, size: RimSize, w: number, h: number, foil: string) {
   ctx.save();
-  ctx.strokeStyle = "rgba(0, 0, 0, 0.075)";
-  for (let step = 1; step <= steps; step += 1) {
-    ctx.lineWidth = (inset + (size.width * 1.1 * step) / steps) * 2;
+  const pad = size.width * 1.44;
+  const oval = box.radiusX >= box.halfWidth * 0.9;
+  ctx.strokeStyle = ctx.fillStyle = foil;
+  ctx.globalAlpha = 0.55;
+  for (const gap of [0, 4]) {
+    const inset = pad + gap;
+    ctx.lineWidth = gap ? 0.75 : 1.6;
+    ctx.beginPath();
+    if (oval) ctx.ellipse(w / 2, h / 2, w / 2 - inset, h / 2 - inset, 0, 0, 2 * Math.PI);
+    else ctx.roundRect(inset, inset, w - 2 * inset, h - 2 * inset, 12);
+    ctx.stroke();
+  }
+  if (oval) {
+    for (let i = 0; i < 40; i++) {
+      const theta = i * Math.PI / 20;
+      const a = w / 2 - pad - 16;
+      const b = h / 2 - pad - 16;
+      ctx.save();
+      ctx.translate(w / 2 + a * Math.cos(theta), h / 2 + b * Math.sin(theta));
+      ctx.rotate(Math.atan2(a * Math.sin(theta), b * Math.cos(theta)) + Math.PI / 4);
+      const side = i % 5 === 0 ? 6 : 2.4;
+      ctx.fillRect(-side / 2, -side / 2, side, side);
+      ctx.restore();
+    }
+  }
+  const random = seededRandom(92);
+  ctx.globalAlpha = 0.075;
+  for (let i = 0; i < w * h / 10; i++) {
+    ctx.fillStyle = i % 2 ? "#effaf2" : "#020d09";
+    ctx.fillRect(random() * w, random() * h, 1.4, 0.85);
+  }
+  ctx.restore();
+}
+
+/** Static ambient occlusion in the seam where the cushion meets the cloth. */
+function paintRimShade(ctx: CanvasRenderingContext2D, box: TableBox, size: RimSize, width: number, height: number): void {
+  ctx.save();
+  ctx.strokeStyle = "rgba(1, 9, 7, 0.064)";
+  for (let step = 0; step < 16; step++) {
+    ctx.lineWidth = 2 * size.width * (1 + 1.25 * (step / 16) ** 2);
     ctx.beginPath();
     ctx.roundRect(0, 0, width, height, [{ x: box.radiusX, y: box.radiusY }]);
     ctx.stroke();

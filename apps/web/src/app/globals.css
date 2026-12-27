@@ -3,16 +3,16 @@
 
 :root {
   color-scheme: dark;
-  --bg: #0b1310;
+  --bg: #061211;
   --felt: #14532d;
   --panel: #18221e;
   --panel-strong: #243a30;
   --text: #f7f2ea;
   --muted: #a7b6ab;
   --line: rgba(247, 242, 234, 0.14);
-  --gold: #f2c14e;
-  --gold-strong: #ffe39a;
-  --gold-deep: #b9801f;
+  --gold: #efc77d;
+  --gold-strong: #fff0c7;
+  --gold-deep: #b98138;
   --red: #e0493c;
   --red-strong: #ff7163;
   --blue: #3d7edb;
@@ -44,7 +44,8 @@ body {
   min-height: 100dvh;
   overflow-x: hidden;
   background:
-    radial-gradient(ellipse at 50% 0%, rgba(47, 155, 103, 0.2), transparent 70%),
+    radial-gradient(ellipse at 50% 34%, #21433b, transparent 72%),
+    repeating-linear-gradient(118deg, #ffffff02 0 1px, transparent 1px 4px),
     var(--bg);
   color: var(--text);
   font-family: var(--font-body, "Nunito"), Arial, Helvetica, sans-serif;
@@ -215,26 +216,24 @@ button:disabled {
 
 .card-face {
   --card-width: var(--card-size, 88px);
-  --card-radius: var(--card-radius-size, calc(var(--card-width) * 0.16));
+  --card-radius: var(--card-radius-size, calc(var(--card-width) * 0.085));
   --card-corner-x: max(2px, calc(var(--card-width) * 0.045));
   --card-corner-y: max(2px, calc(var(--card-width) * 0.035));
   --card-corner-text-nudge: calc(var(--card-width) * 0.018);
   --card-corner-font-size: calc(var(--card-width) * 0.19);
   --card-corner-icon-size: calc(var(--card-width) * 0.175);
-  --card-center-number-size: calc(var(--card-width) * 0.29);
-  --card-center-symbol-size: calc(var(--card-width) * 0.43);
+  --card-center-number-size: calc(var(--card-width) * 0.5);
+  --card-center-symbol-size: calc(var(--card-width) * 0.285);
   --card-center-icon-size: calc(var(--card-width) * 0.43);
   --card-draw-label-size: calc(var(--card-width) * 0.24);
   --card-draw-label-corner-size: calc(var(--card-width) * 0.16);
   --card-draw-glyph-height: calc(var(--card-width) * 0.74);
   --card-wild-badge-size: calc(var(--card-width) * 0.46);
-  --card-back-mark-size: calc(var(--card-width) * 0.55);
-  --card-back-mark-font-size: calc(var(--card-width) * 0.16);
   position: relative;
   flex-shrink: 0;
   width: var(--card-width);
   aspect-ratio: 5 / 7;
-  border: var(--card-border-width, 1px) solid rgba(12, 18, 22, 0.5);
+  border: var(--card-border-width, calc(var(--card-width) * 0.032)) solid #fff6e0;
   border-radius: var(--card-radius);
   overflow: hidden;
   color: white;
@@ -262,12 +261,8 @@ button.card-face:not(:disabled) {
     0 0 0 3px rgba(242, 193, 78, 0.95),
     0 0 24px rgba(242, 193, 78, 0.55),
     0 22px 36px rgba(242, 193, 78, 0.32);
-  animation: card-idle-rock 3.6s ease-in-out infinite;
+  cursor: pointer;
 }
-
-.card-face.playable:nth-child(3n) { animation-delay: 0.4s; }
-.card-face.playable:nth-child(3n+1) { animation-delay: 0.9s; }
-.card-face.playable:nth-child(3n+2) { animation-delay: 1.6s; }
 
 .card-face.playable::before {
   background:
@@ -299,25 +294,12 @@ button.card-face.playable:active {
   transition-duration: 90ms;
 }
 
-.card-face.dimmed {
-  filter: grayscale(0.45) brightness(0.7);
+.card-face:disabled {
+  opacity: 1;
 }
 
-.card-back-mark {
-  display: grid;
-  width: var(--card-back-mark-size);
-  height: var(--card-back-mark-size);
-  place-items: center;
-  border: 2px solid rgba(242, 193, 78, 0.8);
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.3);
-  color: var(--gold);
-  font-size: var(--card-back-mark-font-size);
-  font-weight: 1000;
-  letter-spacing: 0.18em;
-  line-height: 1;
-  text-transform: uppercase;
-  box-shadow: 0 0 18px rgba(242, 193, 78, 0.35);
+.card-face.dimmed {
+  filter: saturate(0.78) brightness(0.82);
 }
 
 .card-corner-tl {
@@ -406,31 +388,19 @@ button.card-face.playable:active {
 }
 
 .card-red {
-  background:
-    radial-gradient(120% 82% at 42% 12%, rgba(255, 153, 122, 0.76), transparent 42%),
-    radial-gradient(90% 76% at 82% 82%, rgba(255, 26, 95, 0.46), transparent 58%),
-    linear-gradient(145deg, #ff6f58 0%, #ff284a 46%, #a9002d 100%);
+  background: linear-gradient(145deg, #f04a40, #af1028);
 }
 
 .card-blue {
-  background:
-    radial-gradient(120% 82% at 42% 12%, rgba(107, 205, 255, 0.78), transparent 42%),
-    radial-gradient(90% 76% at 82% 82%, rgba(22, 211, 255, 0.44), transparent 58%),
-    linear-gradient(145deg, #35b8ff 0%, #1275ff 48%, #1231ac 100%);
+  background: linear-gradient(145deg, #2388e7, #1136a2);
 }
 
 .card-green {
-  background:
-    radial-gradient(120% 82% at 42% 12%, rgba(153, 255, 159, 0.78), transparent 42%),
-    radial-gradient(90% 76% at 82% 82%, rgba(46, 255, 86, 0.4), transparent 58%),
-    linear-gradient(145deg, #5bf071 0%, #1bc651 48%, #0b712c 100%);
+  background: linear-gradient(145deg, #18b372, #01653e);
 }
 
 .card-yellow {
-  background:
-    radial-gradient(120% 82% at 42% 12%, rgba(255, 245, 147, 0.12), transparent 42%),
-    radial-gradient(90% 76% at 82% 82%, rgba(255, 235, 120, 0.3), transparent 58%),
-    linear-gradient(145deg, #fff068 0%, #ffd739 50%, #d4a020 100%);
+  background: linear-gradient(145deg, #ffcb39, #d78009);
 }
 
 .card-yellow .card-corner-icon,
@@ -475,10 +445,12 @@ button.card-face.playable:active {
 }
 
 .card-back {
-  background:
-    radial-gradient(circle at 50% 42%, rgba(242, 193, 78, 0.55), transparent 52%),
-    repeating-linear-gradient(135deg, #1f3128 0 10px, #16241c 10px 20px),
-    linear-gradient(180deg, #1c2c24, #0f1814);
+  background: #092521 url("/table/crest.svg") center / 100% 100%;
+  border: none;
+}
+
+.card-back::after {
+  display: none;
 }
 
 .cartouche {
@@ -536,9 +508,11 @@ button.card-face.playable:active {
   font-size: calc(var(--card-width) * 0.14);
 }
 
-@keyframes card-idle-rock {
-  0%, 100% { transform: translateY(-12px) rotateZ(-1.2deg) rotateY(-2deg); }
-  50%      { transform: translateY(-14px) rotateZ(1.2deg) rotateY(2deg); }
+.card-face:not(.card-special, .card-wild, .card-meme-color) .cartouche {
+  border-radius: 50%;
+  background: none;
+  box-shadow: inset 0 0 0 1px rgb(255 237 178 / 88%);
+  padding: 0;
 }
 
 @keyframes card-shine {

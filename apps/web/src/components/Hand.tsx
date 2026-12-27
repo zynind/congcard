@@ -26,7 +26,7 @@ interface HandProps {
 const CARD_WIDTH = { normal: 88, compact: 56 };
 const CARD_WIDTH_NARROW = { normal: 70, compact: 46 };
 const MIN_VISIBLE_STEP = 14;
-const MIN_OVERLAP = 24;
+const MIN_OVERLAP = 15;
 const NOOP_BATCH_PLAY = () => undefined;
 const NOOP_BATCH_SELECTION = () => undefined;
 
@@ -222,8 +222,8 @@ function FanHand({
     <div ref={stackRef} className="hand-stack pb-2 pt-5">
       {rows.map((row, rowIndex) => {
         const center = (row.length - 1) / 2;
-        const spreadDeg = row.length > 1 ? Math.min(5, 40 / row.length) : 0;
-        const arcPx = row.length > 1 ? Math.min(4, 30 / row.length) : 0;
+        const spreadDeg = row.length > 1 ? Math.min(4, 26 / row.length) : 0;
+        const arcPx = row.length > 1 ? Math.min(3, 20 / row.length) : 0;
 
         return (
           <div key={rowIndex} ref={slideRef} className="hand-row">

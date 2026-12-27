@@ -44,6 +44,7 @@ const SPECIAL_INK = "#b300b3";
 
 /** The DOM card at its normal size; lengths given in CSS pixels scale from here. */
 const REFERENCE_WIDTH = 88;
+const CREST = "/table/crest.svg";
 
 export interface FaceIcon {
   id: string;
@@ -85,7 +86,7 @@ function colorIcon(color: Color): string {
 /** Sprites and pictures a face needs before it can be painted completely. */
 export function faceNeeds(face: CardFace | null): FaceNeeds {
   const needs: FaceNeeds = { icons: [], images: [] };
-  if (!face) return needs;
+  if (!face) return { icons: [], images: [CREST] };
   const ink = inkOf(face);
   const art = MEME_ART_SRC[String(face.value)];
   if (art) {
@@ -119,7 +120,7 @@ export function paintFace(
 ): void {
   const height = (width * 7) / 5;
   const unit = width / REFERENCE_WIDTH;
-  const radius = width * 0.16;
+  const radius = width * 0.085;
   const side = options.dark ? "dark" : "light";
   const special = Boolean(face && !face.color && isSpecialValue(face.value));
 
@@ -135,7 +136,14 @@ export function paintFace(
   paintFrame(ctx, width, height, radius, unit, special);
 
   if (!face) {
-    paintBackMark(ctx, width, height, unit, options.fontFamily);
+    const back = assets.image(CREST);
+    if (back) {
+      ctx.drawImage(back.source, 0, 0, width, height);
+      if (options.dark) {
+        ctx.fillStyle = "rgba(87, 57, 206, 0.32)";
+        ctx.fillRect(0, 0, width, height);
+      }
+    } else paintBackMark(ctx, width, height, unit, options.fontFamily);
   } else {
     paintCartouche(ctx, face, width, height, unit);
     paintCenter(ctx, face, width, height, unit, assets, options.fontFamily);
@@ -167,6 +175,14 @@ function roundedPath(ctx: Context, x: number, y: number, width: number, height: 
 }
 
 function paintFrame(ctx: Context, width: number, height: number, radius: number, unit: number, special: boolean): void {
+  if (!special) {
+    ctx.strokeStyle = "#fff6e0";
+    ctx.lineWidth = width * 0.032;
+    const offset = ctx.lineWidth / 2;
+    roundedPath(ctx, offset, offset, width - 2 * offset, height - 2 * offset, radius - offset);
+    ctx.stroke();
+    return;
+  }
   const lower = ctx.createLinearGradient(0, height, 0, height - 7 * unit);
   lower.addColorStop(0, "rgba(0, 0, 0, 0.26)");
   lower.addColorStop(1, "rgba(0, 0, 0, 0)");
@@ -196,6 +212,14 @@ function paintCartouche(ctx: Context, face: CardFace, width: number, height: num
   const x = (width - w) / 2;
   const y = (height - h) / 2;
   const radius = width * 0.16;
+  if (face.color && !isMemeValue(face.value)) {
+    ctx.strokeStyle = "rgba(255,237,178,0.88)";
+    ctx.lineWidth = width * 0.011;
+    ctx.beginPath();
+    ctx.ellipse(width / 2, height / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    return;
+  }
   const wild = !face.color && !isSpecialValue(face.value);
 
   ctx.save();
@@ -277,8 +301,8 @@ function paintCenter(
   }
 
   if (typeof face.value === "number") {
-    const symbol = width * 0.43;
-    const text = width * 0.29;
+    const symbol = width * 0.285;
+    const text = width * 0.5;
     const total = symbol + gap + text;
     const icon = assets.icon({ id: colorIcon(face.color), ink });
     const size = face.color === "yellow" ? symbol * 0.9 : symbol;

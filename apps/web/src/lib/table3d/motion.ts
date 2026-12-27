@@ -83,17 +83,24 @@ export function flightPose(path: FlightPath, t: number, cardWidth: number, out: 
   out.baseZ = lerp(path.fromZ, path.toZ, eased);
   out.size = lerp(path.fromSize, path.toSize, eased);
   out.spin = lerp(path.fromSpin, path.toSpin, eased);
-  out.pitch = TOSS_PITCH * Math.cos(Math.PI * progress);
+  out.pitch = TOSS_PITCH * Math.sin(1.5 * Math.PI * progress);
   out.dirX = dirX;
   out.dirY = dirY;
   out.flip = lerp(path.fromFlip, path.toFlip, smoothstep((progress - 0.18) / 0.58));
-  out.lift = path.arc * wave + edgeClearance(out.pitch, cardWidth * out.size);
+  // Parabolic motion under gravity. Keep the corners clear on short tosses
+  // where a face-down card has to turn over under a low ceiling.
+  const clearance = edgeClearance(out.pitch, cardWidth * out.size, dirX, dirY, out.spin, out.flip);
+  out.lift = Math.max(clearance, 4 * path.arc * progress * (1 - progress) + clearance * (1 - wave));
   return out;
 }
 
 /** Height that keeps the lower edge of a pitched card on the surface. */
-export function edgeClearance(pitch: number, width: number): number {
-  return Math.abs(Math.sin(pitch)) * HALF_HEIGHT * width;
+export function edgeClearance(pitch: number, width: number, dx = 0, dy = 1, spin = 0, flip = 0): number {
+  // Project the two local half-axes onto +Z, using CardMesh's flip → spin → pitch order.
+  const across = (dx * Math.cos(spin) + dy * Math.sin(spin)) * Math.sin(pitch);
+  const along = (dy * Math.cos(spin) - dx * Math.sin(spin)) * Math.sin(pitch);
+  return width * (0.5 * Math.abs(across * Math.cos(flip) - Math.cos(pitch) * Math.sin(flip))
+    + HALF_HEIGHT * Math.abs(along));
 }
 
 /** Pitch of a card that has just landed; it rocks briefly and comes to rest. */

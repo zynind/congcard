@@ -9,7 +9,7 @@ interface Started {
   element: HTMLElement;
   keyframes: Keyframe[];
   options: KeyframeAnimationOptions;
-  animation: { onfinish: (() => void) | null; cancel: ReturnType<typeof vi.fn> };
+  animation: { oncancel?: (() => void) | null; onfinish: (() => void) | null; cancel: ReturnType<typeof vi.fn> };
 }
 
 const started: Started[] = [];
@@ -78,6 +78,12 @@ describe("flat card flights", () => {
       expect(ease(into!, time)).toBeCloseTo(time ** 3, 4);
       expect(ease(fade!, time)).toBeCloseTo(time ** 2, 4);
     }
+  });
+
+  it("clears the flight when an animation is cancelled during a layout change", () => {
+    const { flight, container } = playFromBudi();
+    act(() => flight.animation.oncancel!());
+    expect(container.querySelector(".flight-card-shell")).toBeNull();
   });
 
   it("removes the card when it has landed", () => {

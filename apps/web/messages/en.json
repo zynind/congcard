@@ -28,8 +28,9 @@
     "wild": "Wild"
   },
   "landing": {
-    "headline": "Private room card battles for friends.",
-    "subline": "2–10 players · realtime · no signup",
+    "players": "2–10 players",
+    "profile": "Player profile",
+    "or": "or",
     "nickname": "Nickname",
     "nicknamePlaceholder": "Nickname",
     "avatar": "Avatar",

@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
+import { Crown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { OpponentCardFace, PublicPlayer } from "@congcard/shared/protocol";
 import { anchorRef } from "@/lib/anchors";
@@ -107,7 +108,7 @@ export const PlayerSeat = memo(function PlayerSeat({
       aria-label={onOppositeToggle ? `${player.nickname}, ${player.cardCount} cards` : undefined}
     >
       <ReactionBubble playerId={playerId} />
-      <div className="relative mx-auto h-14 w-14">
+      <div className="seat-avatar relative mx-auto h-14 w-14">
         {seatActive && turnDeadline && turnTimeoutSec ? <TimerRing deadline={turnDeadline} totalSec={turnTimeoutSec} /> : null}
         <Avatar
           avatarId={player.avatarId}
@@ -120,7 +121,7 @@ export const PlayerSeat = memo(function PlayerSeat({
         {busted ? <span className="busted-ash-plume" aria-hidden="true" /> : null}
         {player.isHost ? (
           <span className="absolute -right-1.5 -top-1.5 text-sm drop-shadow" aria-label={t("lobby.host")}>
-            👑
+            <Crown size={16} fill="var(--gold)" stroke="#6c440e" />
           </span>
         ) : null}
         {player.calledOne && player.cardCount === 1 ? (
@@ -137,14 +138,14 @@ export const PlayerSeat = memo(function PlayerSeat({
         ) : null}
       </div>
 
-      <div className="mt-1 max-w-[96px] truncate text-center text-xs font-black leading-tight">
+      <div className="seat-name mt-1 max-w-[96px] truncate text-center text-xs font-black leading-tight">
         {player.team !== undefined ? <><TeamBadge team={player.team} /> </> : null}
         {player.nickname}
         {isSelf ? <span className="text-[var(--gold)]"> ★</span> : null}
         {player.connected ? <PingBadge ping={player.ping} playerId={player.id} /> : null}
       </div>
 
-      <div className="mt-0.5 flex flex-wrap items-center justify-center gap-x-1.5">
+      <div className="seat-score mt-0.5 flex flex-wrap items-center justify-center gap-x-1.5">
         <CardCountChip count={player.cardCount} label={t("board.cards", { count: player.cardCount })} oppositeHand={player.oppositeHand} />
         <span className="whitespace-nowrap text-[10px] font-bold text-[var(--muted)]">{t("board.points", { score: player.score })}</span>
       </div>

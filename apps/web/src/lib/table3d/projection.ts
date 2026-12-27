@@ -1,76 +1,69 @@
-export interface TableView {
-  /** Canvas size in CSS pixels. */
-  width: number;
-  height: number;
-  /** Eye position; the canvas centre is the origin and y points up. */
-  eyeX: number;
-  eyeY: number;
-  eyeZ: number;
-  near: number;
-  far: number;
-}
-
-export interface FrustumPlanes {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
-}
-
 export interface Point2 {
   x: number;
   y: number;
 }
 
-export const EYE_DISTANCE = 1_000;
-/** Share of the canvas height by which the eye sits towards the player. */
-export const EYE_SHIFT = 0.5;
-
-export function createView(width: number, height: number): TableView {
-  return { width, height, eyeX: 0, eyeY: -height * EYE_SHIFT, eyeZ: EYE_DISTANCE, near: 500, far: 1_300 };
+export interface TableView {
+  width: number;
+  height: number;
+  /** Optical centre in canvas CSS pixels, aligned with the table instead of the hand. */
+  cx: number;
+  cy: number;
+  distance: number;
+  sin: number;
+  cos: number;
+  near: number;
+  far: number;
 }
 
-/** Off-axis frustum: the plane z = 0 fills the canvas exactly although the eye is off centre. */
-export function frustumPlanes(view: TableView): FrustumPlanes {
-  const scale = view.near / view.eyeZ;
+/** +X right, +Y towards the far seat, +Z above the felt. */
+export function createView(width: number, height: number, cx = width / 2, cy = height / 2): TableView {
+  const tilt = (Math.min(width, height) < 540 ? 18 : 26) * Math.PI / 180;
+  // 60 degrees on the longer axis. Keep room for a toss on very small displays.
+  const distance = Math.max(410, Math.max(width, height) / (2 * Math.tan(Math.PI / 6)));
+  return { width, height, cx, cy, distance, sin: Math.sin(tilt), cos: Math.cos(tilt), near: distance * 0.12, far: distance * 2.5 };
+}
+
+export function frustumPlanes(view: TableView) {
+  const scale = view.near / view.distance;
   return {
-    left: (-view.width / 2 - view.eyeX) * scale,
-    right: (view.width / 2 - view.eyeX) * scale,
-    top: (view.height / 2 - view.eyeY) * scale,
-    bottom: (-view.height / 2 - view.eyeY) * scale
+    left: -view.cx * scale,
+    right: (view.width - view.cx) * scale,
+    top: view.cy * scale,
+    bottom: (view.cy - view.height) * scale
   };
 }
 
-/** Canvas pixel where a world point appears. */
-export function projectToPixel(
-  view: TableView,
-  x: number,
-  y: number,
-  z: number,
-  out: Point2 = { x: 0, y: 0 }
-): Point2 {
-  const scale = view.eyeZ / (view.eyeZ - z);
-  out.x = view.width / 2 + view.eyeX + (x - view.eyeX) * scale;
-  out.y = view.height / 2 - (view.eyeY + (y - view.eyeY) * scale);
+/** Project a world point into canvas pixels (top left origin). */
+export function projectToPixel(view: TableView, x: number, y: number, z: number): Point2 {
+  const scale = 1 / sizeAtHeight(view, y, z);
+  return { x: view.cx + x * scale, y: view.cy - (view.cos * y + view.sin * z) * scale };
+}
+
+/** Ray from a DOM anchor through the lens, intersected with the horizontal plane at z. */
+export function pixelToPlane(view: TableView, px: number, py: number, z = 0, out: Point2 = { x: 0, y: 0 }): Point2 {
+  const { distance: d, cos, sin } = view;
+  const v = view.cy - py;
+  out.y = (v * d - z * (sin * d + v * cos)) / (cos * d - v * sin);
+  out.x = (px - view.cx) * sizeAtHeight(view, out.y, z);
   return out;
 }
 
-/** Moves a plane point to height z along the line of sight, so it keeps covering the same pixel. */
-export function raiseToHeight(view: TableView, x: number, y: number, z: number, out: Point2 = { x: 0, y: 0 }): Point2 {
-  const scale = (view.eyeZ - z) / view.eyeZ;
-  out.x = view.eyeX + (x - view.eyeX) * scale;
-  out.y = view.eyeY + (y - view.eyeY) * scale;
+/** Lift an anchor along the same camera ray. */
+export function raiseToHeight(view: TableView, x: number, y: number, z: number, out: Point2): Point2 {
+  const ratio = z / (view.distance * view.cos);
+  out.x = x * (1 - ratio);
+  out.y = y - (y + view.distance * view.sin) * ratio;
   return out;
 }
 
-/** Size factor that cancels the magnification of a card lying at height z. */
-export function sizeAtHeight(view: TableView, z: number): number {
-  return (view.eyeZ - z) / view.eyeZ;
+export function sizeAtHeight(view: TableView, y: number, z: number): number {
+  return 1 + (y * view.sin - z * view.cos) / view.distance;
 }
 
-/** Greatest height at y whose projection stays `margin` pixels below the canvas's top edge. */
+/** Greatest height whose projection stays below the canvas's top margin. */
 export function heightLimit(view: TableView, y: number, margin: number): number {
-  const room = Math.max(0, view.height / 2 - y - margin);
-  const reach = y - view.eyeY;
-  return reach <= 0 ? Infinity : (view.eyeZ * room) / (room + reach);
+  const v = view.cy - margin;
+  const { distance: d, cos, sin } = view;
+  return Math.max(0, (v * (d + y * sin) - cos * y * d) / (sin * d + v * cos));
 }

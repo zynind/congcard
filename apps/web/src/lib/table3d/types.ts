@@ -48,6 +48,8 @@ export interface TableState {
   discardTop: { id: string; face: CardFace } | null;
   /** Cards land before the snapshot names the new top card, so the pile must not be corrected yet. */
   holdDiscard: boolean;
+  /** Public counts only. No private hands enter the renderer. */
+  opponents: Array<{ id: string; count: number }>;
   drawPileCount: number;
   drawPileBack: CardFace | null;
 }
@@ -61,6 +63,7 @@ export interface TableStats {
 export interface ActiveTable {
   /** False when an endpoint is not on screen; the caller then keeps its DOM path. */
   fly(flight: TableFlight): boolean;
+  focusDraw(focused: boolean): void;
   burst(options: BurstOptions): void;
   readonly stats: Readonly<TableStats>;
 }

@@ -8,16 +8,16 @@ import type { GameSnapshot, OpponentCardFace, PendingStack, PublicPlayer } from 
 import { anchorRef } from "@/lib/anchors";
 import { COLOR_VAR } from "@/lib/cardMeta";
 import { isSelfColorHunt } from "@/lib/rules";
-import { useTable3dActive } from "@/lib/table3d/registry";
+import { getActiveTable, useTable3dActive } from "@/lib/table3d/registry";
 import { useNowAt, useSecondsLeft } from "@/lib/useNow";
 import { Avatar } from "./Avatar";
 import { CardView } from "./CardView";
 import { PlayerSeat } from "./PlayerSeat";
 
-function useMobilePortrait(): boolean {
+function useSeatStrip(): boolean {
   const [match, setMatch] = useState(false);
   useEffect(() => {
-    const q = window.matchMedia("(max-width: 640px) and (orientation: portrait)");
+    const q = window.matchMedia("(max-width: 640px), (max-height: 590px)");
     const update = () => setMatch(q.matches);
     update();
     q.addEventListener("change", update);
@@ -40,18 +40,22 @@ function seatPosition(index: number, total: number): { left: string; top: string
   const sin = Math.sin(theta);
   // A crowded table would stack the seats at its left and right ends, so they move apart there.
   const y = total > 8 ? Math.sign(sin) * Math.abs(sin) ** 0.8 : sin;
-  // The same ellipse as the middle of the rim (see .table-rim's insets below),
-  // so every seat sits on the table's edge; the clamp keeps seats whole on short boards.
+  // Match the radii in measureFans and leave room for the seat on short boards.
   return {
-    left: `${50 + 45 * Math.cos(theta)}%`,
-    top: `clamp(66px, ${(50 + 39.5 * y).toFixed(2)}%, calc(100% - 66px))`
+    left: `${50 + 40 * Math.cos(theta)}%`,
+    top: `clamp(40px, ${(50 + 40 * y).toFixed(2)}%, calc(100% - 40px))`
   };
 }
 
 export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTableProps) {
   const t = useTranslations();
-  const isMobilePortrait = useMobilePortrait();
+  const useStrip = useSeatStrip();
   const table3d = useTable3dActive() ? "on" : undefined;
+  useEffect(() => {
+    if (!canDraw || !table3d) return;
+    const table = getActiveTable();
+    return () => table?.focusDraw(false);
+  }, [canDraw, table3d, useStrip]);
   const ordered = useMemo(() => {
     const sorted = [...snapshot.players].sort((a, b) => a.seat - b.seat);
     const selfIndex = Math.max(0, sorted.findIndex((player) => player.id === snapshot.self?.id));
@@ -137,18 +141,24 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
   const nukeRemaining = useSecondsLeft(nukeCountdown?.countdownEndsAt);
 
   const centerPile = (
-    <div ref={anchorRef("piles")} className="grid justify-items-center gap-2.5">
+    <div ref={anchorRef("piles")} className="table-center grid justify-items-center">
       <TurnChip player={activePlayer} isMyTurn={isMyTurn && focusIsSelf} deadline={snapshot.turnDeadline} />
       {snapshot.pendingStack ? <StackPenaltyChip stack={snapshot.pendingStack} /> : null}
 
-      <div className="flex items-center justify-center gap-4">
+      <div className="pile-row">
         {nukeRemaining !== null ? <NukeCountdownChip remaining={nukeRemaining} label={t("events.nukeCountdown")} /> : null}
         <motion.button
           ref={anchorRef("draw")}
-          className={`grid justify-items-center gap-1 text-center ${canDraw ? "pulse-gold rounded-xl" : ""}`}
+          className="pile-slot draw-stack"
           disabled={!canDraw}
           onClick={onDraw}
-          whileTap={canDraw ? { scale: 0.94 } : undefined}
+          onPointerEnter={(event) => {
+            if (canDraw && event.pointerType === "mouse") getActiveTable()?.focusDraw(true);
+          }}
+          onPointerLeave={() => getActiveTable()?.focusDraw(false)}
+          onFocus={() => getActiveTable()?.focusDraw(canDraw)}
+          onBlur={() => getActiveTable()?.focusDraw(false)}
+          whileTap={canDraw && !table3d ? { scale: 0.94 } : undefined}
           aria-label={drawLabel}
           aria-keyshortcuts="D"
         >
@@ -156,20 +166,20 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
             <span className="pile-card block">
               <CardView card={snapshot.drawPileBack} hidden={!snapshot.drawPileBack} />
             </span>
-            <span className="absolute -right-2 -top-2 z-20 rounded-full bg-black/85 px-2 py-0.5 text-xs font-black text-[var(--gold)]">
+            <span className="draw-total">
               {snapshot.drawPileCount}
             </span>
           </span>
-          <span className={`text-xs font-black uppercase tracking-wider ${canDraw ? "text-[var(--gold)]" : "text-[var(--muted)]"}`}>
+          <span className="draw-label">
             {drawLabel}
           </span>
         </motion.button>
 
-        <div className="grid justify-items-center gap-1.5">
+        <div className="pile-slot">
           <div
             ref={anchorRef("discard")}
-            className="relative rounded-[14px] p-[5px] transition-shadow duration-300"
-            style={{ boxShadow: `0 0 0 3px ${colorVar}, 0 0 30px ${colorVar}` }}
+            className="discard-stack"
+            style={{ "--active-ink": colorVar } as CSSProperties}
           >
             <AnimatePresence mode="popLayout" initial={false}>
               <motion.div
@@ -186,28 +196,26 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
             </AnimatePresence>
           </div>
           {snapshot.activeColor ? (
-            <span className="display rounded-full px-2.5 py-0.5 text-xs font-black text-black" style={{ background: colorVar }}>
+            <span className="color-label" style={{ "--active-ink": colorVar } as CSSProperties}>
               {t("board.activeColor", { color: t(`colors.${snapshot.activeColor}`) })}
             </span>
           ) : null}
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[var(--muted)] max-sm:portrait:sr-only [@media(max-height:760px)]:hidden">
+      <div className="direction-label">
         <span aria-hidden="true">{snapshot.direction === 1 ? "↻" : "↺"}</span>
         <span>{snapshot.direction === 1 ? t("board.clockwise") : t("board.counterclockwise")}</span>
       </div>
     </div>
   );
 
-  if (isMobilePortrait) {
-    // Phone portrait: ellipse seating squeezes seats and clips them. Use a
-    // vertical stack — opponent strip on top, central pile below — so seats
-    // and cards both keep readable size in a 9:16 viewport.
+  if (useStrip) {
+    // Short or narrow screens reserve an independent row or column for opponents.
     const opponents = ordered.filter((p) => p.id !== snapshot.self?.id);
 
     return (
-      <div data-table3d={table3d} className={`round-table relative grid h-full ${mobileTableMinH} w-full max-w-full min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-2 overflow-hidden px-1 pb-1 pt-2`}>
+      <div data-table3d={table3d} className={`round-table table-strip relative grid h-full ${mobileTableMinH} w-full max-w-full min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-2 overflow-hidden px-1 pb-1 pt-2`}>
         <div
           className={`opponent-strip ${opponents.length > 3 ? "is-scrollable" : "is-centered"}`}
           role="list"
@@ -236,7 +244,7 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
 
         <div ref={anchorRef("table")} className="table-rim relative mx-auto min-h-0 w-full max-w-full overflow-hidden">
           <div className="table-felt grid place-items-center px-2 py-3">
-            <DirectionRing direction={snapshot.direction} />
+            <DirectionRing direction={snapshot.direction} compact />
             <div className="relative z-10">{centerPile}</div>
           </div>
         </div>
@@ -260,10 +268,9 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
           short/wide screens instead of stretching into a flat sliver. Seats
           and the center pile share its coordinate space so geometry holds. */}
       <div
-        className="absolute inset-y-0 left-1/2 max-w-full -translate-x-1/2"
-        style={{ aspectRatio: "2.05 / 1" }}
+        className="table-stage absolute inset-y-0 left-1/2 max-w-full -translate-x-1/2"
       >
-        <div ref={anchorRef("table")} className="table-rim absolute inset-x-[4.2%] inset-y-[9%]">
+        <div ref={anchorRef("table")} className="table-rim absolute">
           <div className="table-felt">
             <DirectionRing direction={snapshot.direction} />
           </div>
@@ -420,7 +427,7 @@ function TurnChip({ player, isMyTurn, deadline }: { player?: PublicPlayer; isMyT
 
   return (
     <div
-      className={`flex items-center gap-2 rounded-full border px-3 py-1.5 backdrop-blur-sm transition-colors ${
+      className={`turn-chip flex items-center gap-2 rounded-full border px-3 py-1.5 backdrop-blur-sm transition-colors ${
         isMyTurn
           ? "border-[var(--gold)] bg-[var(--gold)]/90 text-black"
           : "border-[var(--line)] bg-black/55 text-[var(--text)]"
@@ -443,20 +450,18 @@ function TurnChip({ player, isMyTurn, deadline }: { player?: PublicPlayer; isMyT
   );
 }
 
-function DirectionRing({ direction }: { direction: 1 | -1 }) {
-  // Chevrons must point along their direction of travel. The ring rests, and
-  // sweeps round once when the direction changes.
-  const chevron = direction === 1
-    ? "M -4.5 -74 L -0.5 -71 L -4.5 -68 M 0.5 -74 L 4.5 -71 L 0.5 -68"
-    : "M 4.5 -74 L 0.5 -71 L 4.5 -68 M -0.5 -74 L -4.5 -71 L -0.5 -68";
+function DirectionRing({ direction, compact = false }: { direction: 1 | -1; compact?: boolean }) {
+  // Compensate for the flattened ellipse so the chevrons stay legible.
+  const tilt = compact ? 15 : 26;
+  const scale = compact ? "0.68 2.5" : "0.72 1.5";
   const [shown, setShown] = useState({ direction, turns: 0 });
   if (shown.direction !== direction) {
     setShown({ direction, turns: shown.turns + 1 });
   }
 
   return (
-    <svg className="absolute inset-0 h-full w-full" viewBox="0 0 200 124" preserveAspectRatio="none" aria-hidden="true">
-      <g transform="translate(100,62) scale(1.18,0.72)">
+    <svg className="direction-ring absolute inset-0 h-full w-full" viewBox="0 0 200 124" preserveAspectRatio="none" aria-hidden="true">
+      <g transform="translate(100,62) scale(0.76,0.48)">
         <g
           key={shown.turns}
           className={shown.turns > 0 ? "direction-ring-turn" : undefined}
@@ -465,23 +470,23 @@ function DirectionRing({ direction }: { direction: 1 | -1 }) {
           <circle
             r="71"
             fill="none"
-            stroke="rgba(242,193,78,0.22)"
-            strokeWidth="3"
-            strokeDasharray="0.1 16"
+            stroke="rgba(255,220,148,0.19)"
+            strokeWidth="1"
+            strokeDasharray="3 8"
             strokeLinecap="round"
             vectorEffect="non-scaling-stroke"
           />
-          {[0, 120, 240].map((angle) => (
+          {[[51, -49, tilt], [51, 49, 180 - tilt], [-51, 49, 180 + tilt], [-51, -49, -tilt]].map(([x, y, angle]) => (
             <path
               key={angle}
-              d={chevron}
+              d="M -4.5 -3 L -1 0 L -4.5 3 M 1 -3 L 4.5 0 L 1 3"
               fill="none"
               stroke="rgba(242,193,78,0.6)"
               strokeWidth="3"
               strokeLinecap="round"
               strokeLinejoin="round"
               vectorEffect="non-scaling-stroke"
-              transform={`rotate(${angle})`}
+              transform={`translate(${x} ${y}) scale(${scale}) rotate(${angle}) scale(${direction} 1)`}
             />
           ))}
         </g>

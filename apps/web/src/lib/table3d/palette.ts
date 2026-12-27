@@ -22,26 +22,10 @@ function body(...stops: GradientStop[]): PaintLayer {
 
 /** Same values as the .card-* rules in globals.css, top layer first; test/table3d-faces.test.ts compares them. */
 export const CARD_LAYERS: Record<Color, readonly PaintLayer[]> = {
-  red: [
-    glow(1.2, 0.82, 0.42, 0.12, "rgba(255, 153, 122, 0.76)", 0.42),
-    glow(0.9, 0.76, 0.82, 0.82, "rgba(255, 26, 95, 0.46)", 0.58),
-    body(["#ff6f58", 0], ["#ff284a", 0.46], ["#a9002d", 1])
-  ],
-  blue: [
-    glow(1.2, 0.82, 0.42, 0.12, "rgba(107, 205, 255, 0.78)", 0.42),
-    glow(0.9, 0.76, 0.82, 0.82, "rgba(22, 211, 255, 0.44)", 0.58),
-    body(["#35b8ff", 0], ["#1275ff", 0.48], ["#1231ac", 1])
-  ],
-  green: [
-    glow(1.2, 0.82, 0.42, 0.12, "rgba(153, 255, 159, 0.78)", 0.42),
-    glow(0.9, 0.76, 0.82, 0.82, "rgba(46, 255, 86, 0.4)", 0.58),
-    body(["#5bf071", 0], ["#1bc651", 0.48], ["#0b712c", 1])
-  ],
-  yellow: [
-    glow(1.2, 0.82, 0.42, 0.12, "rgba(255, 245, 147, 0.12)", 0.42),
-    glow(0.9, 0.76, 0.82, 0.82, "rgba(255, 235, 120, 0.3)", 0.58),
-    body(["#fff068", 0], ["#ffd739", 0.5], ["#d4a020", 1])
-  ],
+  red: [body(["#f04a40", 0], ["#af1028", 1])],
+  blue: [body(["#2388e7", 0], ["#1136a2", 1])],
+  green: [body(["#18b372", 0], ["#01653e", 1])],
+  yellow: [body(["#ffcb39", 0], ["#d78009", 1])],
   orange: [body(["#ffd65a", 0], ["#f4aa18", 0.5], ["#bd6900", 1])],
   // color-mix() of --cyan with 15% white and 15% black.
   cyan: [body(["#3fc393", 0], ["#1db880", 0.5], ["#199c6d", 1])],
@@ -129,9 +113,9 @@ export interface ThemeColors {
 /** Follows .table-rim and .table-felt, including their flip-light and flip-dark variants. */
 export const TABLE_THEMES: Record<TableTheme, ThemeColors> = {
   base: {
-    wood: "#8a5f35",
-    inlay: "#e0ab3f",
-    felt: [["#2e8552", 0], ["#1e5c38", 0.55], ["#143f27", 1]],
+    wood: "#834526",
+    inlay: "#f3c57b",
+    felt: [["#1d7965", 0], ["#075046", 0.55], ["#052323", 1]],
     feltCenterY: 0.35,
     stars: false
   },

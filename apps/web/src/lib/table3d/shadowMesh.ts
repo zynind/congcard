@@ -7,7 +7,8 @@ import {
   ShaderMaterial
 } from "three";
 
-const CAPACITY = 72;
+// Spectators can see ten fans of seven cards, two stacks and the table.
+const CAPACITY = 10 * 7 + 3;
 
 const VERTEX = /* glsl */ `
 attribute vec4 aBox;

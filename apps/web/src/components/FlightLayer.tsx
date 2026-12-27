@@ -397,7 +397,10 @@ export function FlightLayer() {
       }
       timers.clear();
       if (layer) {
+        // Cancelling skips onfinish. A remounted layer must not retain any
+        // untransformed cards at the viewport origin.
         for (const flight of layer.children) flight.getAnimations().forEach((animation) => animation.cancel());
+        layer.replaceChildren();
       }
     };
   }, []);
@@ -658,11 +661,15 @@ function animateFlightElement(
   el.style.transform = start.transform;
   // Filling both ways keeps the card at its start while it waits for its turn.
   const animation = el.animate(keyframes, { delay: (flight.delay ?? 0) * 1000, duration: total * 1000, fill: "both" });
-  animation.onfinish = () => {
+  const finish = () => {
+    animation.oncancel = null;
+    animation.onfinish = null;
     animation.cancel();
-    releaseEl(el);
     el.remove();
+    releaseEl(el);
   };
+  animation.oncancel = finish;
+  animation.onfinish = finish;
 }
 
 function pose(x: number, y: number, degrees: number, scale: number): string {

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 500 700" width="500" height="700">
+  <defs>
+    <linearGradient id="foil" x1=".05" y1="0" x2=".95" y2=".9">
+      <stop stop-color="#b67730"/><stop offset=".32" stop-color="#ffedaf"/><stop offset=".6" stop-color="#da9f4d"/><stop offset=".86" stop-color="#ffe5a4"/><stop offset="1" stop-color="#ab662c"/>
+    </linearGradient>
+    <pattern id="weave" width="42" height="56" patternUnits="userSpaceOnUse">
+      <path d="M0 28 21 0l21 28-21 28Z" fill="none" stroke="#529382" stroke-width="1.8" opacity=".55"/>
+      <path fill="#bea261" d="M21 24l3 4-3 4-3-4z"/>
+    </pattern>
+    <g id="fan" stroke="#d6ae67" fill="none">
+      <path stroke-width="4" d="M52 195V82q30 0 30-30h336q0 30 30 30v113M62 142V95q33 0 33-33h310q0 33 33 33v47"/>
+      <path stroke-width="3" d="M197 82h106l-53 62ZM112 84h52l66 72Zm276 0h-52l-66 72Z"/>
+      <path fill="#edc573" d="m250 89 14 15-14 17-14-17zM97 112l37 16-21 21zM403 112l-37 16 21 21z"/>
+      <path stroke-width="4" d="M52 254 250 153l198 101M52 285l198-119 198 119"/>
+    </g>
+    <g id="ray" stroke="#d4a462" stroke-width="2">
+      <path d="M250 202V175M244 202l-1-17M256 202l1-17"/>
+    </g>
+    <g id="rays">
+      <use xlink:href="#ray"/><use xlink:href="#ray" transform="rotate(10 250 350)"/><use xlink:href="#ray" transform="rotate(20 250 350)"/>
+      <use xlink:href="#ray" transform="rotate(30 250 350)"/><use xlink:href="#ray" transform="rotate(40 250 350)"/>
+      <use xlink:href="#ray" transform="rotate(50 250 350)"/><use xlink:href="#ray" transform="rotate(60 250 350)"/>
+      <use xlink:href="#ray" transform="rotate(70 250 350)"/><use xlink:href="#ray" transform="rotate(80 250 350)"/>
+    </g>
+  </defs>
+  <rect width="500" height="700" fill="#f8ead0"/>
+  <rect x="14" y="14" width="472" height="672" rx="36" fill="#092521"/>
+  <rect x="27" y="27" width="446" height="646" rx="26" fill="url(#weave)" stroke="url(#foil)" stroke-width="6"/>
+  <rect x="39" y="39" width="422" height="622" rx="17" fill="none" stroke="url(#foil)" stroke-width="2"/>
+  <use xlink:href="#fan"/><use xlink:href="#fan" transform="rotate(180 250 350)"/>
+  <use xlink:href="#rays"/><use xlink:href="#rays" transform="rotate(90 250 350)"/><use xlink:href="#rays" transform="rotate(180 250 350)"/><use xlink:href="#rays" transform="rotate(270 250 350)"/>
+  <circle cx="250" cy="350" r="143" fill="#071f20" stroke="url(#foil)" stroke-width="6"/>
+  <circle cx="250" cy="350" r="132" fill="none" stroke="url(#foil)" stroke-width="2"/>
+  <path fill="url(#foil)" d="m198 260 31 19 21-36 21 36 31-19-12 38h-80zm15 44h74v5h-74zM256 338c-9-11-26-18-42-18a56 56 0 1 0 42 94l-13-15c-23 24-55 11-55-24s32-48 55-23zM333 338c-9-11-26-18-42-18a56 56 0 1 0 42 94l-13-15c-23 24-55 11-55-24s32-48 55-23zM250 436l10 12-10 13-10-13z"/>
+</svg>

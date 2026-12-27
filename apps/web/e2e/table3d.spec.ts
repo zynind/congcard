@@ -139,3 +139,32 @@ for (const flat of FLAT_CASES) {
     }
   });
 }
+
+test("keeps the draw and discard centres level and reachable on rotation", async ({ browser, request }) => {
+  test.setTimeout(60_000);
+  const table = await startTable(browser, request);
+  const page = table.seat.page;
+  try {
+    await skipWithoutGpu(page);
+    await expect(page.locator(ACTIVE)).toBeVisible({ timeout: 15_000 });
+    for (const [width, height] of [[1440, 900], [390, 844], [844, 390], [640, 360]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect(page.locator(".round-table")).toHaveClass(width === 1440 ? /^(?!.*table-strip)/ : /table-strip/);
+      await expect(page.locator(".draw-stack")).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(".discard-stack")).toBeInViewport({ ratio: 1 });
+      await expect.poll(() => page.evaluate(() => {
+        const draw = document.querySelector(".draw-stack .pile-card")!.getBoundingClientRect();
+        const discard = document.querySelector(".discard-stack")!.getBoundingClientRect();
+        const ring = document.querySelector(".direction-ring")!.getBoundingClientRect();
+        const felt = document.querySelector(".table-felt")!.getBoundingClientRect();
+        const hit = document.elementFromPoint(draw.x + draw.width / 2, draw.y + draw.height / 2);
+        return Boolean(hit?.closest(".draw-stack")) &&
+          Math.abs(ring.x + ring.width / 2 - felt.x - felt.width / 2) < 1 &&
+          Math.abs(ring.y + ring.height / 2 - felt.y - felt.height / 2) < 1 &&
+          Math.abs(draw.y + draw.height / 2 - discard.y - discard.height / 2) < 1;
+      })).toBe(true);
+    }
+  } finally {
+    await standUp(table);
+  }
+});

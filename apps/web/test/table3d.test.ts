@@ -1,15 +1,16 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PerspectiveCamera, Vector3 } from "three";
 import { AVATARS } from "@congcard/shared";
 import { avatarUri } from "../src/components/Avatar";
 import { AtlasCells, atlasLayout, cellOrigin } from "../src/lib/table3d/atlasCells";
 import { FRAME_WINDOW, FrameBudget, SLOW_FRAME_MS, pixelRatioFor } from "../src/lib/table3d/frameBudget";
-import { SETTLE_MS, createPose, flightPose, landingPitch, type FlightPath } from "../src/lib/table3d/motion";
+import { SETTLE_MS, createPose, edgeClearance, flightPose, landingPitch, type FlightPath } from "../src/lib/table3d/motion";
 import { buildOutline, fillOutline, resolveRadius, rimProfile, sweep, type TableBox } from "../src/lib/table3d/outline";
 import { PARTICLE_CAPACITY, PARTICLE_STRIDE, penaltyBurstCount, seedBurst } from "../src/lib/table3d/particles";
 import { DISCARD_VISIBLE, DRAW_PILE_LAYERS, DiscardPile, drawPileLayers, pileOffset } from "../src/lib/table3d/piles";
-import { createView, frustumPlanes, heightLimit, projectToPixel, raiseToHeight, sizeAtHeight } from "../src/lib/table3d/projection";
+import { createView, frustumPlanes, heightLimit, pixelToPlane, projectToPixel, raiseToHeight, sizeAtHeight } from "../src/lib/table3d/projection";
 import { tableStateFromSnapshot } from "../src/lib/table3d/state";
 import type { CardFace, TableState } from "../src/lib/table3d/types";
 import { card, gameSnapshot } from "./snapshot-fixtures";
@@ -17,35 +18,39 @@ import { card, gameSnapshot } from "./snapshot-fixtures";
 const red = (value: CardFace["value"]): CardFace => ({ color: "red", value, side: undefined });
 
 function pileState(id: string | null, face: CardFace = red(1), extra: Partial<TableState> = {}): TableState {
-  return { roundKey: "ROOM:1", discardTop: id ? { id, face } : null, holdDiscard: false, drawPileCount: 40, drawPileBack: null, ...extra };
+  return { roundKey: "ROOM:1", discardTop: id ? { id, face } : null, holdDiscard: false, opponents: [], drawPileCount: 40, drawPileBack: null, ...extra };
 }
 
 describe("projection", () => {
-  const view = createView(1_000, 600);
-
-  it("puts every point of the table plane on its own pixel", () => {
-    for (const [x, y, px, py] of [[0, 0, 500, 300], [-500, 300, 0, 0], [500, -300, 1_000, 600], [120, -80, 620, 380]] as const) {
-      const pixel = projectToPixel(view, x, y, 0);
-      expect(pixel.x).toBeCloseTo(px, 6);
-      expect(pixel.y).toBeCloseTo(py, 6);
-    }
+  it.each([
+    [1_156, 796, 578, 281], [378, 460, 189, 214], [812, 334, 516, 98]
+  ] as const)("matches the renderer at %i × %i, including the top of a full deck", (width, height, cx, cy) => {
+    const view = createView(width, height, cx, cy);
+    const camera = new PerspectiveCamera();
+    camera.position.set(0, -view.distance * view.sin, view.distance * view.cos);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
     const planes = frustumPlanes(view);
-    expect((planes.right - planes.left) * (view.eyeZ / view.near)).toBeCloseTo(view.width, 6);
-    expect((planes.top - planes.bottom) * (view.eyeZ / view.near)).toBeCloseTo(view.height, 6);
-  });
-
-  it("keeps a raised card over the same pixel at the same size", () => {
-    const raised = raiseToHeight(view, 210, 90, 60);
-    const pixel = projectToPixel(view, raised.x, raised.y, 60);
-    expect(pixel.x).toBeCloseTo(710, 6);
-    expect(pixel.y).toBeCloseTo(210, 6);
-    expect((sizeAtHeight(view, 60) * view.eyeZ) / (view.eyeZ - 60)).toBeCloseTo(1, 6);
+    camera.projectionMatrix.makePerspective(planes.left, planes.right, planes.top, planes.bottom, view.near, view.far);
+    for (const [px, py] of [[cx - 63, cy], [cx + 63, cy], [50, 50], [width / 2, height - 25]] as const) {
+      const anchor = pixelToPlane(view, px, py);
+      for (const z of [0, 1.25, 12, 32, 105]) {
+        const point = raiseToHeight(view, anchor.x, anchor.y, z, { x: 0, y: 0 });
+        const projected = new Vector3(point.x, point.y, z).project(camera);
+        expect((1 + projected.x) * width / 2).toBeCloseTo(px, 5);
+        expect((1 - projected.y) * height / 2).toBeCloseTo(py, 5);
+        const edge = new Vector3(point.x + 44 * sizeAtHeight(view, point.y, z), point.y, z).project(camera);
+        expect((edge.x - projected.x) * width / 2).toBeCloseTo(44, 5);
+      }
+    }
   });
 
   it("limits how high a card may rise near the upper edge", () => {
-    const limit = heightLimit(view, 200, 20);
-    expect(projectToPixel(view, 0, 200, limit).y).toBeCloseTo(20, 6);
-    expect(heightLimit(view, 290, 20)).toBe(0);
+    const view = createView(1_000, 600);
+    const y = pixelToPlane(view, 500, 100).y;
+    const limit = heightLimit(view, y, 20);
+    expect(projectToPixel(view, 0, y, limit).y).toBeCloseTo(20, 6);
+    expect(heightLimit(view, pixelToPlane(view, 500, 10).y, 20)).toBe(0);
   });
 });
 
@@ -57,6 +62,7 @@ describe("flights", () => {
 
   it("start and end exactly on their anchors", () => {
     const start = { ...flightPose(path, 0, 80, createPose()) };
+    expect(start.lift).toBeCloseTo(0, 10);
     expect([start.x, start.y, start.baseZ, start.size, start.flip]).toEqual([-300, 100, 0, 0.56, Math.PI]);
     const end = { ...flightPose(path, 1, 80, createPose()) };
     expect([end.x, end.y, end.baseZ, end.size, end.flip, end.spin]).toEqual([200, -50, 12, 1, 0, 0]);
@@ -68,6 +74,14 @@ describe("flights", () => {
     expect(middle.lift).toBeGreaterThanOrEqual(path.arc);
     const bowed = flightPose({ ...path, bow: 60 }, 0.5, 80, createPose());
     expect(Math.hypot(bowed.x - middle.x, bowed.y - middle.y)).toBeCloseTo(60, 6);
+  });
+
+  it("keeps the flipped edge clear of the felt even during a short throw", () => {
+    expect(edgeClearance(0, 80, 1, 0, 0, Math.PI / 2)).toBeCloseTo(40);
+    expect(edgeClearance(Math.PI / 2, 80, 1, 0)).toBeCloseTo(40);
+    expect(edgeClearance(Math.PI / 2, 80, 0, 1)).toBeCloseTo(56);
+    const pose = flightPose({ ...path, arc: 12, fromSize: 1 }, 0.47, 80, createPose());
+    expect(pose.lift).toBeGreaterThan(39);
   });
 
   it("come to rest after landing", () => {
