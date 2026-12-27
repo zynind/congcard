@@ -60,6 +60,8 @@ test("every One window shows a button that can be pressed right away", async ({ 
       console.log(`round ${round}`, JSON.stringify(result), "windows", windows.size);
       if (!result.ended) break;
       await page.getByTestId("round-end-overlay").getByRole("button", { name: "Start next round" }).click();
+      // The board also stands behind the scores, so it does not tell that the next round has begun.
+      await page.getByTestId("round-end-overlay").waitFor({ state: "detached", timeout: 40_000 });
       await page.locator(".board").waitFor({ timeout: 40_000 });
     }
     const samples = await page.evaluate(() => (window as unknown as { __one: Sample[] }).__one);
