@@ -49,6 +49,9 @@ test.beforeEach(async ({ context, baseURL }) => {
   await context.addCookies([{ name: "NEXT_LOCALE", value: "id", url: baseURL! }]);
 });
 
+// The page may still be asking for the new version when a test ends.
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "ignoreErrors" }));
+
 test("nothing is announced while the site is the same", async ({ page, request }) => {
   const { code } = await createRoomWithId(request);
   const checks: string[] = [];
