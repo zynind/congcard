@@ -119,6 +119,7 @@ pub fn percent_decode(text: &str) -> Option<String> {
 }
 
 pub const JSON: &str = "application/json;charset=utf-8";
+pub const TEXT: &str = "text/plain;charset=utf-8";
 
 pub struct Reply {
     pub status: u16,
@@ -136,7 +137,7 @@ impl Reply {
     }
 
     pub fn not_found() -> Self {
-        Self { status: 404, content_type: "text/plain;charset=utf-8", body: "Not Found".to_owned() }
+        Self { status: 404, content_type: TEXT, body: "Not Found".to_owned() }
     }
 
     /// `cors` is missing for a refused origin and holds the origin of a browser that is allowed.

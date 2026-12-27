@@ -636,7 +636,8 @@ describe("HTTP", () => {
   });
 
   it("knows no other paths", async () => {
-    // GET / is the banner of Colyseus on the TypeScript server only.
+    // Hosts that check this path only look at the status; the text differs between the servers.
+    expect(await get("/")).toMatchObject({ status: 200, type: "text/plain" });
     const paths = [["GET", "/rooms"], ["GET", "/rooms/AAAAAA/x"], ["PUT", "/rooms"], ["GET", "/matchmake/joinById/x"]];
     for (const [method, path] of [...paths, ["POST", "/matchmake/joinById"], ["POST", "/healthz"]] as [string, string][]) {
       expect(await http(method, path)).toEqual({ status: 404, type: "text/plain", cors: CORS, body: "Not Found" });

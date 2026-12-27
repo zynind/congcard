@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use crate::engine::Game;
-use crate::http::{self, JSON, Reply, Request};
+use crate::http::{self, JSON, Reply, Request, TEXT};
 use crate::net::{Kind, Net, Received};
 use crate::rng;
 use crate::room::{Bucket, Context, Desk, Refusal, Room, short_id};
@@ -466,6 +466,8 @@ impl Server {
         let path = request.path;
         match request.method {
             "OPTIONS" => Reply { status: 204, content_type: JSON, body: String::new() },
+            // Some hosts check whether this path answers.
+            "GET" if path == "/" => Reply { status: 200, content_type: TEXT, body: "CongCard".to_owned() },
             "GET" if path == "/healthz" => {
                 let uptime = (self.cx.now - self.started).max(0) / 1000;
                 let (version, rooms) = (env!("CARGO_PKG_VERSION"), self.codes.len());

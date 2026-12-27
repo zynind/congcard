@@ -110,6 +110,10 @@ SERVER=rust bun test ./apps/server-rs/parity/wire.test.ts
 - Matchmaking offers `joinById` and `reconnect`, which is all the web client uses. `create`, `joinOrCreate` and `join` answer with status 520, because `create` would bypass `MAX_ROOMS`.
 - Room requests that expect a reply (`room.request` in the SDK, unused by the web client) and binary messages close the connection with code 4002.
 - A crash inside one room closes that room only.
+- On SIGTERM clients are closed with code 4001, as the TypeScript server intends. There the process ends before the close frames leave, and clients see 1006.
+- A client that reconnects takes over from its old connection at once. TypeScript waits until the old connection is gone, unless the client asks over HTTP first, as the SDK does.
+- A change of the system clock does not cut connections or end the time to reconnect, and game deadlines do not jump with it.
+- `GET /` answers with the text `CongCard` instead of the Colyseus version.
 
 ## Benchmarks
 
