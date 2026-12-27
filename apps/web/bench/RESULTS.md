@@ -66,8 +66,28 @@ Chaos mode, all rules, nine bots, High. Every game plays out differently, so the
 | after the shader and blur work, 2 games | 50, 45 | 1,250, 750 | 1.6 to 1.9 |
 | after the canvas storm, 2 games | 52, 54 | 183, 117 | 1.24 to 1.92 |
 | after one canvas for everything, 1 game of 36 s | 55 | 184 | 1.29 |
+| live site with the canvas storm, 3 games of 36 s | 53, 60, 59 | 1,367, 117, 117 | not measured |
+
+The frame of 1,367 ms on the live site came once, in the first game after a deploy, with no script running. It did not come back in two more games with a GPU trace running, so its cause is not known.
 
 The tab itself uses about 165 MB, of which 20 to 36 MB is JavaScript. Almost all of the memory is graphics memory.
+
+## Many players
+
+The memory above is used by the browser of each player. It depends on their window and on the ten seats of one table, not on how many people play elsewhere, and bots and people look the same to it.
+
+The servers, measured on the same Mac:
+
+| | memory (RSS), MB |
+| --- | --- |
+| Game server, no rooms | 1.8 |
+| Game server, 100 rooms with 400 connected players | 6.0 |
+| Web server, idle | 99 |
+| Web server, after 200 page loads, 10 at once | 220 |
+| Web server, after 2,200 page loads, 50 at once | 349 |
+| Web server, after 5,200 page loads, 100 at once | 412 |
+
+The web server renders the page again for every visit. Its footprint, which leaves out memory the system can take back, stayed between 138 and 173 MB. Whether RSS levels off was not tested. Players only load it once, when they open the page.
 
 ## How it was measured
 
