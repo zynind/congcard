@@ -799,6 +799,8 @@ describe("talking", () => {
   it("opens the chat after a round", async () => {
     const { room, host, guest } = await startGame();
     const viewer = await Player.join(room, profile("Cy"));
+    // The first card can make somebody draw, and nobody can be kicked until that is over.
+    await until(() => host.snapshot.currentPlayerId && !host.snapshot.pendingDraw, "somebody is to move", 10_000);
     host.send("room.kick", { playerId: guest.id });
     await until(() => viewer.snapshot.phase === "roundEnd", "the round ends");
     host.send("chat.send", { text: "  gg   semua <b>!</b> " });
