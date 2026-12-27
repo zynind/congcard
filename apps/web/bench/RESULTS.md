@@ -82,12 +82,16 @@ The servers, measured on the same Mac:
 | --- | --- |
 | Game server, no rooms | 1.8 |
 | Game server, 100 rooms with 400 connected players | 6.0 |
-| Web server, idle | 99 |
-| Web server, after 200 page loads, 10 at once | 220 |
-| Web server, after 2,200 page loads, 50 at once | 349 |
-| Web server, after 5,200 page loads, 100 at once | 412 |
 
-The web server renders the page again for every visit. Its footprint, which leaves out memory the system can take back, stayed between 138 and 173 MB. Whether RSS levels off was not tested. Players only load it once, when they open the page.
+| Web server, memory (RSS) in MB | Next.js server | static site |
+| --- | --- | --- |
+| idle | 99 | 31 |
+| after 200 page loads, 10 at once | 220 | 34 |
+| after 2,200 page loads, 50 at once | 349 | 43 |
+| after 5,200 page loads, 100 at once | 412 | 44 |
+| after 25,200 page loads | not measured | 47 |
+
+The Next.js server rendered the page again for every visit, although it only differs by language. The web host stops a service above 256 MiB. The site is now built once into plain files, and `scripts/serve.ts` only sends them. `bun run start` keeps a second process open, which adds about 20 MB.
 
 ## How it was measured
 

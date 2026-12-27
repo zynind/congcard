@@ -13,8 +13,8 @@ export default defineConfig({
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    // Safari shows the timed One and Catch buttons through a different engine, so they are checked there too.
-    { name: "webkit", testMatch: /one-window\.spec\.ts/, use: { ...devices["Desktop Safari"] } }
+    // Safari shows the timed One and Catch buttons, and starts and restores pages, through a different engine.
+    { name: "webkit", testMatch: /(one-window|language-and-reload)\.spec\.ts/, use: { ...devices["Desktop Safari"] } }
   ],
   webServer: [
     {
@@ -28,15 +28,16 @@ export default defineConfig({
       timeout: 120_000
     },
     {
-      command: `${bunBin} run dev -- --hostname 127.0.0.1 --port 3000`,
+      command: `${bunBin} run build && ${bunBin} run start`,
       url: "http://127.0.0.1:3000",
       env: {
         ...process.env,
+        PORT: "3000",
         NEXT_PUBLIC_API_BASE_URL: "http://127.0.0.1:2567",
         NEXT_PUBLIC_GAME_SERVER_URL: "ws://127.0.0.1:2567"
       },
       reuseExistingServer: !process.env.CI,
-      timeout: 120_000
+      timeout: 240_000
     }
   ]
 });

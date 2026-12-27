@@ -56,6 +56,11 @@ body > * {
   max-width: 100%;
 }
 
+/* Until the texts are in the player's language; see LOCALE_SCRIPT in src/i18n/locale.ts. */
+html[data-locale-pending] body > * {
+  visibility: hidden;
+}
+
 img,
 svg,
 canvas {

@@ -1,8 +1,7 @@
 "use client";
 
-import { useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
+import { useLocaleChoice } from "./LocaleProvider";
 
 const OPTIONS = [
   { value: "id", key: "id" },
@@ -11,19 +10,7 @@ const OPTIONS = [
 
 export function LanguageToggle() {
   const t = useTranslations("language");
-  const locale = useLocale();
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-
-  function selectLocale(next: string) {
-    if (next === locale || isPending) {
-      return;
-    }
-    // Locale is cookie-driven (see i18n/request.ts). Write the cookie, then
-    // refresh so the server re-renders with the new messages.
-    document.cookie = `NEXT_LOCALE=${next}; path=/; max-age=31536000; samesite=lax`;
-    startTransition(() => router.refresh());
-  }
+  const { locale, setLocale } = useLocaleChoice();
 
   return (
     <div
@@ -37,9 +24,8 @@ export function LanguageToggle() {
           <button
             key={option.value}
             type="button"
-            disabled={isPending}
             aria-pressed={active}
-            onClick={() => selectLocale(option.value)}
+            onClick={() => setLocale(option.value)}
             className={`px-3 py-1.5 uppercase transition-colors ${
               active ? "bg-[var(--gold)] text-black" : "text-[var(--muted)] hover:text-[var(--text)]"
             }`}

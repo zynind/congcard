@@ -35,6 +35,7 @@ export default function HomePage() {
     // Every way on from here leads into a room, so its code loads as soon as this page is idle.
     return afterFirstPaint(() => {
       import("@/components/RoomClient").catch(() => undefined);
+      import("@/components/RoomTexts").catch(() => undefined);
     });
   }, []);
 

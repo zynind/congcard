@@ -1,5 +1,5 @@
 // Reports the JS and CSS a route's HTML asks for before any lazy chunk loads.
-// Usage: node scripts/measure-bundle.mjs [baseUrl] (needs a running `next start`)
+// Usage: node scripts/measure-bundle.mjs [baseUrl] (needs the built site: `bun run build && bun run start`)
 import { gzipSync } from "node:zlib";
 
 const baseUrl = process.argv[2] ?? "http://127.0.0.1:3000";

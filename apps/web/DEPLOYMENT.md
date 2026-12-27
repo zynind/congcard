@@ -25,18 +25,11 @@ Health check path:
 /healthz
 ```
 
-## Vercel Frontend
+## Frontend
 
-Create a Vercel project from the `congcard-fe` repository root.
+The frontend is a static site. See the [deployment guide of the repository](../../DEPLOYMENT.md#frontend-appsweb).
 
-Recommended environment variables:
-
-```bash
-NEXT_PUBLIC_API_BASE_URL=https://your-railway-domain.up.railway.app
-NEXT_PUBLIC_GAME_SERVER_URL=wss://your-railway-domain.up.railway.app
-```
-
-After Vercel is live, add the Vercel production domain to `CORS_ORIGINS` in Railway.
+After the frontend is live, add its domain to `CORS_ORIGINS` in Railway.
 
 ## Local Values
 

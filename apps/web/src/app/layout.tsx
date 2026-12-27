@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
-import { NextIntlClientProvider } from "next-intl";
-import { getLocale, getMessages } from "next-intl/server";
 import { Fredoka, Nunito } from "next/font/google";
 import { AnimationProvider } from "@/components/AnimationProvider";
+import { LocaleProvider } from "@/components/LocaleProvider";
 import { UiSoundLayer } from "@/components/UiSoundLayer";
+import { DEFAULT_LOCALE, LOCALE_SCRIPT } from "@/i18n/locale";
+import en from "../../messages/en.json";
+import id from "../../messages/id.json";
 import "./globals.css";
 
 const fontDisplay = Fredoka({
@@ -24,24 +26,28 @@ export const metadata: Metadata = {
   }
 };
 
-export default async function RootLayout({
+/** The room layout adds the rest; the landing page needs a tenth of the texts. */
+const landingTexts = ({ common, landing, language, avatars }: typeof en) => ({ common, landing, language, avatars });
+const LANDING_MESSAGES = { en: landingTexts(en), id: landingTexts(id) };
+
+export default function RootLayout({
   children
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const locale = await getLocale();
-  // The room layout adds the rest; the landing page needs a tenth of the texts.
-  const { common, landing, language, avatars } = await getMessages();
-
+  // LOCALE_SCRIPT changes the attributes of <html> before React starts.
   return (
-    <html lang={locale}>
+    <html lang={DEFAULT_LOCALE} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: LOCALE_SCRIPT }} />
+      </head>
       <body className={`${fontDisplay.variable} ${fontBody.variable}`}>
-        <NextIntlClientProvider locale={locale} messages={{ common, landing, language, avatars }}>
+        <LocaleProvider messages={LANDING_MESSAGES}>
           <AnimationProvider>
             <UiSoundLayer />
             {children}
           </AnimationProvider>
-        </NextIntlClientProvider>
+        </LocaleProvider>
       </body>
     </html>
   );

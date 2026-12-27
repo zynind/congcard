@@ -21,7 +21,8 @@ This repository is the Next.js frontend for CongCard, a private-room real-time m
 - `src/app/` — Next.js routes, layout, global CSS, static app icon.
 - `src/components/` — UI components for lobby, board, hand, seats, overlays, controls.
 - `src/lib/` — API helpers, Colyseus snapshot events, client-side UI rule hints, sound, store, server-synced clock.
-- `src/i18n/` — next-intl request setup.
+- `src/i18n/locale.ts` — the language, kept in a cookie. Pages are built in English; `LocaleProvider` puts the player's language in before the first paint.
+- `scripts/serve.ts` — serves the built site in production. `scripts/compress.ts` makes the compressed copies during the build.
 - `messages/en.json` and `messages/id.json` — user-facing translations; keep both in sync.
 - `../../packages/shared/src/protocol.ts` — shared protocol types, constants, and pure helpers.
 - `../../packages/shared/src/schemas.ts` — zod schemas; keep them out of client components so zod stays out of the bundle. `../../packages/shared/src/index.ts` re-exports both files.
@@ -65,6 +66,9 @@ NEXT_PUBLIC_GAME_SERVER_URL=ws://localhost:2567
 
 ## Frontend invariants
 
+- The site is a static export: no code runs on a server when a page is requested. Do not use `cookies()`, `headers()`, route handlers that read the request, server actions, or `next-intl/server`; the build fails or bakes in one answer for everyone.
+- One built page, `/room`, serves every `/room/CODE`. `RoomFromUrl` reads the code from the address, and the server maps the address to the page.
+- `RoomClient` leaves the game when it unmounts. Nothing above it may mount it again, such as a `key` or a navigation on a language switch.
 - The backend is authoritative. Client rule helpers may disable buttons or show hints, but final validation belongs to the server.
 - Never introduce UI that reveals hidden state: other players' cards, deck order, or private backend data must not be inferred or displayed.
 - Consume game data from backend snapshots. Actions should flow through the Colyseus room send path in `RoomClient` and match schemas in `shared/src/index.ts`.

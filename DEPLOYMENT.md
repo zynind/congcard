@@ -32,16 +32,40 @@ The variables, the port, and the health check stay the same, and the frontend ne
 
 To roll back, redeploy the last TypeScript deployment in Railway, or check out an older commit on your PC. The last commit that has the TypeScript server is `bbc5c05`.
 
-## Vercel Frontend (`apps/web`)
+## Frontend (`apps/web`)
 
-Deploy the monorepo in Vercel with Root Directory set to `apps/web` (Vercel detects Bun workspaces automatically via `bun.lock` and transpiles `@congcard/shared`).
+The build is a folder of plain files, `apps/web/out`. No Next.js server runs in production.
 
-Environment variables:
+Set these variables for the build. They become part of the files, so a change needs a new build:
 
 ```bash
 NEXT_PUBLIC_API_BASE_URL=https://your-railway-domain.up.railway.app
 NEXT_PUBLIC_GAME_SERVER_URL=wss://your-railway-domain.up.railway.app
 ```
+
+### With the server in this repository
+
+Run these commands from the repository root. The server listens on `PORT` (3000 by default) and stays below 100 MB of memory. It takes the options `-H` and `-p` of `next start`, so an old start command keeps working.
+
+```bash
+bun run build:web
+bun run start:web
+```
+
+### With another host for static files, such as Vercel
+
+One page serves every room. Without the two rewrites below, a player who reloads a room gets a 404. For Vercel, set Root Directory to `apps/web` and add this `apps/web/vercel.json`. This setup is not tested.
+
+```json
+{
+  "rewrites": [
+    { "source": "/room/:code([^/.]+)", "destination": "/room" },
+    { "source": "/room/:code([^/.]+).txt", "destination": "/room.txt" }
+  ]
+}
+```
+
+The host must not store the `.html` and `.txt` files, and has to send the security headers itself. `apps/web/scripts/serve.ts` has the list.
 
 ## Self-Hosted Backend on Local PC + Vercel Frontend (Cloudflare Tunnel)
 

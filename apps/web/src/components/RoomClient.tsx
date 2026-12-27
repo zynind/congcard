@@ -78,6 +78,8 @@ type ConnectionStatus = "idle" | "connecting" | "connected" | "closed";
 
 export function RoomClient({ code }: RoomClientProps) {
   const t = useTranslations();
+  // For messages from the connection: a new language must not open it again.
+  const tRef = useRef(t);
   const router = useRouter();
   const roomRef = useRef<Room | null>(null);
   const connectingRef = useRef(false);
@@ -123,6 +125,10 @@ export function RoomClient({ code }: RoomClientProps) {
       reset();
     };
   }, [reset]);
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
 
   useEffect(watchPointerDevice, []);
 
@@ -223,7 +229,7 @@ export function RoomClient({ code }: RoomClientProps) {
         }
       });
       room.onMessage("error", (payload: { code?: string; message?: string }) => {
-        setError(payload.message ?? t("common.actionFailed"), payload.code);
+        setError(payload.message ?? tRef.current("common.actionFailed"), payload.code);
       });
       room.onMessage("chat.emote", (message: EmoteMessage) => showReaction(message));
       room.onMessage("chat.message", (message: ChatMessage) => addChat(message));
@@ -258,12 +264,12 @@ export function RoomClient({ code }: RoomClientProps) {
         roomRef.current = null;
       });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : t("landing.connectionFailed"));
+      setError(caught instanceof Error ? caught.message : tRef.current("landing.connectionFailed"));
       setStatus("closed");
     } finally {
       connectingRef.current = false;
     }
-  }, [addChat, applyDelta, avatarId, code, nickname, noteRoundTrip, setError, setSnapshot, showReaction, t]);
+  }, [addChat, applyDelta, avatarId, code, nickname, noteRoundTrip, setError, setSnapshot, showReaction]);
 
   useEffect(() => {
     if (profileReady && nickname.trim()) {

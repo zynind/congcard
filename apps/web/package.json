@@ -9,8 +9,8 @@
   },
   "scripts": {
     "dev": "bun --bun next dev",
-    "start": "bun --bun next start",
-    "build": "bun --bun next build",
+    "start": "bun scripts/serve.ts",
+    "build": "bun --bun next build && bun scripts/compress.ts",
     "build:dev": "bun --bun next build",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

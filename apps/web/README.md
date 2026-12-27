@@ -45,7 +45,7 @@ bun run build
 
 The same checks run in GitHub Actions for every pull request and push to `main`.
 
-Browser tests need a running backend and frontend (Playwright starts the dev servers when none are running). Run one file at a time on a machine you are working on:
+Browser tests need a running backend and frontend. When none are running, Playwright builds the static site and starts both. Run one file at a time on a machine you are working on:
 
 ```bash
 bunx playwright test e2e/gameplay.spec.ts --workers=1
@@ -72,6 +72,6 @@ They need a production build and a running backend. Animations that run without 
 
 ## Production
 
-Deploy this directory as the Vercel project root. Configure the backend HTTP and WebSocket URLs from `.env.example`. Rooms are intentionally private and require a six-character room code.
+`bun run build` writes a static site to `out/` and `bun run start` serves it; see the [deployment guide](../../DEPLOYMENT.md#frontend-appsweb). Configure the backend HTTP and WebSocket URLs from `.env.example` before the build. Rooms are intentionally private and require a six-character room code.
 
 Current limitation: rooms are stored in memory on the backend.

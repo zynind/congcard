@@ -10,3 +10,13 @@ export function parseRoomCode(value: string): string | null {
   const code = normalizeRoomCode(value);
   return ROOM_CODE_PATTERN.test(code) ? code : null;
 }
+
+/** The code in /room/CODE as it was typed, valid or not; empty for any other address. */
+export function roomCodeFromPath(pathname: string): string {
+  const segment = /^\/room\/([^/]+)\/?$/.exec(pathname)?.[1] ?? "";
+  try {
+    return normalizeRoomCode(decodeURIComponent(segment));
+  } catch {
+    return normalizeRoomCode(segment);
+  }
+}
