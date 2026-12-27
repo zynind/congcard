@@ -15,10 +15,42 @@ mod source {
         static STATE: RefCell<Pool> = const { RefCell::new(Pool { bytes: [0; POOL], used: POOL }) };
     }
 
+    #[cfg(not(test))]
+    fn refill(bytes: &mut [u8]) {
+        getrandom::fill(bytes).expect("the operating system provides randomness");
+    }
+
+    #[cfg(test)]
+    pub use seeded::{refill, seed};
+
+    /// Lets a test play the same game again.
+    #[cfg(test)]
+    mod seeded {
+        use std::cell::Cell;
+
+        thread_local!(static SEED: Cell<u64> = const { Cell::new(0) });
+
+        pub fn seed(seed: u64) {
+            SEED.set(seed);
+            super::STATE.with_borrow_mut(|pool| pool.used = super::POOL);
+        }
+
+        /// SplitMix64.
+        pub fn refill(bytes: &mut [u8]) {
+            for chunk in bytes.as_chunks_mut::<8>().0 {
+                let state = SEED.get().wrapping_add(0x9e37_79b9_7f4a_7c15);
+                SEED.set(state);
+                let mixed = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                let mixed = (mixed ^ mixed >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+                *chunk = (mixed ^ mixed >> 31).to_le_bytes();
+            }
+        }
+    }
+
     fn take<const N: usize>() -> [u8; N] {
         STATE.with_borrow_mut(|pool| {
             if pool.used + N > POOL {
-                getrandom::fill(&mut pool.bytes).expect("the operating system provides randomness");
+                refill(&mut pool.bytes);
                 pool.used = 0;
             }
             let mut out = [0; N];

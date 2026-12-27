@@ -10,7 +10,9 @@ import { join, resolve } from "node:path";
 import { Client, type Room } from "@colyseus/sdk";
 import {
   applySnapshotDelta,
+  CHAT_COOLDOWN_MS,
   DARK_COLORS,
+  EMOTE_COOLDOWN_MS,
   isNukeBlockedCard,
   isNukeCountdownActive,
   LIGHT_COLORS,
@@ -772,6 +774,46 @@ describe("joining", () => {
     expect(errors).toEqual(Array(5).fill(["error", { code: "rate_limited", message: "Too many actions. Slow down." }]));
     client.send(Uint8Array.of(LEAVE_ROOM));
     expect(await client.closeCode()).toBe(4000);
+  });
+});
+
+describe("talking", () => {
+  it("has a pause after an emote", async () => {
+    const room = await createRoom();
+    const [ada, bo] = [await Player.join(room, profile("Ada")), await Player.join(room, profile("Bo"))];
+    ada.send("chat.emote", { emoteId: "hello" });
+    ada.send("chat.emote", { emoteId: "nice" });
+    // The answer to this comes after both.
+    expect(await ada.refused("chat.emote", { emoteId: "<b>hi</b>" })).toBe("invalid_action");
+    bo.send("chat.emote", { emoteId: "oops" });
+    const expected = [
+      ["chat.emote", { playerId: ada.id, emoteId: "hello" }],
+      ["chat.emote", { playerId: bo.id, emoteId: "oops" }]
+    ];
+    await until(() => ada.other.length === 2 && bo.other.length === 2, "both emotes arrive");
+    expect([ada.other, bo.other]).toEqual([expected, expected] as [string, any][][]);
+    await Bun.sleep(EMOTE_COOLDOWN_MS);
+    ada.send("chat.emote", { emoteId: "close" });
+    await until(() => bo.other.length === 3, "the next emote arrives");
+    ada.send("room.setAway", { away: true });
+    expect(await ada.refused("chat.emote", { emoteId: "gg" })).toBe("player_away");
+  });
+
+  it("opens the chat after a round", async () => {
+    const { room, host, guest } = await startGame();
+    const viewer = await Player.join(room, profile("Cy"));
+    host.send("room.kick", { playerId: guest.id });
+    await until(() => viewer.snapshot.phase === "roundEnd", "the round ends");
+    host.send("chat.send", { text: "  gg   semua <b>!</b> " });
+    const expected = [["chat.message", { id: 1, playerId: host.id, nickname: "Ada", text: "gg semua <b>!</b>" }]];
+    await until(() => host.other.length && viewer.other.length, "the message arrives");
+    expect([host.other, viewer.other]).toEqual([expected, expected] as [string, any][][]);
+    expect(await host.refused("chat.send", { text: "again" })).toBe("rate_limited");
+    for (const text of ["x".repeat(101), "   ", 7]) expect(await host.refused("chat.send", { text })).toBe("invalid_action");
+    expect(await viewer.refused("chat.send", { text: "hi" })).toBe("player_not_found");
+    await Bun.sleep(CHAT_COOLDOWN_MS);
+    host.send("chat.send", { text: "x".repeat(100) });
+    await until(() => viewer.other.length === 2, "the next message arrives");
   });
 });
 

@@ -97,10 +97,27 @@ mod tests {
     }
 
     #[test]
+    fn has_defaults_that_are_safe_in_production() {
+        let config = Config::from_vars(&HashMap::new()).ok().unwrap();
+        assert_eq!((config.env.as_str(), config.port, config.log_level), ("development", 2567, 30));
+        assert_eq!(config.origins, ["http://localhost:3000"]);
+        assert_eq!((config.max_rooms, config.turn_timeout, config.reconnect_grace_ms), (100, 30, 60_000));
+        assert!(!config.randomize_flip_pairs);
+    }
+
+    #[test]
     fn refuses_values_out_of_range() {
-        for (name, value) in
-            [("PORT", "0"), ("PORT", "x"), ("NODE_ENV", "prod"), ("CORS_ORIGINS", " , "), ("MAX_ROOMS", "100001")]
-        {
+        for (name, value) in [
+            ("PORT", "0"),
+            ("PORT", "x"),
+            ("NODE_ENV", "prod"),
+            ("CORS_ORIGINS", " , "),
+            ("MAX_ROOMS", "100001"),
+            ("TURN_TIMEOUT_DEFAULT", "2"),
+            ("RECONNECT_GRACE_SEC", "601"),
+            ("LOG_LEVEL", "loud"),
+            ("RANDOMIZE_FLIP_PAIRS", "yes"),
+        ] {
             assert!(
                 Config::from_vars(&HashMap::from([(name.to_owned(), value.to_owned())])).is_err(),
                 "{name}={value}"

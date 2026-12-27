@@ -40,3 +40,7 @@ opt-level = 3
 lto = "fat"
 codegen-units = 1
 strip = true
+
+# Tests play hundreds of whole rounds.
+[profile.test]
+opt-level = 1

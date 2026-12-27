@@ -190,8 +190,74 @@ mod tests {
             let ids: HashSet<String> = cards.iter().map(|card| card.id.text().to_string()).collect();
             assert_eq!(ids.len(), cards.len());
         }
-        let colored = deck(Mode::Standard, None, 1).iter().filter(|card| card.color() == Some(Color::Red)).count();
-        assert_eq!(colored, 25);
+    }
+
+    #[test]
+    fn a_box_holds_the_printed_cards() {
+        let count =
+            |cards: &[Card], color, value| cards.iter().filter(|card| card.face == Face { color, value }).count();
+        for mode in [Mode::Standard, Mode::ZeroSeven] {
+            let cards = deck(mode, None, 1);
+            for color in Color::LIGHT.map(Some) {
+                assert_eq!(count(&cards, color, Val::Num(0)), 1);
+                let pairs = (1..=9).map(Val::Num).chain([SKIP, REVERSE, DRAW2]);
+                assert!(pairs.into_iter().all(|value| count(&cards, color, value) == 2));
+            }
+            assert_eq!((count(&cards, None, WILD), count(&cards, None, WILD4)), (4, 4));
+        }
+
+        let chaos = deck(Mode::Chaos, None, 1);
+        for color in Color::LIGHT.map(Some) {
+            assert_eq!(count(&chaos, color, Val::Num(0)), 1);
+            let pairs = (1..=9).map(Val::Num).chain([SKIP, REVERSE, DRAW1, THROWUP]);
+            assert!(pairs.into_iter().all(|value| count(&chaos, color, value) == 2));
+        }
+        assert_eq!((count(&chaos, None, WILD), count(&chaos, None, WILD2)), (4, 4));
+        assert!(CHAOS_SPECIALS.iter().all(|special| count(&chaos, None, Val::Is(*special)) == 2));
+
+        let mut flip = deck(Mode::Flip, None, 1);
+        for (side, colors, draw, wild) in
+            [(Side::Light, Color::LIGHT, DRAW2, WILD3), (Side::Dark, Color::DARK, DRAW5, WILD_COLOR)]
+        {
+            flip.iter_mut().for_each(|card| card.turn_to(side));
+            for color in colors.map(Some) {
+                assert_eq!(count(&flip, color, Val::Num(0)), 1);
+                let pairs = (1..=9).map(Val::Num).chain([SKIP, REVERSE, draw, FLIP]);
+                assert!(pairs.into_iter().all(|value| count(&flip, color, value) == 2));
+            }
+            assert_eq!((count(&flip, None, WILD), count(&flip, None, wild)), (4, 4));
+        }
+    }
+
+    #[test]
+    fn flip_sides_belong_together_unless_they_are_mixed() {
+        let rules = DeckRules { mode: Mode::Flip, chaos_percent: None, randomize_flip_pairs: false };
+        for card in build_deck(&rules, 1) {
+            let hidden = card.back.unwrap().hidden;
+            let position = |colors: [Color; 4], face: Face| colors.iter().position(|color| face.color == Some(*color));
+            assert_eq!(position(Color::LIGHT, card.face), position(Color::DARK, hidden));
+            let expected = match card.value() {
+                DRAW2 => DRAW5,
+                WILD3 => WILD_COLOR,
+                value => value,
+            };
+            assert_eq!(hidden.value, expected);
+        }
+        let is_mixed = |card: &Card| card.back.unwrap().hidden.color.is_none() != card.color().is_none();
+        assert!(deck(Mode::Flip, None, 1).iter().any(is_mixed));
+    }
+
+    #[test]
+    fn a_fresh_box_has_its_own_ids_and_lies_on_the_side_in_play() {
+        for mode in [Mode::Standard, Mode::ZeroSeven, Mode::Flip, Mode::Chaos] {
+            let rules = DeckRules { mode, chaos_percent: Some(30), randomize_flip_pairs: false };
+            let cards = [build_deck(&rules, 2), fresh_deck(&rules, 2, Side::Dark)].concat();
+            let ids: HashSet<String> = cards.iter().map(|card| card.id.text().to_string()).collect();
+            assert_eq!(ids.len(), cards.len(), "{}", mode.name());
+            assert!(cards.iter().rev().take(100).all(|card| card.deck == 2));
+            let side = (mode == Mode::Flip).then_some(Side::Dark);
+            assert_eq!(cards.last().unwrap().side(), side);
+        }
     }
 
     #[test]
@@ -210,6 +276,10 @@ mod tests {
             let cards = deck(Mode::Chaos, Some(percent), 2);
             let special = cards.iter().filter(|card| !card.value().is_batchable()).count();
             assert_eq!(special, (256 * percent as usize + 50) / 100, "{percent}%");
+            let of_a_kind = |value| cards.iter().filter(|card| card.value() == value).count();
+            let kinds = CHAOS_SPECIALS.map(|special| of_a_kind(Val::Is(special)));
+            let (least, most) = (kinds.iter().min().unwrap(), kinds.iter().max().unwrap());
+            assert!(most - least <= 1 && of_a_kind(THROWUP).abs_diff(*most) <= 1, "{percent}%");
         }
     }
 }
