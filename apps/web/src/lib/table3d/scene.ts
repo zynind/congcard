@@ -179,6 +179,8 @@ class TableScene3d implements Table3d {
   private restless = false;
   private ready = false;
   private artReady = false;
+  private probeSettled = false;
+  private shaders: "waiting" | "compiling" | "ready" = "waiting";
   private disposed = false;
 
   private readonly pose = createPose();
@@ -228,9 +230,12 @@ class TableScene3d implements Table3d {
       }
       texture.mapping = EquirectangularReflectionMapping;
       this.scene.environment = texture;
+      this.probeSettled = true;
       this.requestFrame();
     }, undefined, () => {
       // Keep direct lighting if the probe could not be fetched.
+      this.probeSettled = true;
+      this.requestFrame();
     });
 
     this.resizeObserver = new ResizeObserver(() => this.requestMeasure());
@@ -448,6 +453,10 @@ class TableScene3d implements Table3d {
 
     try {
       const moved = this.measureDue && this.measure();
+      if (this.shaders !== "ready") {
+        this.compileShaders();
+        return;
+      }
       if (moved || this.drawDue || this.restless) {
         this.drawDue = false;
         this.restless = this.draw(now);
@@ -469,6 +478,20 @@ class TableScene3d implements Table3d {
     if (this.disposed) return;
     this.dispose();
     this.options?.onFail(reason);
+  }
+
+  /**
+   * Drawing with a shader that is still compiling blocks the page, for over a second on some
+   * machines. The flat table stays until the driver is done. The probe changes every lit
+   * shader, so it has to be there first.
+   */
+  private compileShaders(): void {
+    if (this.shaders !== "waiting" || !this.probeSettled || !this.box) return;
+    this.shaders = "compiling";
+    this.renderer.compileAsync(this.scene, this.camera).then(() => {
+      this.shaders = "ready";
+      this.requestFrame();
+    }, () => this.fail("error"));
   }
 
   private async prepareArt(state: TableState): Promise<void> {

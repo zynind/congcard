@@ -214,13 +214,38 @@ function paintMarkings(ctx: CanvasRenderingContext2D, box: TableBox, size: RimSi
       ctx.restore();
     }
   }
-  const random = seededRandom(92);
-  ctx.globalAlpha = 0.075;
-  for (let i = 0; i < w * h / 10; i++) {
-    ctx.fillStyle = i % 2 ? "#effaf2" : "#020d09";
-    ctx.fillRect(random() * w, random() * h, 1.4, 0.85);
+  const wear = ctx.createPattern(wearTile(), "repeat");
+  if (wear) {
+    wear.setTransform(new DOMMatrix().scale(1 / WEAR_SCALE));
+    ctx.globalAlpha = 0.075;
+    ctx.fillStyle = wear;
+    ctx.fillRect(0, 0, w, h);
   }
   ctx.restore();
+}
+
+const WEAR_SIZE = 256;
+const WEAR_SCALE = 1.5;
+let wearCanvas: HTMLCanvasElement | null = null;
+
+/**
+ * Specks of wear, one per ten square pixels. A table needs some 80,000 of them, and it is
+ * painted again whenever the board changes size, so they are drawn once and repeated.
+ */
+function wearTile(): HTMLCanvasElement {
+  if (wearCanvas) return wearCanvas;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = WEAR_SIZE * WEAR_SCALE;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    ctx.scale(WEAR_SCALE, WEAR_SCALE);
+    const random = seededRandom(92);
+    for (let i = 0; i < WEAR_SIZE ** 2 / 10; i++) {
+      ctx.fillStyle = i % 2 ? "#effaf2" : "#020d09";
+      ctx.fillRect(random() * WEAR_SIZE, random() * WEAR_SIZE, 1.4, 0.85);
+    }
+  }
+  return (wearCanvas = canvas);
 }
 
 /** Static ambient occlusion in the seam where the cushion meets the cloth. */

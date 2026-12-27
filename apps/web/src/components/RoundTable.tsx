@@ -427,10 +427,10 @@ function TurnChip({ player, isMyTurn, deadline }: { player?: PublicPlayer; isMyT
 
   return (
     <div
-      className={`turn-chip flex items-center gap-2 rounded-full border px-3 py-1.5 backdrop-blur-sm transition-colors ${
+      className={`turn-chip flex items-center gap-2 rounded-full border px-3 py-1.5 transition-colors ${
         isMyTurn
           ? "border-[var(--gold)] bg-[var(--gold)]/90 text-black"
-          : "border-[var(--line)] bg-black/55 text-[var(--text)]"
+          : "border-[var(--line)] bg-black/60 text-[var(--text)]"
       }`}
     >
       {player ? <Avatar avatarId={player.avatarId} size={22} /> : null}

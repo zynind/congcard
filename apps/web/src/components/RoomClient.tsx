@@ -557,7 +557,7 @@ function ErrorToast() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -10, scale: 0.95 }}
             transition={{ type: "spring", stiffness: 420, damping: 26 }}
-            className="shake flex max-w-[92vw] items-center gap-2 rounded-full border border-red-400/45 bg-[#33100b]/95 px-4 py-2 text-sm font-bold text-red-100 shadow-[0_12px_32px_rgba(0,0,0,0.45)] backdrop-blur-sm"
+            className="shake flex max-w-[92vw] items-center gap-2 rounded-full border border-red-400/45 bg-[#33100b]/95 px-4 py-2 text-sm font-bold text-red-100 shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
             role="alert"
           >
             <span aria-hidden="true">⚠️</span>
@@ -1528,7 +1528,7 @@ function ChaosChoicePanel({ snapshot, send }: { snapshot: GameSnapshot; send: (t
   if (pending.phase === "chooseTarget") {
     const targets = snapshot.players.filter((player) => pending.eligibleTargetIds?.includes(player.id));
     return (
-      <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-30 mx-auto max-w-xl rounded-2xl border border-white/15 bg-black/82 p-3 shadow-2xl backdrop-blur-md">
+      <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-30 mx-auto max-w-xl rounded-2xl border border-white/15 bg-black/82 p-3 shadow-2xl">
         <div className="mb-2 text-center text-sm font-black uppercase text-[var(--gold)]">{t("chaos.chooseTarget")}</div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {targets.map((player) => (
@@ -1549,7 +1549,7 @@ function ChaosChoicePanel({ snapshot, send }: { snapshot: GameSnapshot; send: (t
   if (pending.phase === "chooseCard" && pending.selectableCards?.length) {
     const target = snapshot.players.find((player) => player.id === pending.targetId);
     return (
-      <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-30 mx-auto max-w-3xl rounded-2xl border border-white/15 bg-black/82 p-3 shadow-2xl backdrop-blur-md">
+      <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-30 mx-auto max-w-3xl rounded-2xl border border-white/15 bg-black/82 p-3 shadow-2xl">
         <div className="mb-2 text-center text-sm font-black uppercase text-[var(--gold)]">
           {t("chaos.chooseCard", { name: target?.nickname ?? "" })}
         </div>

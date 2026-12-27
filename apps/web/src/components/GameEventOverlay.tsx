@@ -358,7 +358,7 @@ function ChaosTextLanes({ event, reduceMotion }: { event: ChaosUiEvent; reduceMo
           transition={{ duration: 0.9, times: [0, 0.18, 0.72, 1], ease: "easeOut" }}
           aria-live="polite"
         >
-          <div className="display max-w-[min(82vw,38rem)] rounded-2xl border-2 border-white/35 bg-black/72 px-6 py-2 text-center text-2xl font-black uppercase text-white shadow-[0_16px_44px_rgba(0,0,0,0.5)] backdrop-blur-md sm:text-4xl">
+          <div className="display max-w-[min(82vw,38rem)] rounded-2xl border-2 border-white/35 bg-black/72 px-6 py-2 text-center text-2xl font-black uppercase text-white shadow-[0_16px_44px_rgba(0,0,0,0.5)] sm:text-4xl">
             {title}
           </div>
         </motion.div>
@@ -371,7 +371,7 @@ function ChaosTextLanes({ event, reduceMotion }: { event: ChaosUiEvent; reduceMo
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
         >
-          <div className="display rounded-full border border-[var(--gold)]/55 bg-black/82 px-5 py-2 text-sm font-black uppercase text-[var(--gold-strong)] shadow-[0_12px_34px_rgba(0,0,0,0.48)] backdrop-blur-md sm:text-base">
+          <div className="display rounded-full border border-[var(--gold)]/55 bg-black/82 px-5 py-2 text-sm font-black uppercase text-[var(--gold-strong)] shadow-[0_12px_34px_rgba(0,0,0,0.48)] sm:text-base">
             {prompt}
           </div>
         </motion.div>
@@ -386,7 +386,7 @@ function ChaosTextLanes({ event, reduceMotion }: { event: ChaosUiEvent; reduceMo
           transition={{ delay: reduceMotion ? 0 : resultDelay, duration: reduceMotion ? 0.12 : 0.72, ease: "easeOut" }}
           aria-live="polite"
         >
-          <div className="display max-w-[min(88vw,34rem)] rounded-full border-2 border-white/35 bg-black/78 px-6 py-2 text-center text-xl font-black uppercase text-white shadow-[0_14px_38px_rgba(0,0,0,0.52)] backdrop-blur-md sm:text-3xl">
+          <div className="display max-w-[min(88vw,34rem)] rounded-full border-2 border-white/35 bg-black/78 px-6 py-2 text-center text-xl font-black uppercase text-white shadow-[0_14px_38px_rgba(0,0,0,0.52)] sm:text-3xl">
             {result}
           </div>
         </motion.div>
@@ -453,7 +453,7 @@ function EventToast({ event, onDone, preset }: { event: NoticeUiEvent; onDone: (
         className={`relative z-10 grid justify-items-center gap-2 ${event.type === "penalty" && event.self ? "shake" : ""}`}
       >
         <div
-          className="event-toast-label display relative overflow-hidden rounded-[28px] border-2 border-white/30 text-center font-black uppercase text-white shadow-[0_24px_64px_rgba(0,0,0,0.55)] backdrop-blur-md"
+          className="event-toast-label display relative overflow-hidden rounded-[28px] border-2 border-white/30 text-center font-black uppercase text-white shadow-[0_24px_64px_rgba(0,0,0,0.55)]"
           style={{ background, color }}
         >
           <motion.span
@@ -1630,7 +1630,7 @@ export function PeekRevealWall({
       {players.map((player, playerIndex) => (
         <motion.section
           key={player.id}
-          className="min-w-0 overflow-hidden rounded-lg border border-cyan-100/28 bg-black/72 px-2 py-1.5 shadow-[0_0_26px_rgba(91,235,238,0.2)] backdrop-blur-sm"
+          className="min-w-0 overflow-hidden rounded-lg border border-cyan-100/28 bg-black/72 px-2 py-1.5 shadow-[0_0_26px_rgba(91,235,238,0.2)]"
           initial={reduceMotion ? false : { opacity: 0, y: 20, rotateX: -16 }}
           animate={{ opacity: 1, y: 0, rotateX: 0 }}
           transition={reduceMotion ? { duration: 0 } : { duration: 0.42, delay: 0.36 + playerIndex * 0.08, ease: "easeOut" }}
