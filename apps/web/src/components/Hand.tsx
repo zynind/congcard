@@ -1,9 +1,10 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { AnimatePresence, m as motion } from "framer-motion";
 import { useTranslations } from "next-intl";
 import type { Card, Color, GameSnapshot } from "@congcard/shared/protocol";
+import { COLOR_VAR } from "@/lib/cardMeta";
 import { canPlayOwnedWithCache, getRuleCache } from "@/lib/rules";
 import { groupHand, shouldUseGroupedHand, type HandGroup, type HandGroupId } from "@/lib/handGroups";
 import { springCurve, useListSlide } from "@/lib/listSlide";
@@ -44,6 +45,7 @@ export function Hand({
   const t = useTranslations();
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [stackWidth, setStackWidth] = useState(0);
+  const [faceWidth, setFaceWidth] = useState(0);
   const [isNarrow, setIsNarrow] = useState(false);
   const [batchActive, setBatchActive] = useState(false);
   const hand = snapshot.self?.hand ?? [];
@@ -65,7 +67,10 @@ export function Hand({
       return undefined;
     }
 
+    // The CSS width changes with height as well as width, especially on rotation.
+    const face = element.querySelector<HTMLElement>(".card-face");
     const update = () => {
+      setFaceWidth(face?.offsetWidth ?? 0);
       const styles = window.getComputedStyle(element);
       const padding = (parseFloat(styles.paddingLeft) || 0) + (parseFloat(styles.paddingRight) || 0);
       setStackWidth(element.clientWidth - padding);
@@ -73,8 +78,9 @@ export function Hand({
     update();
     const observer = new ResizeObserver(update);
     observer.observe(element);
+    if (face) observer.observe(face);
     return () => observer.disconnect();
-  }, [grouped]);
+  }, [grouped, batchActive, hand[0]?.id]);
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 760px)");
@@ -85,7 +91,7 @@ export function Hand({
   }, []);
 
   return (
-    <div className="grid gap-2">
+    <div className="grid min-w-0 grid-cols-1 gap-2">
       <BatchSelector
         snapshot={snapshot}
         actionLocked={actionLocked}
@@ -114,6 +120,7 @@ export function Hand({
           actionLocked={actionLocked}
           stackRef={stackRef}
           stackWidth={stackWidth}
+          faceWidth={faceWidth}
           isNarrow={isNarrow}
           sentCardId={sentCardId}
           onPlay={onPlay}
@@ -184,6 +191,7 @@ function FanHand({
   actionLocked,
   stackRef,
   stackWidth,
+  faceWidth,
   isNarrow,
   sentCardId,
   onPlay
@@ -192,6 +200,7 @@ function FanHand({
   actionLocked: boolean;
   stackRef: RefObject<HTMLDivElement | null>;
   stackWidth: number;
+  faceWidth: number;
   isNarrow: boolean;
   sentCardId: string | null;
   onPlay: (card: Card) => void;
@@ -203,9 +212,9 @@ function FanHand({
   const drawnLabel = drawnId ? t("board.drawnBadge", { count: 1 }) : null;
   const count = hand.length;
   const compact = count > 24;
-  const cardWidth = isNarrow
+  const cardWidth = faceWidth || (isNarrow
     ? CARD_WIDTH_NARROW[compact ? "compact" : "normal"]
-    : CARD_WIDTH[compact ? "compact" : "normal"];
+    : CARD_WIDTH[compact ? "compact" : "normal"]);
   const usableWidth = Math.min(stackWidth > 0 ? stackWidth : 640, 1040);
   const maxPerRow = Math.max(1, Math.floor((usableWidth - cardWidth) / MIN_VISIBLE_STEP) + 1);
   const rowCountBySize = count <= 12 ? 1 : count <= 24 ? 2 : 3;
@@ -290,6 +299,10 @@ function GroupedHand({
   }
 
   function showGroup(group: HandGroup) {
+    if (pinnedGroup === group.id) {
+      closeTray();
+      return;
+    }
     setPinnedGroup(group.id);
     setHoveredGroup(null);
     setClosedDefaultKey(null);
@@ -325,9 +338,10 @@ function GroupedHand({
             key={group.id}
             type="button"
             className={`hand-group-pile ${group.playableCount > 0 ? "playable" : ""} ${activeGroupId === group.id ? "active" : ""}`}
+            style={{ "--group-color": group.id === "wild" || group.id === "special" ? undefined : COLOR_VAR[group.id] } as CSSProperties}
             onMouseEnter={() => setHoveredGroup(group.id)}
             onClick={() => showGroup(group)}
-            aria-pressed={pinnedGroup === group.id}
+            aria-pressed={activeGroupId === group.id}
             aria-label={`${groupLabel(group.id)}: ${t("board.groupCards", { count: group.count })}`}
           >
             <PilePreview group={group} />

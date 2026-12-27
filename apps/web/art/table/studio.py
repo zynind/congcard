@@ -2,6 +2,7 @@
 from math import cos, sin, pi, radians
 from pathlib import Path
 import random
+import shutil
 import sys
 
 import bpy
@@ -10,6 +11,7 @@ from mathutils import Vector
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parents[1] / "public" / "table"
 preview = "--preview" in sys.argv
+movie = "--turntable" in sys.argv
 random.seed(74)
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -142,7 +144,7 @@ for x, y in [(-4.23, 2.7), (4.19, 3.12)]:
 
 bpy.ops.object.camera_add(location=(0, 0, .32))
 camera = scene.camera = bpy.context.object
-if not preview:
+if not preview and not movie:
     camera.data.type = 'PANO'
     camera.data.panorama_type = 'EQUIRECTANGULAR'
     camera.rotation_euler.x = pi / 2
@@ -178,15 +180,18 @@ def card(name, x, y, z, degrees, face):
     mod = obj.modifiers.new("Paper edge", "BEVEL")
     mod.width, mod.segments = .003, 2
     obj.modifiers.new("Normals", "WEIGHTED_NORMAL")
+    return obj
 
 
 crest = finish("Crest", (1, 1, 1), .36, print_file="crest", fibres=128)
 for i in range(48):
     card("Deck", -2.17 + random.uniform(-.012, .012), -.05, .0142 * i, 14 + random.uniform(-.6, .6), crest)
+fan = []
 for i, (name, x, y, angle) in enumerate([
     ("green",  .15, .33, 13), ("yellow", .84, .31, 0), ("blue", 1.44, .08, -12), ("red", 2.06, -.46, -28)
 ]):
-    card(name, x, y, .016 * i, angle, finish(name, (1, 1, 1), .4, print_file=name, fibres=100))
+    obj = card(name, x, y, .016 * i, angle, finish(name, (1, 1, 1), .4, print_file=name, fibres=100))
+    fan.append((obj, obj.location.copy(), obj.rotation_euler.z))
 
 camera.data.type = 'PERSP'
 camera.data.lens = 49
@@ -198,5 +203,33 @@ camera.data.dof.aperture_fstop = .32
 scene.render.resolution_x, scene.render.resolution_y = (850, 640) if preview else (1700, 1280)
 scene.render.image_settings.file_format = 'WEBP'
 scene.render.image_settings.quality = 91
-scene.render.filepath = str(HERE / "preview.webp" if preview else OUT / "deck.webp")
-bpy.ops.render.render(write_still=True)
+if movie:
+    # Start and end at the still camera. Lift from the top card down, settle in reverse.
+    frames = Path(sys.argv[sys.argv.index("--turntable") + 1])
+    frames.mkdir(parents=True, exist_ok=True)
+    scene.render.resolution_x, scene.render.resolution_y = 1020, 768
+    scene.cycles.samples = 8
+    scene.cycles.max_bounces = 3
+    scene.render.use_persistent_data = True
+    scene.render.image_settings.file_format = 'PNG'
+    scene.render.image_settings.compression = 12
+    # The second half retraces the orbit. Reuse the same samples to avoid a change in grain.
+    for frame in range(37):
+        t = frame / 72
+        swing = sin(pi * t) ** 2
+        phi = radians(15) * swing
+        camera.location = (8.1 * sin(phi), -8.1 * cos(phi), 7.8 + .8 * swing)
+        aim(camera, (0, .77, .24))
+        for i, (obj, rest, angle) in enumerate(fan):
+            delay = .06 * (3 - i)
+            u = max(0, min(1, (t - delay) / (1 - 2 * delay)))
+            lift = sin(pi * u) ** 2
+            obj.location = rest + Vector(((i - 1.5) * .18, .14, .18 + .27 * i)) * lift
+            obj.rotation_euler = (radians(4) * lift, radians(-4) * lift, angle + radians(2 - i * 3) * lift)
+        scene.render.filepath = str(frames / f"{frame:03d}.png")
+        bpy.ops.render.render(write_still=True)
+        if frame < 36:
+            shutil.copyfile(scene.render.filepath, frames / f"{72 - frame:03d}.png")
+else:
+    scene.render.filepath = str(HERE / "preview.webp" if preview else OUT / "deck.webp")
+    bpy.ops.render.render(write_still=True)

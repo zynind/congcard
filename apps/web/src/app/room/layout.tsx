@@ -3,6 +3,7 @@ import { RoomMotion } from "@/components/RoomMotion";
 import { RoomTexts } from "@/components/RoomTexts";
 import { API_BASE_URL } from "@/lib/config";
 import "@/styles/lobby.css";
+import "@/styles/mode-deck.css";
 import "@/styles/gameplay-shell.css";
 import "@/styles/room-board.css";
 import "@/styles/table3d.css";

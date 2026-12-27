@@ -11,9 +11,47 @@ import { asset } from "@/lib/asset";
 import { afterFirstPaint } from "@/lib/idle";
 import { formatRoomCodeInput } from "@/lib/roomCode";
 import { safeGet, safeSet } from "@/lib/storage";
+import { useGraphicsPreset } from "@/components/AnimationProvider";
 import { AvatarGrid } from "@/components/AvatarGrid";
 import { LanguageToggle } from "@/components/LanguageToggle";
 import { NewReleaseNotice } from "@/components/NewReleaseNotice";
+
+/** Start only after first paint. The still is also the first and last pose of the shot. */
+function DeckPreview() {
+  const { tier } = useGraphicsPreset();
+  const [animate, setAnimate] = useState(false);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    const network = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+    if (tier === "low" || network?.saveData) return;
+    const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const stop = () => setAnimate(false);
+    motion.addEventListener("change", stop);
+    const cancel = afterFirstPaint(() => {
+      if (!motion.matches && !document.hidden) setAnimate(true);
+    });
+    return () => {
+      motion.removeEventListener("change", stop);
+      cancel();
+    };
+  }, [tier]);
+
+  return (
+    <div className="landing-deck" aria-hidden="true">
+      <img src={asset("/table/deck.webp")} width="1700" height="1280" alt="" fetchPriority="high" />
+      {animate && tier === "high" ? (
+        <video
+          width="1020" height="768" muted playsInline autoPlay disablePictureInPicture
+          src={asset("/table/deck.mp4")}
+          onPlaying={() => setPlaying(true)}
+          onEnded={() => setAnimate(false)}
+          onError={() => setAnimate(false)}
+          style={{ opacity: playing ? 1 : 0 }}
+        />
+      ) : null}
+    </div>
+  );
+}
 
 export default function HomePage() {
   const t = useTranslations();
@@ -82,7 +120,7 @@ export default function HomePage() {
 
         <section className="landing-stage">
           <div className="landing-copy">
-            <img className="landing-deck" src={asset("/table/deck.webp")} width="1700" height="1280" alt="" fetchPriority="high" />
+            <DeckPreview />
             <div className="landing-crest" aria-hidden="true"><Crown strokeWidth={1.25} /></div>
             <h1 className="landing-title">{t("common.appName")}</h1>
           </div>

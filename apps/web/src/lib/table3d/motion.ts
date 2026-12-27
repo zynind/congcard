@@ -61,6 +61,12 @@ export function lerp(from: number, to: number, t: number): number {
   return from + (to - from) * t;
 }
 
+/** Travel to the next seat in play order, even across the seam at three o'clock. */
+export function turnDelta(from: number, to: number, direction: 1 | -1): number {
+  const delta = to - from;
+  return direction === 1 ? delta - Math.ceil(delta) : delta - Math.floor(delta);
+}
+
 export function arcHeight(distance: number, durationMs: number): number {
   const tall = Math.min(ARC_MAX, ARC_MIN + distance * 0.09);
   // A very quick hop would look like a jolt at full height.
@@ -78,11 +84,13 @@ export function flightPose(path: FlightPath, t: number, cardWidth: number, out: 
   const dirX = distance > 0.001 ? dx / distance : 0;
   const dirY = distance > 0.001 ? dy / distance : 1;
 
-  out.x = lerp(path.fromX, path.toX, eased) - dirY * path.bow * wave;
-  out.y = lerp(path.fromY, path.toY, eased) + dirX * path.bow * wave;
+  // Quadratic Bézier in the table plane. Endpoints stay on the DOM anchors.
+  const bend = 4 * eased * (1 - eased) * path.bow;
+  out.x = lerp(path.fromX, path.toX, eased) - dirY * bend;
+  out.y = lerp(path.fromY, path.toY, eased) + dirX * bend;
   out.baseZ = lerp(path.fromZ, path.toZ, eased);
   out.size = lerp(path.fromSize, path.toSize, eased);
-  out.spin = lerp(path.fromSpin, path.toSpin, eased);
+  out.spin = lerp(path.fromSpin, path.toSpin, eased) + 0.56 * eased * (1 - eased) * dirX;
   out.pitch = TOSS_PITCH * Math.sin(1.5 * Math.PI * progress);
   out.dirX = dirX;
   out.dirY = dirY;

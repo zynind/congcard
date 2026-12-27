@@ -76,6 +76,18 @@
     "sectionAutomation": "Automation",
     "sectionControls": "Accessibility and controls",
     "gameMode": "Game mode",
+    "randomMode": "Random mode",
+    "startingCards": "{count} starting cards",
+    "showRules": "Show {mode} rules",
+    "showFront": "Show {mode} front",
+    "modeBack": "Rules",
+    "modeFront": "Back",
+    "modeRules": {
+      "standard": "Match the color or symbol. The first player to run out of cards wins.",
+      "zeroSeven": "Play a 7 to swap hands with a player. A 0 passes every hand in the direction of play.",
+      "flip": "A Flip turns every card over. Other players can see the inactive side of your cards.",
+      "chaos": "Special cards can change the entire round. More than 25 cards in your hand knocks you out."
+    },
     "modeStandard": "Standard",
     "modeZeroSeven": "0-7",
     "modeChaos": "Chaos",

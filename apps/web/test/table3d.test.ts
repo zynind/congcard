@@ -6,7 +6,7 @@ import { AVATARS } from "@congcard/shared";
 import { avatarUri } from "../src/components/Avatar";
 import { AtlasCells, atlasLayout, cellOrigin } from "../src/lib/table3d/atlasCells";
 import { FRAME_WINDOW, FrameBudget, SLOW_FRAME_MS, pixelRatioFor } from "../src/lib/table3d/frameBudget";
-import { SETTLE_MS, createPose, edgeClearance, flightPose, landingPitch, type FlightPath } from "../src/lib/table3d/motion";
+import { SETTLE_MS, createPose, edgeClearance, flightPose, landingPitch, turnDelta, type FlightPath } from "../src/lib/table3d/motion";
 import { buildOutline, fillOutline, resolveRadius, rimProfile, sweep, type TableBox } from "../src/lib/table3d/outline";
 import { PARTICLE_CAPACITY, PARTICLE_STRIDE, penaltyBurstCount, seedBurst } from "../src/lib/table3d/particles";
 import { DISCARD_VISIBLE, DRAW_PILE_LAYERS, DiscardPile, drawPileLayers, pileOffset } from "../src/lib/table3d/piles";
@@ -18,7 +18,7 @@ import { card, gameSnapshot } from "./snapshot-fixtures";
 const red = (value: CardFace["value"]): CardFace => ({ color: "red", value, side: undefined });
 
 function pileState(id: string | null, face: CardFace = red(1), extra: Partial<TableState> = {}): TableState {
-  return { roundKey: "ROOM:1", discardTop: id ? { id, face } : null, holdDiscard: false, opponents: [], drawPileCount: 40, drawPileBack: null, ...extra };
+  return { roundKey: "ROOM:1", turn: null, discardTop: id ? { id, face } : null, holdDiscard: false, opponents: [], drawPileCount: 40, drawPileBack: null, ...extra };
 }
 
 describe("projection", () => {
@@ -155,6 +155,15 @@ describe("discard pile", () => {
 });
 
 describe("table state", () => {
+  it("moves the highlight through the seam in play order and stops on repeated snapshots", () => {
+    expect(turnDelta(0, 0.75, 1)).toBe(-0.25);
+    expect(turnDelta(0.75, 0, -1)).toBe(0.25);
+    expect(turnDelta(-0.125, -0.125, -1)).toBe(0);
+    const snapshot = gameSnapshot();
+    const state = tableStateFromSnapshot({ ...snapshot, currentPlayerId: snapshot.self!.id });
+    expect(state.turn?.phase).toBe(0.75);
+  });
+
   it("is equal for snapshots that differ only in pings and timers", () => {
     const first = gameSnapshot({ seq: 4, serverNow: 1_000 });
     const second = gameSnapshot({ seq: 5, serverNow: 3_000, players: first.players.map((player) => ({ ...player, ping: 80 })) });

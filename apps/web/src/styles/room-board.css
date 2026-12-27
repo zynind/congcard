@@ -446,48 +446,38 @@
 }
 
 .hand-group-mode {
-  position: relative;
   display: grid;
-  align-content: end;
-  gap: 12px;
-  min-height: clamp(238px, 32dvh, 318px);
-  padding: 6px 4px 2px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
 }
 
 .hand-group-rail {
-  position: relative;
-  z-index: 1;
   display: flex;
-  flex-wrap: wrap;
-  align-items: stretch;
-  justify-content: center;
-  gap: 10px;
-  max-height: 168px;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 4px;
+  gap: 6px;
+  justify-content: safe center;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: 5px 3px 4px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(242, 193, 78, 0.35) transparent;
+  scrollbar-color: #c39754 transparent;
 }
 
 .hand-group-pile {
   position: relative;
-  display: grid;
-  min-height: 120px;
-  width: min(176px, calc(50vw - 28px));
-  min-width: 136px;
-  grid-template-rows: 68px minmax(54px, auto);
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
   gap: 6px;
+  min-height: 54px;
   border: 1px solid var(--line);
-  border-radius: 16px;
-  background:
-    radial-gradient(180px 90px at 50% 0%, rgba(242, 193, 78, 0.13), transparent 68%),
-    rgba(6, 12, 8, 0.52);
+  border-radius: 12px;
+  background: rgba(6, 12, 8, 0.52);
   color: var(--text);
   cursor: pointer;
-  padding: 10px;
+  padding: 6px 12px;
   text-align: left;
-  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease, filter 150ms ease;
+  transition: border-color 150ms ease, transform 150ms ease;
 }
 
 .hand-group-pile:hover,
@@ -504,17 +494,21 @@
 
 .hand-group-preview {
   position: relative;
-  height: 66px;
-  width: 100%;
+  height: 46px;
+  width: 66px;
   display: block;
 }
 
 .hand-group-card-preview {
   position: absolute;
-  left: calc(50% - 42px);
-  bottom: -4px;
+  left: 3px;
+  bottom: 0;
   display: block;
   transform-origin: bottom center;
+}
+
+.hand-group-card-preview .card-small {
+  --card-size: 30px;
 }
 
 .hand-group-meta {
@@ -542,46 +536,67 @@
 }
 
 .hand-group-expanded {
-  position: absolute;
-  inset-inline: clamp(0px, 1vw, 12px);
-  top: 0;
-  z-index: 20;
-  display: grid;
-  gap: 10px;
-  max-height: min(210px, 24dvh);
-  overflow: hidden;
-  border: 1px solid rgba(242, 193, 78, 0.36);
-  border-radius: 18px;
-  background:
-    radial-gradient(360px 160px at 50% 0%, rgba(242, 193, 78, 0.13), transparent 72%),
-    rgba(3, 9, 6, 0.42);
-  padding: 10px;
-  box-shadow: 0 0 0 1px rgba(242, 193, 78, 0.12), 0 18px 44px rgba(0, 0, 0, 0.28);
-  pointer-events: none;
+  display: none;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid #f2c14e45;
+  border-radius: 14px;
+  background: #041311d9;
+  padding: 4px 10px;
 }
 
 .hand-group-expanded.open {
-  pointer-events: auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
 }
 
 .hand-group-expanded-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 2px;
+  display: grid;
+  gap: 5px;
+  max-width: 135px;
 }
 
 .hand-group-expanded-cards {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  justify-content: safe center;
+  gap: 8px;
   align-items: end;
-  gap: 16px 12px;
-  max-height: min(148px, 17dvh);
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 18px 6px 8px;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  padding: 24px 7px 8px;
+}
+
+.hand-group-expanded-cards .card-normal {
+  --card-size: clamp(48px, 8.5dvh, 76px);
+}
+
+@media (max-width: 760px), (max-height: 590px) {
+  .hand-group-expanded-header {
+    max-width: 80px;
+  }
+
+  .hand-group-expanded-header p, .hand-group-preview {
+    display: none;
+  }
+
+  .hand-group-pile {
+    border-top: 3px solid var(--group-color, var(--gold));
+    padding: 4px 9px;
+  }
+
+  .hand-group-playable-badge {
+    margin-top: 0;
+    padding: 2px 4px;
+  }
+
+  .hand-group-expanded-cards .card-normal {
+    --card-size: clamp(46px, 6.5dvh, 60px);
+  }
+
+  .hand-group-expanded-cards {
+    padding-block: 14px 4px;
+  }
 }
 
 .hand-group-card {
@@ -854,6 +869,27 @@ body.flip-dark .opponent-face-tray {
   border-radius: 12px;
   background: rgba(8, 18, 13, 0.96);
   box-shadow: 0 0 26px rgba(242, 193, 78, 0.22);
+}
+
+.draw-progress-panel:has(.draw-collection-card:only-child) {
+  width: fit-content;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 6px 9px;
+}
+
+.draw-progress-panel:has(.draw-collection-card:only-child) .draw-progress-header {
+  display: grid;
+  gap: 2px;
+}
+
+.draw-progress-panel .draw-collection-row:has(> :only-child) {
+  padding: 0;
+  width: 32px;
+}
+
+.draw-progress-panel .draw-collection-card:only-child .card-face {
+  --card-width: 32px;
 }
 
 .draw-progress-panel .card-face {
@@ -1755,36 +1791,6 @@ body.flip-dark .card-back {
     padding-inline: 10px;
   }
 
-  .hand-group-mode {
-    min-height: clamp(220px, 34dvh, 280px);
-  }
-
-  .hand-group-rail {
-    max-height: 148px;
-    gap: 8px;
-  }
-
-  .hand-group-pile {
-    min-height: 108px;
-    min-width: 118px;
-    width: calc(50vw - 22px);
-    grid-template-rows: 58px minmax(52px, auto);
-    padding: 8px;
-  }
-
-  .hand-group-card-preview {
-    left: calc(50% - 34px);
-  }
-
-  .hand-group-expanded {
-    max-height: min(188px, 26dvh);
-  }
-
-  .hand-group-expanded-cards {
-    max-height: min(126px, 17dvh);
-    gap: 14px 10px;
-  }
-
   .tableseat {
     width: 84px;
     padding: 4px 3px 5px;
@@ -1866,25 +1872,6 @@ body.flip-dark .card-back {
     overflow: hidden;
   }
 
-  .hand-group-mode {
-    min-height: clamp(180px, 28dvh, 240px);
-    gap: 8px;
-  }
-
-  .hand-group-pile {
-    min-height: 96px;
-    min-width: 104px;
-    width: calc(50vw - 18px);
-    grid-template-rows: 52px minmax(46px, auto);
-    padding: 6px;
-    border-radius: 14px;
-  }
-
-  .hand-group-rail {
-    max-height: 128px;
-    gap: 6px;
-  }
-
   .hand-stack {
     padding-inline: 0;
   }
@@ -1919,34 +1906,9 @@ body.flip-dark .card-back {
   .lobby-actions .button {
     min-height: 42px;
   }
-
-  .hand-group-pile {
-    min-width: 0;
-    width: calc(50vw - 17px);
-  }
-
-  .hand-group-expanded-header {
-    gap: 8px;
-  }
-
-  .hand-group-expanded-cards {
-    gap: 12px 8px;
-  }
 }
 
 @media (max-height: 760px) {
-  .hand-group-mode {
-    min-height: clamp(210px, 36dvh, 258px);
-  }
-
-  .hand-group-expanded {
-    max-height: min(178px, 28dvh);
-  }
-
-  .hand-group-expanded-cards {
-    max-height: min(116px, 18dvh);
-  }
-
   .tableseat {
     width: 84px;
     padding: 4px 3px 5px;

@@ -1,5 +1,6 @@
 "use client";
 
+import { Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { getSfxVolume, setSfxVolume } from "@/lib/audio";
@@ -89,12 +90,13 @@ export function AudioControls() {
       <button
         type="button"
         className="toolbar-pill text-[var(--text)] transition-colors hover:border-[var(--gold)]"
-        aria-haspopup="true"
+        title={t("common.audio")}
+        aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
       >
-        <span aria-hidden="true">🔊</span>
-        <span>{t("common.audio")}</span>
+        <Volume2 size={17} aria-hidden="true" />
+        <span className="tool-caption">{t("common.audio")}</span>
       </button>
 
       {open ? (
@@ -159,7 +161,7 @@ function AudioRow({
           aria-label={muteLabel}
           onClick={onToggleMute}
         >
-          <span aria-hidden="true">{muted ? "🔇" : "🔊"}</span>
+          {muted ? <VolumeX size={17} aria-hidden="true" /> : <Volume2 size={17} aria-hidden="true" />}
         </button>
         <input
           type="range"

@@ -70,15 +70,12 @@ function snapshot(overrides: Partial<GameSnapshot> = {}): GameSnapshot {
 
 function LobbyHarness({ initial = snapshot() }: { initial?: GameSnapshot }) {
   const [state, setState] = useState<GameSnapshot>(initial);
-  const [localModeId, setLocalModeId] = useState<string | null>(null);
 
   return (
     <NextIntlClientProvider locale="en" messages={messages}>
       <Lobby
         snapshot={state}
         code={state.code}
-        localModeId={localModeId}
-        setLocalModeId={setLocalModeId}
         send={(type, payload) => {
           if (type !== "room.updateSettings") {
             return;
@@ -129,12 +126,10 @@ describe("Lobby settings", () => {
     expect(mergeRoomSettings({ modeId: "chaos" }).callEnabled).toBe(false);
     expect(mergeRoomSettings({ modeId: "chaos" }).deckBoxes).toBe(2);
 
-    const gameMode = screen.getByText("Game mode").closest("label")?.querySelector("select") as HTMLSelectElement | null;
     const scoreTarget = screen.getByText("Score target").closest("label")?.querySelector("select") as HTMLSelectElement | null;
     const deckBoxes = screen.getByText("Card boxes").closest("label")?.querySelector("select") as HTMLSelectElement | null;
     const call = screen.getByText("Enable One and Catch").closest("label")?.querySelector("input") as HTMLInputElement | null;
 
-    expect(gameMode).not.toBeNull();
     expect(scoreTarget).not.toBeNull();
     expect(deckBoxes).not.toBeNull();
     expect(call).not.toBeNull();
@@ -146,7 +141,7 @@ describe("Lobby settings", () => {
     fireEvent.change(scoreTarget!, { target: { value: "0" } });
     expect(call).toBeChecked();
 
-    fireEvent.change(gameMode!, { target: { value: "chaos" } });
+    fireEvent.click(screen.getByRole("button", { name: "Chaos" }));
     expect(call).not.toBeChecked();
     expect(deckBoxes).toHaveValue("2");
     expect(deckBoxes?.querySelector('option[value="1"]')).toBeDisabled();
@@ -156,15 +151,14 @@ describe("Lobby settings", () => {
     fireEvent.change(scoreTarget!, { target: { value: "500" } });
     expect(call).not.toBeChecked();
 
-    fireEvent.change(gameMode!, { target: { value: "standard" } });
+    fireEvent.click(screen.getByRole("button", { name: "Standard" }));
     expect(call).toBeChecked();
   });
 
   it("configures Chaos special cards by percentage and includes ThrowUp in the estimate", () => {
     render(<LobbyHarness />);
 
-    const gameMode = screen.getByText("Game mode").closest("label")?.querySelector("select") as HTMLSelectElement;
-    fireEvent.change(gameMode, { target: { value: "chaos" } });
+    fireEvent.click(screen.getByRole("button", { name: "Chaos" }));
 
     const spawn = screen.getByText("Special card spawn").closest("label")?.querySelector("select") as HTMLSelectElement;
     expect(spawn).toHaveValue("fixed");
@@ -213,10 +207,9 @@ describe("Lobby settings", () => {
     const guestSnapshot = snapshot({ self: { id: "guest", role: "player", hand: [] } });
 
     function GuestHarness() {
-      const [lm, setLm] = useState<string | null>(null);
       return (
         <NextIntlClientProvider locale="en" messages={messages}>
-          <Lobby snapshot={guestSnapshot} code={guestSnapshot.code} localModeId={lm} setLocalModeId={setLm} send={() => undefined} />
+          <Lobby snapshot={guestSnapshot} code={guestSnapshot.code} send={() => undefined} />
         </NextIntlClientProvider>
       );
     }
@@ -252,13 +245,44 @@ describe("Lobby settings", () => {
   it("offers 0-7 as a working mode", () => {
     render(<LobbyHarness />);
 
-    const gameMode = screen.getByLabelText("Game mode");
-    const option = screen.getByRole("option", { name: "0-7" });
+    const option = screen.getByRole("button", { name: "0-7" });
     expect(option).toBeEnabled();
-
-    fireEvent.change(gameMode, { target: { value: "zeroSeven" } });
-    expect(gameMode).toHaveValue("zeroSeven");
+    fireEvent.click(option);
+    expect(option).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByRole("checkbox", { name: /Enable One and Catch/ })).toBeChecked();
+  });
+
+  it("shows guests the rules without letting them change the mode", () => {
+    const state = snapshot({ self: { id: "guest", role: "player", hand: [] } });
+    const send = vi.fn();
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <Lobby snapshot={state} code={state.code} send={send} />
+      </NextIntlClientProvider>
+    );
+    const flip = screen.getByRole("button", { name: "Flip" });
+    expect(flip).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Random mode" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show Flip rules" }));
+    expect(flip).toHaveAccessibleDescription(messages.lobby.modeRules.flip);
+    fireEvent.click(screen.getByRole("button", { name: "Show Flip front" }));
+    expect(flip).toHaveAccessibleDescription("7 starting cards");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("waits for confirmation and shuffles to a different mode in one request", () => {
+    const state = snapshot();
+    const send = vi.fn();
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <Lobby snapshot={state} code={state.code} send={send} />
+      </NextIntlClientProvider>
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show Chaos rules" }));
+    fireEvent.click(screen.getByRole("button", { name: "Random mode" }));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("room.updateSettings", expect.objectContaining({ modeId: expect.stringMatching(/^(zeroSeven|flip|chaos)$/) }));
+    expect(screen.getByRole("button", { name: "Standard" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("toggles deflect on its own", () => {
@@ -282,7 +306,7 @@ describe("Lobby teams", () => {
     const state = { ...base, settings: { ...base.settings, teamsEnabled: true, maxPlayers: 4, ...settings } };
     render(
       <NextIntlClientProvider locale="en" messages={messages}>
-        <Lobby snapshot={state} code={state.code} localModeId={null} setLocalModeId={() => undefined} send={send} />
+        <Lobby snapshot={state} code={state.code} send={send} />
       </NextIntlClientProvider>
     );
     return send;
@@ -300,12 +324,12 @@ describe("Lobby teams", () => {
     expect(maxPlayers).toBeDisabled();
     expect(maxPlayers).toHaveValue("4");
 
-    fireEvent.change(screen.getByLabelText("Game mode"), { target: { value: "chaos" } });
+    fireEvent.click(screen.getByRole("button", { name: "Chaos" }));
     expect(teams).toBeDisabled();
     expect(teams).not.toBeChecked();
     expect(maxPlayers).toBeEnabled();
 
-    fireEvent.change(screen.getByLabelText("Game mode"), { target: { value: "standard" } });
+    fireEvent.click(screen.getByRole("button", { name: "Standard" }));
     fireEvent.change(screen.getByLabelText("Score target"), { target: { value: "lastStand" } });
     expect(teams).toBeDisabled();
   });

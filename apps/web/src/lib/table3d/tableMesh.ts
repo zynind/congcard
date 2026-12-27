@@ -33,10 +33,13 @@ export function rimSize(box: TableBox): RimSize {
   return { width, height: width * 0.56, apron: width * 1.18 };
 }
 
-/** Rim, inlay and felt: three meshes that are rebuilt only when the table's box or theme changes. */
+/** The cloth, cushion and trim share one swept outline and keep their buffers between turns. */
 export class TableMesh {
   private readonly wood = createWoodTexture();
   private readonly weave = createWeaveTexture();
+  private readonly leather = createLeatherTexture();
+  private readonly glint = createGlintTexture();
+  private readonly cushion: Mesh<BufferGeometry, MeshStandardMaterial>;
   private readonly feltCanvas = document.createElement("canvas");
   private feltMap: CanvasTexture | null = null;
   private geometryKey = "";
@@ -48,19 +51,33 @@ export class TableMesh {
   constructor(private readonly scene: Scene, private readonly compact: boolean) {
     this.rim = new Mesh(new BufferGeometry(), new MeshPhysicalMaterial({
       map: this.wood, roughnessMap: this.wood, bumpMap: this.wood, bumpScale: 0.34,
-      roughness: 0.48, clearcoat: 0.75, clearcoatRoughness: 0.2
+      roughness: 0.56, clearcoat: 0.66, clearcoatRoughness: 0.26
     }));
+    this.cushion = new Mesh(new BufferGeometry(), new MeshStandardMaterial({
+      color: "#371e19", normalMap: this.leather, roughness: 0.58
+    }));
+    this.cushion.material.normalScale.setScalar(0.54);
     this.inlay = new Mesh(new BufferGeometry(), new MeshPhysicalMaterial({
-      roughness: 0.3, metalness: 0.86, anisotropy: compact ? 0 : 0.44
+      roughness: 0.31, metalness: 0.9, anisotropy: compact ? 0 : 0.53,
+      emissiveMap: this.glint
     }));
-    this.felt = new Mesh(new BufferGeometry(), new MeshStandardMaterial({
-      normalMap: this.weave, roughness: 0.94
-    }));
-    this.felt.material.normalScale.set(0.85, 0.85);
+    const fabric = compact
+      ? new MeshStandardMaterial()
+      : new MeshPhysicalMaterial({ sheen: 0.23, sheenColor: "#bed7c9", sheenRoughness: 0.86 });
+    fabric.normalMap = this.weave;
+    fabric.roughness = 0.94;
+    fabric.normalScale.setScalar(0.48);
+    this.felt = new Mesh(new BufferGeometry(), fabric);
     this.rim.castShadow = true;
     this.felt.receiveShadow = true;
-    this.meshes = [this.rim, this.inlay, this.felt];
+    this.meshes = [this.rim, this.cushion, this.inlay, this.felt];
     this.scene.add(...this.meshes);
+  }
+
+  /** Slide a highlight over the existing brass, without redrawing the felt or the shadow map. */
+  illuminate(phase: number, strength: number): void {
+    this.glint.offset.x = 0.5 - phase;
+    this.inlay.material.emissiveIntensity = strength;
   }
 
   rebuild(box: TableBox, theme: TableTheme, pixelRatio: number): void {
@@ -87,8 +104,17 @@ export class TableMesh {
           460
         )
       );
-      const strip = Math.max(1.6, size.width * 0.085);
-      replaceGeometry(this.inlay, sweep(outline, stripProfile(size.width * 0.51, strip, size.height - 0.08, strip * 0.35, 5), 460));
+      // The padded top sits above the lacquer, leaving a visible wooden apron.
+      const pad = stripProfile(size.width * 0.036, size.width * 0.53, size.height * 0.83, size.width * 0.33, 12);
+      replaceGeometry(this.cushion, sweep(outline, pad, 64));
+      const strip = Math.max(2.2, size.width * 0.108);
+      const band = stripProfile(size.width * 0.58, strip, size.height - 0.08, strip * 0.35, 5);
+      const brass = sweep(outline, band, 460);
+      // One angular repeat around the perimeter, independent of the ratio of the axes.
+      for (let i = 0; i < brass.uv.length; i += 2) {
+        brass.uv[i] = Math.floor(i / (2 * band.length)) / outline.count;
+      }
+      replaceGeometry(this.inlay, brass);
       replaceGeometry(this.felt, fillOutline(outline, box, size.width * 0.8, 0));
     }
     this.paintFelt(box, theme, size, pixelRatio);
@@ -97,7 +123,7 @@ export class TableMesh {
     this.rim.material.color.set(colors.wood);
     this.inlay.material.color.set(colors.inlay);
     this.inlay.material.emissive.set(colors.inlay);
-    this.inlay.material.emissiveIntensity = 0.09;
+    this.cushion.material.color.set(theme === "dark" ? "#212338" : "#422721");
   }
 
   dispose(): void {
@@ -108,6 +134,8 @@ export class TableMesh {
     }
     this.wood.dispose();
     this.weave.dispose();
+    this.leather.dispose();
+    this.glint.dispose();
     this.feltMap?.dispose();
   }
 
@@ -154,7 +182,7 @@ export class TableMesh {
     } else {
       this.feltMap.needsUpdate = true;
     }
-    this.weave.repeat.set(width / 103, height / 103);
+    this.weave.repeat.set(width / 83, height / 83);
   }
 }
 
@@ -200,7 +228,8 @@ function paintMarkings(ctx: CanvasRenderingContext2D, box: TableBox, size: RimSi
     ctx.lineWidth = gap ? 0.75 : 1.6;
     ctx.beginPath();
     if (oval) ctx.ellipse(w / 2, h / 2, w / 2 - inset, h / 2 - inset, 0, 0, 2 * Math.PI);
-    else ctx.roundRect(inset, inset, w - 2 * inset, h - 2 * inset, 12);
+    else ctx.roundRect(inset, inset, w - 2 * inset, h - 2 * inset,
+      { x: Math.max(3, box.radiusX - inset), y: Math.max(3, box.radiusY - inset) });
     ctx.stroke();
   }
   if (oval) {
@@ -316,6 +345,49 @@ function createWeaveTexture(): DataTexture {
       heights[y * size + x] = twill + random() * 0.9;
     }
   }
+  return normalTexture(heights, size);
+}
+
+/** Seamless pebbled hide. At a seam the neighbouring cell wraps but its distance stays local. */
+function createLeatherTexture(): DataTexture {
+  const size = 128;
+  const cells = 19;
+  const heights = new Float32Array(size * size);
+  const random = seededRandom(71);
+  const seeds = Array.from({ length: cells * cells }, () => [random(), random()] as const);
+  for (let i = 0; i < heights.length; i++) {
+    const u = (i % size) * cells / size;
+    const v = Math.floor(i / size) * cells / size;
+    let closest = Infinity;
+    let next = Infinity;
+    for (let y = Math.floor(v) - 1; y <= Math.floor(v) + 1; y++) {
+      for (let x = Math.floor(u) - 1; x <= Math.floor(u) + 1; x++) {
+        const [dx, dy] = seeds[((y + cells) % cells) * cells + (x + cells) % cells]!;
+        const distance = (x + dx - u) ** 2 + (y + dy - v) ** 2;
+        next = Math.min(next, Math.max(closest, distance));
+        closest = Math.min(closest, distance);
+      }
+    }
+    heights[i] = Math.min(1, (next - closest) * 4) + random() * 0.28;
+  }
+  return normalTexture(heights, size);
+}
+
+function createGlintTexture(): DataTexture {
+  const pixels = new Uint8Array(256 * 4);
+  for (let i = 0; i < 256; i++) {
+    const d = (i - 127.5) / 10;
+    const value = Math.round(255 * Math.exp(-d * d));
+    pixels.set([value, value, value, 255], i * 4);
+  }
+  const map = new DataTexture(pixels, 256, 1);
+  map.wrapS = RepeatWrapping;
+  map.magFilter = LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+function normalTexture(heights: Float32Array, size: number): DataTexture {
   const data = new Uint8Array(size * size * 4);
   const at = (x: number, y: number) => heights[((y + size) % size) * size + ((x + size) % size)]!;
   for (let y = 0; y < size; y += 1) {

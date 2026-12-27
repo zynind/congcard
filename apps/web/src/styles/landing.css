@@ -68,6 +68,18 @@
   mask-composite: intersect;
 }
 
+.landing-deck img, .landing-deck video {
+  width: 100%;
+  height: auto;
+  pointer-events: none;
+}
+
+.landing-deck video {
+  position: absolute;
+  inset: 0;
+  transition: opacity .16s ease-out;
+}
+
 .landing-crest {
   display: flex;
   align-items: center;

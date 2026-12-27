@@ -24,9 +24,9 @@ test("lobby settings, teams and reactions work by hand", async ({ browser, reque
   const host = seats[0]!.page;
   // The boxes show the server's answer, so they are clicked and awaited instead of checked in one step.
   try {
-    const mode = host.locator(".lobby-settings-panel select").first();
-    await mode.selectOption("zeroSeven");
-    await expect(mode).toHaveValue("zeroSeven");
+    const zeroSeven = host.getByRole("button", { name: "0-7", exact: true });
+    await zeroSeven.click();
+    await expect(zeroSeven).toHaveAttribute("aria-pressed", "true");
     const deflect = host.getByRole("checkbox", { name: /deflect penalties/i });
     await deflect.click();
     await expect(deflect).toBeChecked();
@@ -36,10 +36,10 @@ test("lobby settings, teams and reactions work by hand", async ({ browser, reque
     await expect(host.getByRole("button", { name: "Teams need 4 players" })).toBeDisabled();
 
     // Teams give way to modes without pairs and can be switched on again.
-    await mode.selectOption("chaos");
+    await host.getByRole("button", { name: "Chaos", exact: true }).click();
     await expect(teams).toBeDisabled();
     await expect(teams).not.toBeChecked();
-    await mode.selectOption("zeroSeven");
+    await zeroSeven.click();
     await expect(teams).toBeEnabled();
     await teams.click();
     await expect(teams).toBeChecked();
@@ -49,6 +49,11 @@ test("lobby settings, teams and reactions work by hand", async ({ browser, reque
     for (const player of others) player.send("room.ready", { ready: true });
     const phone = seats[1]!.page;
     await expectTouchable(phone, ".team-choice");
+    await expectTouchable(phone, ".mode-flip");
+    await expect(phone.getByRole("button", { name: "0-7", exact: true })).toBeDisabled();
+    await phone.getByRole("button", { name: "Show Flip rules" }).tap();
+    await expect(phone.getByRole("button", { name: "Show Flip front" })).toHaveAttribute("aria-expanded", "true");
+    await expect(zeroSeven).toHaveAttribute("aria-pressed", "true");
 
     // Each page hears the server on its own, so every step waits for the page it clicks on.
     const teamA = phone.getByRole("button", { name: "Team A", exact: true });

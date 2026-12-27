@@ -32,15 +32,18 @@ varying vec2 vUv;
 varying vec4 vLight;
 void main() {
   vec4 world = instanceMatrix * vec4(position, 1.0);
-  vec3 n = normalize(mat3(instanceMatrix) * normal);
+  // A bevel has both lateral and vertical normals. Discard the unequal instance
+  // scales before rotating its normal, otherwise the rim goes black on thin stock.
+  mat3 rotation = mat3(normalize(instanceMatrix[0].xyz), normalize(instanceMatrix[1].xyz), normalize(instanceMatrix[2].xyz));
+  vec3 n = normalize(rotation * normal);
   vec3 toLamp = normalize(uLamp - world.xyz);
   vec3 toEye = normalize(cameraPosition - world.xyz);
   float lit = max(dot(n, toLamp), 0.0);
   float fresnel = 0.035 + 0.965 * pow(1.0 - max(0.0, dot(n, toEye)), 5.0);
-  float gloss = pow(max(dot(n, normalize(toLamp + toEye)), 0.0), 45.0);
-  float light = aPart > 1.5 ? (0.43 + 0.46 * lit) * aLook.y : 0.61 + 0.48 * lit;
+  float gloss = pow(max(dot(n, normalize(toLamp + toEye)), 0.0), 32.0);
+  float light = aPart > 1.5 ? (0.38 + 0.58 * lit) * aLook.y : 0.59 + 0.51 * lit;
   vUv = (aPart < 0.5 ? aCells.xy : aCells.zw) + uv * uCellSize;
-  vLight = vec4(aPart, light, fresnel * (gloss * 1.25 + 0.13), aLook.x);
+  vLight = vec4(aPart, light, fresnel * (gloss * 1.25 + 0.13) + 0.04 * gloss, aLook.x);
   gl_Position = projectionMatrix * viewMatrix * world;
 }
 `;
@@ -49,11 +52,17 @@ const FRAGMENT = /* glsl */ `
 uniform sampler2D uAtlas;
 uniform vec3 uEdge;
 uniform float uDim;
+uniform vec2 uCellSize;
 varying vec2 vUv;
 varying vec4 vLight;
 void main() {
   vec3 base = vLight.x > 1.5 ? uEdge : texture2D(uAtlas, vUv).rgb;
-  gl_FragColor = vec4((base * min(vLight.y, 1.0) + vLight.z) * uDim, vLight.w);
+  // Fade the woven finish before the threads get smaller than a pixel.
+  vec2 thread = vUv / uCellSize * vec2(34.0, 48.0);
+  vec2 fade = 1.0 - smoothstep(vec2(0.24), vec2(0.5), fwidth(thread));
+  vec2 linen = sin(6.283185 * thread) * fade;
+  float grain = vLight.x > 1.5 ? 0.0 : (linen.x + linen.y) * 0.024;
+  gl_FragColor = vec4((base * (min(vLight.y, 1.0) + grain) + vLight.z) * uDim, vLight.w);
   #include <colorspace_fragment>
 }
 `;
@@ -68,12 +77,13 @@ function createCardGeometry(): BufferGeometry {
   const part: number[] = [];
   const index: number[] = [];
 
+  const bevel = 0.003;
   const face = (z: number, id: number) => {
     const base = position.length / 3;
     const facing = Math.sign(z);
     for (let point = 0; point <= count; point += 1) {
-      const x = point === count ? 0 : outline.points[point * 2]!;
-      const y = point === count ? 0 : outline.points[point * 2 + 1]!;
+      const x = point === count ? 0 : outline.points[point * 2]! - bevel * outline.normals[point * 2]!;
+      const y = point === count ? 0 : outline.points[point * 2 + 1]! - bevel * outline.normals[point * 2 + 1]!;
       position.push(x, y, z);
       normal.push(0, 0, facing);
       uv.push(0.5 + x * facing, 0.5 - y / 1.4);
@@ -88,19 +98,23 @@ function createCardGeometry(): BufferGeometry {
   face(0.5, FRONT);
   face(-0.5, BACK);
 
+  // Four rings share the chamfer and the cut paper edge in the same instanced draw.
+  const profile = [[0.5, bevel, 1], [0.26, 0, 0], [-0.26, 0, 0], [-0.5, bevel, -1]] as const;
   const base = position.length / 3;
-  for (let point = 0; point < count; point += 1) {
-    for (const z of [0.5, -0.5]) {
-      position.push(outline.points[point * 2]!, outline.points[point * 2 + 1]!, z);
-      normal.push(outline.normals[point * 2]!, outline.normals[point * 2 + 1]!, 0);
+  for (let point = 0; point < count; point++) {
+    const nx = outline.normals[point * 2]!;
+    const ny = outline.normals[point * 2 + 1]!;
+    for (const [z, inset, up] of profile) {
+      position.push(outline.points[point * 2]! - nx * inset, outline.points[point * 2 + 1]! - ny * inset, z);
+      normal.push(nx, ny, up);
       uv.push(0, 0);
       part.push(EDGE);
     }
-  }
-  for (let point = 0; point < count; point += 1) {
-    const a = base + point * 2;
-    const b = base + ((point + 1) % count) * 2;
-    index.push(a + 1, b + 1, a, b + 1, b, a);
+    for (let j = 0; j < profile.length - 1; j++) {
+      const a = base + point * profile.length + j;
+      const b = base + ((point + 1) % count) * profile.length + j;
+      index.push(a + 1, b + 1, a, b + 1, b, a);
+    }
   }
 
   const geometry = new BufferGeometry();

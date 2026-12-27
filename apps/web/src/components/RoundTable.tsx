@@ -8,6 +8,7 @@ import type { GameSnapshot, OpponentCardFace, PendingStack, PublicPlayer } from 
 import { anchorRef } from "@/lib/anchors";
 import { COLOR_VAR } from "@/lib/cardMeta";
 import { isSelfColorHunt } from "@/lib/rules";
+import { highlightedSeat } from "@/lib/table3d/state";
 import { getActiveTable, useTable3dActive } from "@/lib/table3d/registry";
 import { useNowAt, useSecondsLeft } from "@/lib/useNow";
 import { Avatar } from "./Avatar";
@@ -71,10 +72,7 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
   // drawer finishes (BE resolveStackDraw) — so a plain currentPlayerId highlight
   // jumps ahead while the penalised player is still drawing. Prefer the active
   // drawer, then a pending wild-colour stack target, then the current player.
-  const highlightedPlayerId =
-    snapshot.pendingDraw?.playerId ??
-    (snapshot.pendingStack?.kind === "wildColor" ? snapshot.pendingStack.targetPlayerId : undefined) ??
-    snapshot.currentPlayerId;
+  const highlightedPlayerId = highlightedSeat(snapshot);
   const activePlayer = snapshot.players.find((player) => player.id === highlightedPlayerId);
   // `isMyTurn` tracks currentPlayerId, which races ahead during a penalty draw —
   // gate the chip's "your turn" on the highlighted focus actually being you so it
@@ -92,6 +90,20 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
   const nukeCountdown = snapshot.pendingChaos?.kind === "nuke" && snapshot.pendingChaos.phase === "countdown"
     ? snapshot.pendingChaos
     : undefined;
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!useStrip) return;
+    const strip = stripRef.current;
+    const seat = strip?.querySelector<HTMLElement>(".tableseat.active");
+    if (!strip || !seat) return;
+    // Scroll only the row of opponents. Scrolling the document would move the player's hand.
+    const bounds = strip.getBoundingClientRect();
+    const rect = seat.getBoundingClientRect();
+    const dx = rect.left < bounds.left || rect.right > bounds.right ? rect.left + rect.width / 2 - bounds.left - bounds.width / 2 : 0;
+    const dy = rect.top < bounds.top || rect.bottom > bounds.bottom ? rect.top + rect.height / 2 - bounds.top - bounds.height / 2 : 0;
+    if (dx || dy) strip.scrollBy?.({ left: dx, top: dy });
+  }, [highlightedPlayerId, useStrip]);
+
   const [hoveredOpponentId, setHoveredOpponentId] = useState<string>();
   const [pinnedOpponentId, setPinnedOpponentId] = useState<string>();
   const hoverCloseTimer = useRef<number | undefined>(undefined);
@@ -217,6 +229,7 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
     return (
       <div data-table3d={table3d} className={`round-table table-strip relative grid h-full ${mobileTableMinH} w-full max-w-full min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-2 overflow-hidden px-1 pb-1 pt-2`}>
         <div
+          ref={stripRef}
           className={`opponent-strip ${opponents.length > 3 ? "is-scrollable" : "is-centered"}`}
           role="list"
         >

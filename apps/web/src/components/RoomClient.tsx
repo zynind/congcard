@@ -10,6 +10,11 @@ import type { Card, ChaosSelectableCard, ChatMessage, Color, EmoteMessage, GameS
 import { AVATARS, getChaosSpecialSpawnMode, getChaosSpecialSpawnPercent, supportsTeams, TEAM_PLAYER_COUNT } from "@congcard/shared/protocol";
 import {
   Accessibility,
+  BookOpen,
+  GalleryVerticalEnd,
+  LogOut,
+  Pause,
+  Play,
   Bot,
   Check,
   Copy,
@@ -49,6 +54,7 @@ import { CardView } from "./CardView";
 import { ColorPicker } from "./ColorPicker";
 import { HandSwapPanel } from "./HandSwapPanel";
 import { LanguageToggle } from "./LanguageToggle";
+import { ModeDeck, modeTitle } from "./ModeDeck";
 import { MusicLayer } from "./MusicLayer";
 import { NewReleaseNotice } from "./NewReleaseNotice";
 import { AudioControls } from "./AudioControls";
@@ -126,7 +132,6 @@ export function RoomClient({ code }: RoomClientProps) {
   const [selectedCard, setSelectedCard] = useState<Card | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showCards, setShowCards] = useState(false);
-  const [localModeId, setLocalModeId] = useState<string | null>(null);
 
   useEffect(() => {
     const savedName = safeGet("congcard:nickname");
@@ -163,12 +168,6 @@ export function RoomClient({ code }: RoomClientProps) {
       window.removeEventListener("keydown", unlock);
     };
   }, []);
-
-  useEffect(() => {
-    if (localModeId && snapshot?.settings.modeId === localModeId) {
-      setLocalModeId(null);
-    }
-  }, [localModeId, snapshot?.settings.modeId]);
 
   useEffect(() => {
     const self = snapshot?.players.find((player) => player.id === snapshot.self?.id);
@@ -403,9 +402,11 @@ export function RoomClient({ code }: RoomClientProps) {
                   ? "border-[var(--gold)] bg-[var(--gold)] text-black"
                   : "border-[var(--line)] text-[var(--text)] hover:border-[var(--gold)]"
               }`}
+              title={selfPlayer.away ? t("room.return") : t("room.away")}
               onClick={() => send("room.setAway", { away: !selfPlayer.away })}
             >
-              {selfPlayer.away ? t("room.return") : t("room.away")}
+              {selfPlayer.away ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
+              <span className="tool-caption">{selfPlayer.away ? t("room.return") : t("room.away")}</span>
             </button>
           ) : null}
           <AudioControls />
@@ -415,16 +416,20 @@ export function RoomClient({ code }: RoomClientProps) {
             type="button"
             className="toolbar-pill text-[var(--text)] transition-colors hover:border-[var(--gold)]"
             onClick={() => setShowRules(true)}
+            title={t("room.rules")}
             aria-keyshortcuts="R"
           >
-            {t("room.rules")}
+            <BookOpen size={16} aria-hidden="true" />
+            <span className="tool-caption">{t("room.rules")}</span>
           </button>
           <button
             type="button"
             className="toolbar-pill text-[var(--text)] transition-colors hover:border-[var(--gold)]"
+            title={t("room.cards")}
             onClick={() => setShowCards(true)}
           >
-            {t("room.cards")}
+            <GalleryVerticalEnd size={16} aria-hidden="true" />
+            <span className="tool-caption">{t("room.cards")}</span>
           </button>
           <button
             type="button"
@@ -432,7 +437,8 @@ export function RoomClient({ code }: RoomClientProps) {
             onClick={leaveAndForget}
             title={t("room.leaveHint")}
           >
-            {t("room.leave")}
+            <LogOut size={16} aria-hidden="true" />
+            <span className="tool-caption">{t("room.leave")}</span>
           </button>
         </div>
       </header>
@@ -447,10 +453,10 @@ export function RoomClient({ code }: RoomClientProps) {
       {showCards ? (
         <Suspense fallback={null}>
           <CardsModal
-            key={`${localModeId || snapshot?.settings.modeId || "standard"}-${snapshot?.settings.deckBoxes ?? 1}`}
+            key={`${snapshot?.settings.modeId || "standard"}-${snapshot?.settings.deckBoxes ?? 1}`}
             open={showCards}
             onClose={() => setShowCards(false)}
-            modeId={localModeId || snapshot?.settings.modeId || "standard"}
+            modeId={snapshot?.settings.modeId || "standard"}
             settings={snapshot?.settings}
           />
         </Suspense>
@@ -461,7 +467,7 @@ export function RoomClient({ code }: RoomClientProps) {
       ) : snapshot.phase === "lobby" ? (
         <>
           <NewReleaseNotice />
-          <Lobby snapshot={snapshot} code={code} send={send} localModeId={localModeId} setLocalModeId={setLocalModeId} />
+          <Lobby snapshot={snapshot} code={code} send={send} />
         </>
       ) : snapshot.phase === "dealing" ? (
         <Suspense fallback={null}><RoundDealBoard snapshot={snapshot} send={send} /></Suspense>
@@ -625,21 +631,17 @@ function SettingsSection({
 export function Lobby({
   snapshot,
   code,
-  send,
-  localModeId,
-  setLocalModeId
+  send
 }: {
   snapshot: GameSnapshot;
   code: string;
   send: (type: string, payload?: unknown) => void;
-  localModeId: string | null;
-  setLocalModeId: (v: string | null) => void;
 }) {
   const t = useTranslations();
   const slideRef = useListSlide(DEFAULT_SLIDE);
   const me = snapshot.players.find((player) => player.id === snapshot.self?.id);
   const isHost = Boolean(me?.isHost);
-  const visibleModeId = (localModeId || snapshot.settings.modeId) as RoomSettings["modeId"];
+  const visibleModeId = snapshot.settings.modeId;
   const deckBoxMinimum = Math.max(visibleModeId === "chaos" ? 2 : 1, Math.ceil(snapshot.players.length / 4));
   const deckBoxesHintKey =
     visibleModeId === "chaos"
@@ -691,122 +693,112 @@ export function Lobby({
 
   return (
     <section className="lobby-layout">
-      <div className="surface lobby-players-panel">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="display mt-1 text-xl font-black">{t("lobby.players")}</h2>
+      <div className="lobby-main">
+        <ModeDeck
+          mode={visibleModeId}
+          canChoose={isHost && !me?.away}
+          onChoose={(modeId) => updateSetting({
+            modeId,
+            callEnabled: modeId !== "chaos" && snapshot.settings.scoreTarget !== "lastStand",
+            deckBoxes: Math.max(snapshot.settings.deckBoxes, modeId === "chaos" ? 2 : 1, Math.ceil(snapshot.players.length / 4))
+          })}
+        />
+        <div className="surface lobby-players-panel">
+          <div className="lobby-player-heading">
+            <h2 className="lobby-title">{t("lobby.players")}</h2>
+            <span className="player-count">{snapshot.players.length} / {snapshot.settings.maxPlayers}</span>
+            <div className="lobby-actions">
+              <button className="button secondary !min-h-9 !px-3 text-sm" onClick={() => copy("code")}>
+                {copied === "code" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
+                {copied === "code" ? t("lobby.copied") : t("lobby.copyCode")}
+              </button>
+              <button className="button secondary !min-h-9 !px-3 text-sm" onClick={() => copy("link")}>
+                {copied === "link" ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
+                {copied === "link" ? t("lobby.copied") : t("lobby.copyLink")}
+              </button>
+              <button className="button !min-h-9 !px-3 text-sm" disabled={me?.away} onClick={() => send("room.ready", { ready: !me?.ready })}>
+                <Check size={16} aria-hidden="true" />
+                {me?.ready ? t("lobby.notReady") : t("lobby.ready")}
+              </button>
+            </div>
           </div>
-          <div className="lobby-actions">
-            <button className="button secondary !min-h-9 !px-3 text-sm" onClick={() => copy("code")}>
-              {copied === "code" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
-              {copied === "code" ? t("lobby.copied") : t("lobby.copyCode")}
-            </button>
-            <button className="button secondary !min-h-9 !px-3 text-sm" onClick={() => copy("link")}>
-              {copied === "link" ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
-              {copied === "link" ? t("lobby.copied") : t("lobby.copyLink")}
-            </button>
-            <button className="button !min-h-9 !px-3 text-sm" disabled={me?.away} onClick={() => send("room.ready", { ready: !me?.ready })}>
-              <Check size={16} aria-hidden="true" />
-              {me?.ready ? t("lobby.notReady") : t("lobby.ready")}
-            </button>
-          </div>
-        </div>
-        <div ref={slideRef} className="grid gap-3">
-          <AnimatePresence initial={false}>
-            {snapshot.players.map((player) => (
-              <motion.div
-                key={player.id}
-                initial={{ opacity: 0, x: -16 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 16 }}
-                className={`lobby-player-row ${player.ready ? "is-ready" : ""}`}
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <Avatar avatarId={player.avatarId} size={44} className="flex-shrink-0" />
-                  <div className="min-w-0">
-                    <div className="truncate font-black">
-                      {teamsOn && player.team !== undefined ? <><TeamBadge team={player.team} /> </> : null}
-                      {player.isHost ? <Crown size={15} aria-label={t("lobby.host")} className="mr-1 inline text-[var(--gold)]" /> : null}
-                      {player.nickname}
-                      {player.id === snapshot.self?.id ? <span className="text-[var(--gold)]"> ★</span> : null}
-                      {player.isBot ? <span className="bot-tag">{t("lobby.botLabel")}</span> : null}
-                      {player.connected ? <PingBadge ping={player.ping} playerId={player.id} /> : null}
-                    </div>
-                    <div className="flex items-center gap-2 text-sm text-[var(--muted)]">
-                      <span className={player.ready ? "font-bold text-green-300" : ""}>
-                        {player.ready ? `✓ ${t("lobby.statusReady")}` : t("lobby.statusWaiting")}
-                      </span>
-                      <span>·</span>
-                      <span className={!player.connected ? "text-red-300" : player.away ? "text-[var(--gold)]" : ""}>
-                        {!player.connected ? t("lobby.offline") : player.away ? t("lobby.away") : t("lobby.online")}
-                      </span>
+          {isHost && snapshot.players.length < snapshot.settings.maxPlayers ? (
+            <div className="lobby-add-bot">
+              <button type="button" className="button secondary !min-h-11 !px-4 text-sm" disabled={me?.away} onClick={() => send("room.addBot")}>
+                <Bot size={17} aria-hidden="true" />
+                {t("lobby.addBot")}
+              </button>
+              <p>{t("lobby.botHint")}</p>
+            </div>
+          ) : null}
+          <div ref={slideRef} className="lobby-roster">
+            <AnimatePresence initial={false}>
+              {snapshot.players.map((player) => (
+                <motion.div
+                  key={player.id}
+                  initial={{ opacity: 0, x: -16 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 16 }}
+                  className={`lobby-player-row ${player.ready ? "is-ready" : ""}`}
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Avatar avatarId={player.avatarId} size={44} className="flex-shrink-0" />
+                    <div className="min-w-0">
+                      <div className="truncate font-black">
+                        {teamsOn && player.team !== undefined ? <><TeamBadge team={player.team} /> </> : null}
+                        {player.isHost ? <Crown size={15} aria-label={t("lobby.host")} className="mr-1 inline text-[var(--gold)]" /> : null}
+                        {player.nickname}
+                        {player.id === snapshot.self?.id ? <span className="text-[var(--gold)]"> ★</span> : null}
+                        {player.isBot ? <span className="bot-tag">{t("lobby.botLabel")}</span> : null}
+                        {player.connected ? <PingBadge ping={player.ping} playerId={player.id} /> : null}
+                      </div>
+                      <div className="flex items-center gap-2 text-sm text-[var(--muted)]">
+                        <span className={player.ready ? "font-bold text-green-300" : ""}>
+                          {player.ready ? `✓ ${t("lobby.statusReady")}` : t("lobby.statusWaiting")}
+                        </span>
+                        <span>·</span>
+                        <span className={!player.connected ? "text-red-300" : player.away ? "text-[var(--gold)]" : ""}>
+                          {!player.connected ? t("lobby.offline") : player.away ? t("lobby.away") : t("lobby.online")}
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
-                {isHost && !player.isHost ? (
-                  <button className="button danger !min-h-9 !px-3 text-sm" onClick={() => send("room.kick", { playerId: player.id })}>
-                    {t("lobby.kick")}
-                  </button>
-                ) : null}
-                {teamsOn && player.id === snapshot.self?.id ? (
-                  <div className="team-picker" role="group" aria-label={t("teams.choose")}>
-                    {TEAMS.map((team) => (
-                      <button
-                        key={team}
-                        type="button"
-                        className={`team-choice ${team === 0 ? "is-a" : "is-b"}`}
-                        aria-pressed={player.team === team}
-                        disabled={player.away}
-                        onClick={() => {
-                          if (player.team !== team) send("room.setTeam", { team });
-                        }}
-                      >
-                        {t("teams.name", { team: teamLetter(team) })}
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </div>
-        {isHost && snapshot.players.length < snapshot.settings.maxPlayers ? (
-          <div className="lobby-add-bot">
-            <button type="button" className="button secondary !min-h-11 !px-4 text-sm" disabled={me?.away} onClick={() => send("room.addBot")}>
-              <Bot size={17} aria-hidden="true" />
-              {t("lobby.addBot")}
-            </button>
-            <p>{t("lobby.botHint")}</p>
+                  {isHost && !player.isHost ? (
+                    <button className="button danger !min-h-9 !px-3 text-sm" onClick={() => send("room.kick", { playerId: player.id })}>
+                      {t("lobby.kick")}
+                    </button>
+                  ) : null}
+                  {teamsOn && player.id === snapshot.self?.id ? (
+                    <div className="team-picker" role="group" aria-label={t("teams.choose")}>
+                      {TEAMS.map((team) => (
+                        <button
+                          key={team}
+                          type="button"
+                          className={`team-choice ${team === 0 ? "is-a" : "is-b"}`}
+                          aria-pressed={player.team === team}
+                          disabled={player.away}
+                          onClick={() => {
+                            if (player.team !== team) send("room.setTeam", { team });
+                          }}
+                        >
+                          {t("teams.name", { team: teamLetter(team) })}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </motion.div>
+              ))}
+            </AnimatePresence>
           </div>
-        ) : null}
+        </div>
       </div>
 
       <aside className="surface lobby-settings-panel premium-scroll">
         <div className="lobby-settings-heading">
           <Settings2 size={18} aria-hidden="true" />
-          <div>
-            <p className="section-label">{isHost ? t("lobby.host") : t("lobby.statusWaiting")}</p>
-            <h2 className="display mt-1 text-xl font-black">{t("lobby.settings")}</h2>
-          </div>
+          <h2 className="lobby-title">{t("lobby.settings")}</h2>
         </div>
         <SettingsSection title={t("lobby.sectionBasics")} icon={<Gamepad2 size={17} />} open>
-        <label className="grid gap-2">
-          <span className="text-sm font-bold text-[var(--muted)]">{t("lobby.gameMode")}</span>
-          <select className="field" disabled={!isHost} value={localModeId || snapshot.settings.modeId} onChange={(event) => {
-            const val = event.target.value as RoomSettings["modeId"];
-            setLocalModeId(val === snapshot.settings.modeId ? null : val);
-            updateSetting({
-              modeId: val,
-              callEnabled: val !== "chaos" && snapshot.settings.scoreTarget !== "lastStand",
-              deckBoxes: Math.max(snapshot.settings.deckBoxes, val === "chaos" ? 2 : deckBoxMinimum)
-            });
-          }}>
-            <option value="standard">{t("lobby.modeStandard")}</option>
-            <option value="zeroSeven">{t("lobby.modeZeroSeven")}</option>
-            <option value="chaos">{t("lobby.modeChaos")}</option>
-            <option value="flip">{t("lobby.modeFlip")}</option>
-          </select>
-        </label>
         <label className="grid gap-2">
           <span className="text-sm font-bold text-[var(--muted)]">{t("lobby.maxPlayers")}</span>
           <select
@@ -1408,7 +1400,7 @@ export function Board({
       />
       <ReactionAnnouncer players={snapshot.players} />
 
-      <section className={`board${selfColorDraw ? " board--color-draw" : ""}`}>
+      <section data-table-mode={snapshot.settings.modeId} className={`board${selfColorDraw ? " board--color-draw" : ""}`}>
         <TableScene snapshot={snapshot} />
         <div className="board-zone relative">
           <Suspense fallback={null}><RoundTable snapshot={snapshot} isMyTurn={isMyTurn} canDraw={canDraw} onDraw={handleDraw} /></Suspense>
@@ -1465,12 +1457,15 @@ export function Board({
             ref={anchorRef("hand")}
             className={`hand-panel hand-reveal panel p-3 transition-shadow duration-300 ${isMyTurn ? "my-turn-glow" : ""}`}
           >
+            <TurnBanner />
             {isPlayer && !finished ? (
               <>
                 {playerAway ? <AwayHint onReturn={() => send("room.setAway", { away: false })} /> : null}
                 <div className="mb-1 flex flex-wrap items-center justify-between gap-2 px-1">
                   <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-[var(--muted)]">
-                    {t("board.yourHand")}
+                    <img src={asset(`/table/mode-${snapshot.settings.modeId}.webp`)} alt="" width="22" height="22" />
+                    <span className="text-[var(--gold)]">{t(`lobby.${modeTitle[snapshot.settings.modeId]}`)}</span>
+                    <span className="max-sm:sr-only">{t("board.yourHand")}</span>
                     {me?.team !== undefined ? <TeamBadge team={me.team} /> : null}
                   </span>
                   <span className="text-xs font-bold text-[var(--muted)]">
@@ -1503,7 +1498,6 @@ export function Board({
       </section>
 
       <Suspense fallback={null}><FlightLayer /></Suspense>
-      <TurnBanner />
       <TurnAlertLayer isMyTurn={isMyTurn} isAway={playerAway} roomCode={snapshot.code} />
       <Suspense fallback={null}><GameEventOverlay /></Suspense>
       {snapshot.phase === "roundEnd" || snapshot.phase === "gameEnd" ? (

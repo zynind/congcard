@@ -323,6 +323,113 @@
   }
 }
 
+/* Keep every tool accessible without letting the toolbar wrap over the table. */
+@media (max-width: 1070px) {
+  .room-toolbar .tool-caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 840px) {
+  .app-shell .room-header {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .app-shell .room-title-row h1 {
+    font-size: 1rem;
+  }
+
+  .app-shell .room-title-row img {
+    display: none;
+  }
+
+  .app-shell .room-toolbar {
+    justify-content: flex-end;
+    display: flex;
+    gap: 5px;
+  }
+
+  .app-shell .room-toolbar > * {
+    width: auto;
+  }
+
+  .app-shell .room-toolbar .toolbar-pill {
+    padding-inline: 8px;
+  }
+}
+
+@media (max-width: 640px) and (orientation: portrait), (max-width: 529px) {
+  .app-shell .room-header {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 6px;
+  }
+
+  .app-shell .room-header .room-title-row {
+    grid-column: span 3;
+    gap: 6px;
+  }
+
+  .room-header .room-title-row p {
+    display: none;
+  }
+
+  .app-shell .room-title-row img {
+    width: 28px;
+    height: 28px;
+  }
+
+  .app-shell .room-title-row h1 {
+    font-size: clamp(.8rem, 3.9vw, 1.1rem);
+    white-space: nowrap;
+  }
+
+  .app-shell .room-toolbar {
+    display: contents;
+  }
+
+  .app-shell .room-toolbar > span:first-child {
+    font-size: 0;
+    gap: 0;
+    min-height: 8px;
+    background: transparent;
+    border: 0;
+  }
+
+  .app-shell .room-toolbar > [role="group"] {
+    grid-area: 1 / 5 / 2 / 7;
+  }
+
+  .room-toolbar > [data-sfx="off"] > .toolbar-pill,
+  .room-toolbar > [role="group"] > button {
+    width: 100%;
+  }
+
+  .app-shell .room-toolbar button.toolbar-pill {
+    min-height: 44px;
+    padding: 0;
+    gap: 0;
+  }
+
+  .app-shell .room-toolbar > [data-sfx="off"] > .absolute {
+    right: auto;
+    left: min(0px, calc(79vw - 254px));
+  }
+}
+
+@media (max-width: 365px) {
+  .app-shell .room-title-row img {
+    display: none;
+  }
+}
+
 /* Phones have no free edge for a floating dock, so it takes its own row above the table. */
 @media (max-width: 640px) {
   .game-utility-root {
@@ -363,66 +470,6 @@
 
 /* Same query as RoundTable's portrait layout, which leaves your own seat out. */
 @media (max-width: 640px) and (orientation: portrait) {
-  /* During play the hand needs this height more than the title does. */
-  .room-header.is-playing {
-    display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    align-items: center;
-    gap: 6px 7px;
-    margin-bottom: 8px;
-    padding-block: 6px;
-  }
-
-  .room-header.is-playing .room-title-row {
-    grid-column: span 8;
-    min-width: 0;
-  }
-
-  .room-header.is-playing .room-title-row p {
-    display: none;
-  }
-
-  .room-header.is-playing .room-title-row img {
-    width: 30px;
-    height: 30px;
-  }
-
-  .room-header.is-playing .room-title-row h1 {
-    overflow: hidden;
-    font-size: 1.1rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* The connection state moves up beside the title, the seven controls fill two rows. */
-  .room-header.is-playing .room-toolbar {
-    display: contents;
-  }
-
-  .room-header.is-playing .room-toolbar > * {
-    grid-column: span 3;
-  }
-
-  .room-header.is-playing .room-toolbar > :first-child {
-    grid-column: span 4;
-  }
-
-  .round-table .table-felt {
-    padding-block: 6px;
-  }
-
-  /* These two wrap their own buttons, so the buttons have to fill the column. */
-  .room-toolbar > [data-sfx="off"] > .toolbar-pill,
-  .room-toolbar > [role="group"] > button {
-    width: 100%;
-  }
-
-  /* Its menu opened to the left of the last column; here it would leave the screen. */
-  .room-header.is-playing .room-toolbar > [data-sfx="off"] > .absolute {
-    right: auto;
-    left: 0;
-  }
-
   .own-reaction {
     position: relative;
     z-index: 43;
@@ -564,7 +611,7 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  margin-top: 12px;
+  margin-bottom: 12px;
 }
 
 .lobby-add-bot p {

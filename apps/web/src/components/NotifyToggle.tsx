@@ -1,5 +1,6 @@
 "use client";
 
+import { Bell, BellOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { safeGet, safeSet } from "@/lib/storage";
@@ -49,14 +50,14 @@ export function NotifyToggle() {
   return (
     <button
       type="button"
-      className={`rounded-full border px-3 py-1 transition-colors ${
+      className={`toolbar-pill transition-colors ${
         enabled ? "border-[var(--gold)] text-[var(--gold)]" : "border-[var(--line)] text-[var(--text)] hover:border-[var(--gold)]"
       }`}
       onClick={toggle}
       aria-pressed={enabled}
       title={label}
     >
-      <span aria-hidden="true">{enabled ? "🔔" : "🔕"}</span>
+      {enabled ? <Bell size={17} aria-hidden="true" /> : <BellOff size={17} aria-hidden="true" />}
       <span className="sr-only">{label}</span>
     </button>
   );

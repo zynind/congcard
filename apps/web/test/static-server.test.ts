@@ -16,6 +16,7 @@ const files: Record<string, string> = {
   "room.txt": "room data",
   "room/__next._tree.txt": "room tree",
   "404.html": "<p>missing</p>",
+  "table/deck.mp4": "abcdefghijkl",
   "audio/cat.mp3": "0123456789",
   "_next/static/chunks/a.js": "let a = 1;".repeat(200)
 };
@@ -98,6 +99,13 @@ describe("static server", () => {
     expect(script.headers["cache-control"]).toContain("no-store");
     expect((await get("/%E0%A4%A")).status).toBe(400);
     expect((await get("/", {}, "POST")).status).toBe(405);
+  });
+
+  it("streams the landing animation with the right type and byte range", async () => {
+    const clip = await get("/table/deck.mp4?v=1", { Range: "bytes=3-5" });
+    expect(clip.status).toBe(206);
+    expect(clip.headers).toMatchObject({ "content-type": "video/mp4", "content-range": "bytes 3-5/12" });
+    expect(clip.body.toString()).toBe("def");
   });
 
   it("answers a health check that does not name the host", async () => {

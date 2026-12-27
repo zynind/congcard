@@ -1,6 +1,6 @@
 import type { CardValue, Color, FlipSide } from "@congcard/shared";
 
-export type TableTheme = "base" | "light" | "dark";
+export type TableTheme = "base" | "light" | "dark" | "zeroSeven" | "chaos";
 
 export interface CardFace {
   color: Color | null;
@@ -45,6 +45,7 @@ export interface BurstOptions {
 
 export interface TableState {
   roundKey: string;
+  turn: { phase: number; direction: 1 | -1 } | null;
   discardTop: { id: string; face: CardFace } | null;
   /** Cards land before the snapshot names the new top card, so the pile must not be corrected yet. */
   holdDiscard: boolean;
