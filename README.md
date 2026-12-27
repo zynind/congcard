@@ -31,7 +31,7 @@ Meja 3D menggunakan Three.js, material PBR, dan pencahayaan HDRI. Pada perangkat
 
 ## Jalankan di komputer Anda
 
-Gunakan Bun 1.5.0 atau lebih baru dan Node.js 24.17.0 atau lebih baru. Jalankan perintah berikut dari direktori utama proyek.
+Gunakan Bun 1.5.0 atau lebih baru, Node.js 24.17.0 atau lebih baru, dan [Rust versi stabil](https://rustup.rs). Jalankan perintah berikut dari direktori utama proyek.
 
 ```bash
 bun install
@@ -46,15 +46,14 @@ bun run dev:web
 
 Buka [CongCard di localhost:3000](http://localhost:3000). Buat ruang di satu jendela dan gunakan kode ruang untuk bergabung dari jendela privat. Setelah pemain lain siap, pemilik ruang dapat memulai ronde.
 
-Server menggunakan port `2567`. Untuk mengubah konfigurasi, salin [contoh konfigurasi server](apps/server/.env.example) ke `apps/server/.env` dan [contoh konfigurasi web](apps/web/.env.example) ke `apps/web/.env.local`.
+Server menggunakan port `2567`. Untuk mengubah konfigurasi, salin [contoh konfigurasi server](apps/server-rs/.env.example) ke `apps/server-rs/.env` dan [contoh konfigurasi web](apps/web/.env.example) ke `apps/web/.env.local`.
 
 ## Struktur proyek
 
 | Direktori | Fungsi |
 | --- | --- |
 | [apps/web](apps/web) | Next.js dan React menampilkan antarmuka, meja Three.js, serta efek suara Web Audio. |
-| [apps/server](apps/server) | Colyseus mengelola ruang, memvalidasi langkah, dan menyinkronkan status permainan. |
-| [apps/server-rs](apps/server-rs/README.md) | Server Rust menggunakan protokol yang sama dengan server TypeScript dan dibangun dengan Cargo. |
+| [apps/server-rs](apps/server-rs/README.md) | Server Rust mengelola ruang, memvalidasi langkah, dan menyinkronkan status permainan melalui protokol Colyseus. |
 | [packages/shared](packages/shared) | Paket ini memuat protokol, tipe data, konstanta, dan skema Zod. |
 | [apps/web/art/table](apps/web/art/table) | Skrip Blender Cycles menghasilkan [gambar kartu](apps/web/public/table/deck.webp) dan pencahayaan HDRI. |
 
@@ -68,13 +67,11 @@ bun run build
 
 Untuk menguji permainan di Chromium, jalankan `bunx playwright install chromium` dari `apps/web`, lalu jalankan `bun run test:e2e` dari direktori utama. Untuk memeriksa satu aplikasi, gunakan `bun run test:server`, `bun run test:web`, `bun run build:server`, atau `bun run build:web`.
 
-Untuk menggunakan server Rust, pasang Rust versi stabil. Jalankan dua perintah pertama untuk menguji server dan membandingkan perilakunya dengan server TypeScript. Dua perintah terakhir membangun dan menjalankan server Rust.
+`bun run test:server` menguji aturan permainan. Untuk menguji koneksi dan protokol, bangun server terlebih dahulu.
 
 ```bash
-bun run test:server:rs
-bun run parity:server:rs
-bun run build:server:rs
-bun run start:server:rs
+bun run build:server
+bun run test:server:wire
 ```
 
 [Panduan deployment](DEPLOYMENT.md) menjelaskan penggunaan Railway, Vercel, dan Cloudflare Tunnel.

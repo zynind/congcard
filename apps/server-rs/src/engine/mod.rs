@@ -11,7 +11,7 @@ mod lobby;
 mod one;
 mod play;
 mod swap;
-#[cfg(all(test, not(feature = "replay")))]
+#[cfg(test)]
 mod tests;
 
 use crate::cards::DeckRules;

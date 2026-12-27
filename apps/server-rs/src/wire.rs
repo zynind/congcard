@@ -68,11 +68,6 @@ impl Enc {
         keep
     }
 
-    pub fn map_header(&mut self, count: u32) {
-        self.buf.push(0xde);
-        self.buf.extend_from_slice(&(count as u16).to_be_bytes());
-    }
-
     pub fn list_header(&mut self, count: usize) {
         if count < 16 {
             self.buf.push(0x90 | count as u8);

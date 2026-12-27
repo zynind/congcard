@@ -18,7 +18,7 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `${bunBin} --cwd ../server run dev`,
+      command: `${bunBin} --cwd ../server-rs run dev`,
       url: "http://127.0.0.1:2567/healthz",
       env: {
         ...process.env,

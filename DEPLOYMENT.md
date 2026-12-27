@@ -1,12 +1,12 @@
 # Deployment Guide (Monorepo)
 
-## Railway Backend (`apps/server`)
+## Railway Backend (`apps/server-rs`)
 
-Deploy from the monorepo root with Railway build/start commands targeting the server workspace (Bun `>=1.5.0` uses the native `Bun.serve` WebSocket transport automatically; Node `>=24.15` falls back to Express + `ws`):
-
-- Build command: `bun install --frozen-lockfile && bun run build:server`
-- Start command: `bun run start:server`
-- Health check path: `/healthz`
+1. In the settings of the Railway service, set Root Directory to `apps/server-rs`. Railway then builds the `Dockerfile` in it.
+2. Leave the custom build and start commands empty. The image has no shell and starts the server itself.
+3. Set the health check path to `/healthz` and use a single replica, because rooms are stored in memory.
+4. Set the variables below and deploy.
+5. Open `/healthz` (should return `{"ok":true,...}`) and play a round from the frontend.
 
 Environment variables:
 
@@ -21,18 +21,16 @@ LOG_LEVEL=info
 RANDOMIZE_FLIP_PAIRS=1
 ```
 
-### Switching to the Rust image (`apps/server-rs`)
+Active rooms end on every deploy.
 
-`apps/server-rs` is the same backend in Rust. It speaks the same protocol and uses the same port, health check, and environment variables, so the frontend needs no change. Switch only while the TypeScript backend of the same version is live; then a rollback does not change the protocol.
+### Coming from the TypeScript server
 
-1. In the settings of the Railway service, set Root Directory to `apps/server-rs`. Railway then builds the `Dockerfile` in it.
-2. Clear the custom build and start commands. The image has no shell and starts the server itself.
-3. Keep the variables, the health check path `/healthz`, and a single replica, then deploy.
-4. Open `/healthz` (should return `{"ok":true,...}`) and play a round from the frontend.
+The variables, the port, and the health check stay the same, and the frontend needs no change. Do this once:
 
-To roll back, redeploy the last TypeScript deployment, or set Root Directory back to the repository root, restore both commands above, and deploy.
+- Railway: follow steps 1 and 2. Until then new builds fail, because the old build has no Rust, and the last deployment keeps running.
+- Your own PC: install Rust and move `apps/server/.env` to `apps/server-rs/.env`. Without that file the server only accepts `http://localhost:3000`.
 
-Run one process per service, because rooms are stored in memory. Active rooms end on a switch in either direction, as on every deploy.
+To roll back, redeploy the last TypeScript deployment in Railway, or check out an older commit on your PC. The last commit that has the TypeScript server is `bbc5c05`.
 
 ## Vercel Frontend (`apps/web`)
 
@@ -47,11 +45,11 @@ NEXT_PUBLIC_GAME_SERVER_URL=wss://your-railway-domain.up.railway.app
 
 ## Self-Hosted Backend on Local PC + Vercel Frontend (Cloudflare Tunnel)
 
-You can host the frontend on Vercel (free) and run the backend directly on your own PC using Bun and Cloudflare Tunnel (`cloudflared`) without opening router ports or running Docker/Coolify. Because Vercel serves over HTTPS, browsers require the backend URL to use HTTPS and WSS.
+You can host the frontend on Vercel (free) and run the backend directly on your own PC using Rust and Cloudflare Tunnel (`cloudflared`) without opening router ports or running Docker/Coolify. Because Vercel serves over HTTPS, browsers require the backend URL to use HTTPS and WSS.
 
-### 1. Backend on your PC (`apps/server/.env`)
+### 1. Backend on your PC (`apps/server-rs/.env`)
 
-Configure `apps/server/.env` with your exact Vercel origin (no trailing slash):
+Configure `apps/server-rs/.env` with your exact Vercel origin (no trailing slash):
 
 ```bash
 NODE_ENV=production
@@ -64,18 +62,11 @@ LOG_LEVEL=info
 RANDOMIZE_FLIP_PAIRS=1
 ```
 
-Build and start the server from the repository root:
+Build and start the server from the repository root (requires a stable Rust toolchain from [rustup.rs](https://rustup.rs)):
 
 ```bash
 bun run build:server
 bun run start:server
-```
-
-To run the Rust server instead, stop this one and use the following commands (requires a stable Rust toolchain). It reads the same `apps/server/.env`:
-
-```bash
-bun run build:server:rs
-bun run start:server:rs
 ```
 
 ### 2. Expose port `2567` over HTTPS/WSS with Cloudflare Tunnel

@@ -1,24 +1,24 @@
 /**
- * Compares the TypeScript and the Rust server on this machine. Every measurement gets a fresh server process.
+ * Measures the server on this machine. Every measurement gets a fresh server process.
  *
- *   bun bench/run.ts --server both --out /tmp/bench.json
- *   bun bench/run.ts --server ts --scenarios 1x4 --window 5 --repeat 1
+ *   bun bench/run.ts --out /tmp/bench.json
+ *   bun bench/run.ts --scenarios 1x4 --window 5 --repeat 1
+ *   bun bench/run.ts --binary old=/tmp/old-server --binary new=target/release/congcard-server
  *
- * Before a rooms scenario both servers get --prewarm seconds of a heavier load. A server that has run for a while
- * has compiled its hot code, and a small scenario alone would never get the TypeScript server there.
+ * With two binaries the runs alternate, and a last column has the first value divided by the second.
+ * Before a rooms scenario the server gets --prewarm seconds of a heavier load.
  *
- * Needs apps/server/dist/index.js and target/release/congcard-server. Prints Markdown tables on stdout,
- * progress on stderr, and writes every single run to --out.
+ * Needs a release build. Prints Markdown tables on stdout, progress on stderr, and writes every single run to --out.
  */
 import { dlopen, ptr } from "bun:ffi";
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { cpus, loadavg, release } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
 const { values: args } = parseArgs({
   options: {
-    server: { type: "string", default: "both" },
+    binary: { type: "string", multiple: true },
     only: { type: "string", default: "idle,rooms,healthz,create" },
     scenarios: { type: "string", default: "1x4,25x4,100x4" },
     rate: { type: "string", default: "2" },
@@ -35,21 +35,17 @@ const { values: args } = parseArgs({
   }
 });
 
-type ServerName = "ts" | "rust";
 type Metrics = Record<string, number>;
 
-const RUST_DIR = resolve(import.meta.dir, "..");
-const TS_DIR = resolve(RUST_DIR, "../server");
 const LOAD = join(import.meta.dir, "load.ts");
-const TARGETS: Record<ServerName, { command: string[]; cwd: string; file: string }> = {
-  ts: { command: [process.execPath, "dist/index.js"], cwd: TS_DIR, file: join(TS_DIR, "dist/index.js") },
-  rust: {
-    command: [join(RUST_DIR, "target/release/congcard-server")],
-    cwd: RUST_DIR,
-    file: join(RUST_DIR, "target/release/congcard-server")
-  }
-};
-// Spelled out, so that a .env file in one of the directories cannot make the servers differ.
+const BINARIES = new Map(
+  (args.binary ?? [`server=${resolve(import.meta.dir, "../target/release/congcard-server")}`]).map((text) => {
+    const [name, path] = text.split("=");
+    if (!name || !path) throw new Error("--binary takes a name and a path, like old=/tmp/old-server");
+    return [name, resolve(path)];
+  })
+);
+// Spelled out, so that a .env file cannot change a run.
 const SERVER_ENV = {
   NODE_ENV: "production",
   MAX_ROOMS: "100000",
@@ -65,11 +61,8 @@ const BROADCAST_TOLERANCE = 0.02;
 const BYTES_TOLERANCE = 0.1;
 const MB = 1024 * 1024;
 
-const servers: ServerName[] = args.server === "both" ? ["ts", "rust"] : [args.server as ServerName];
-for (const name of servers) {
-  if (!TARGETS[name]) throw new Error("--server must be ts, rust or both");
-  if (!existsSync(TARGETS[name].file)) throw new Error(`${TARGETS[name].file} is missing. Build it first.`);
-}
+const servers = [...BINARIES.keys()];
+for (const path of BINARIES.values()) if (!existsSync(path)) throw new Error(`${path} is missing. Build it first.`);
 
 const round = (value: number, digits = 3): number => Number(value.toFixed(digits));
 
@@ -198,8 +191,7 @@ async function health(port: number): Promise<{ ok: boolean; rooms: number }> {
   return (await response.json()) as { ok: boolean; rooms: number };
 }
 
-async function startServer(name: ServerName): Promise<Running> {
-  const { command, cwd } = TARGETS[name];
+async function startServer(name: string): Promise<Running> {
   const port = freePort();
   // The first fetch of this process is slow, and it must not count as start time.
   await health(port).catch(() => undefined);
@@ -207,8 +199,7 @@ async function startServer(name: ServerName): Promise<Running> {
   const spawnedAt = performance.now();
   const deadline = Bun.sleep(START_TIMEOUT_MS).then(() => Promise.reject(new Error(`${name}: not ready in time.`)));
   deadline.catch(() => undefined);
-  const server = Bun.spawn(command, {
-    cwd,
+  const server = Bun.spawn([BINARIES.get(name)!], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, ...SERVER_ENV, PORT: String(port) },
     stdin: "ignore",
     stdout: "pipe",
@@ -420,16 +411,16 @@ function chosenScenarios(): Scenario[] {
 
 interface Run extends Measured {
   scenario: string;
-  server: ServerName;
+  server: string;
   repetition: number;
   loadAverage: number;
 }
 
-async function runAll(scenarios: Scenario[], repeat: number): Promise<{ runs: Run[]; starts: Record<ServerName, number[]> }> {
+async function runAll(scenarios: Scenario[], repeat: number): Promise<{ runs: Run[]; starts: Record<string, number[]> }> {
   const runs: Run[] = [];
-  const starts: Record<ServerName, number[]> = { ts: [], rust: [] };
+  const starts: Record<string, number[]> = Object.fromEntries(servers.map((name) => [name, []]));
   for (let repetition = 1; repetition <= repeat; repetition += 1) {
-    // The order flips each time, so neither server always runs on the warmer machine.
+    // The order flips each time, so neither binary always runs on the warmer machine.
     const order = repetition % 2 === 1 ? servers : servers.toReversed();
     for (const scenario of scenarios) {
       for (const name of order) {
@@ -438,7 +429,7 @@ async function runAll(scenarios: Scenario[], repeat: number): Promise<{ runs: Ru
         let measured: Measured;
         try {
           const server = await startServer(name);
-          starts[name].push(round(server.startMs, 1));
+          starts[name]!.push(round(server.startMs, 1));
           try {
             measured = await scenario.measure(server);
           } finally {
@@ -463,7 +454,7 @@ function median(values: number[]): number {
   return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2;
 }
 
-/** The same script has to cause the same messages on both servers, or their costs cannot be compared. */
+/** The same script has to cause the same messages with both binaries, or their costs cannot be compared. */
 function compareWork(runs: Run[], scenario: string): void {
   const sides = servers.map((name) => runs.filter((run) => run.scenario === scenario && run.server === name && run.problems.length === 0));
   if (sides.length < 2 || sides.some((side) => side.length === 0)) return;
@@ -480,33 +471,33 @@ function compareWork(runs: Run[], scenario: string): void {
   }
 }
 
-function table(rows: [string, Record<ServerName, number[]>][]): string {
+function table(rows: [string, number[][]][]): string {
   const show = (value: number): string => String(Number(value.toPrecision(4)));
   const cell = (values: number[]): string =>
     values.length === 0 ? "none" : `${show(median(values))} (${show(Math.min(...values))} to ${show(Math.max(...values))})`;
   const both = servers.length === 2;
   const lines = rows.map(([metric, values]) => {
-    const cells = servers.map((name) => cell(values[name]));
+    const cells = values.map(cell);
     if (both) {
-      const rust = values.rust.length > 0 ? median(values.rust) : 0;
-      cells.push(rust !== 0 && values.ts.length > 0 ? show(median(values.ts) / rust) : "");
+      const [first, second] = values.map((all) => (all.length > 0 ? median(all) : 0));
+      cells.push(first && second ? show(first / second) : "");
     }
     return `| ${metric} | ${cells.join(" | ")} |`;
   });
-  const head = ["", ...servers, ...(both ? ["ts / rust"] : [])];
+  const head = ["", ...servers, ...(both ? [servers.join(" / ")] : [])];
   return [`| ${head.join(" | ")} |`, `|${" --- |".repeat(head.length)}`, ...lines].join("\n");
 }
 
-function report(runs: Run[], starts: Record<ServerName, number[]>, sizes: Record<string, number>): string {
+function report(runs: Run[], starts: Record<string, number[]>, sizes: Record<string, number>): string {
   const parts = [
     `Median (lowest to highest) of the valid runs. Repetitions per server: ${args.repeat}, alternating.`,
-    `### Start\n\n${table([["spawn to first /healthz answer, ms", starts]])}`
+    `### Start\n\n${table([["spawn to first /healthz answer, ms", servers.map((name) => starts[name]!)]])}`
   ];
   for (const scenario of new Set(runs.map((run) => run.scenario))) {
     const all = runs.filter((run) => run.scenario === scenario);
     const valid = all.filter((run) => run.problems.length === 0);
     const metrics = new Set(valid.flatMap((run) => Object.keys(run.metrics)));
-    const values = (metric: string, name: ServerName): number[] =>
+    const values = (metric: string, name: string): number[] =>
       valid.filter((run) => run.server === name).map((run) => run.metrics[metric]!);
     const counts = servers.map((name) => `${name} ${valid.filter((run) => run.server === name).length}/${args.repeat}`).join(", ");
     const remarks = all.flatMap((run) => [
@@ -516,60 +507,14 @@ function report(runs: Run[], starts: Record<ServerName, number[]>, sizes: Record
     parts.push(
       [
         `### ${scenario}\n\nValid runs: ${counts}`,
-        metrics.size > 0 ? table([...metrics].map((metric) => [metric, { ts: values(metric, "ts"), rust: values(metric, "rust") }])) : "",
+        metrics.size > 0 ? table([...metrics].map((metric) => [metric, servers.map((name) => values(metric, name))])) : "",
         remarks.join("\n")
       ].filter(Boolean).join("\n\n")
     );
   }
   const sizeRows = Object.entries(sizes).map(([name, bytes]) => `| ${name} | ${round(bytes / MB, 2)} |`);
-  parts.push(["### Files to deploy", "", "| | MB |", "| --- | --- |", ...sizeRows].join("\n"));
+  parts.push(["### Binary", "", "| | MB |", "| --- | --- |", ...sizeRows].join("\n"));
   return parts.join("\n\n");
-}
-
-// --- deployment size -----------------------------------------------------------------------------
-
-function treeSize(path: string): number {
-  const stat = statSync(path);
-  if (!stat.isDirectory()) return stat.size;
-  // A nested node_modules is counted by the packages that need it.
-  return readdirSync(path).filter((name) => name !== "node_modules").reduce((sum, name) => sum + treeSize(join(path, name)), 0);
-}
-
-function findPackage(name: string, from: string): string | null {
-  for (let dir = from; ; dir = dirname(dir)) {
-    const candidate = join(dir, "node_modules", name);
-    if (existsSync(join(candidate, "package.json"))) return realpathSync(candidate);
-    if (dir === dirname(dir)) return null;
-  }
-}
-
-/** The packages that dist/index.js loads at run time, with everything they depend on. */
-function runtimePackages(): Set<string> {
-  const found = new Set<string>();
-  const visit = (dir: string): void => {
-    const { dependencies = {}, optionalDependencies = {} } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-    for (const name of Object.keys({ ...dependencies, ...optionalDependencies })) {
-      const path = name.startsWith("@congcard/") ? null : findPackage(name, dir); // bundled into dist
-      if (path && !found.has(path)) {
-        found.add(path);
-        visit(path);
-      }
-    }
-  };
-  visit(TS_DIR);
-  return found;
-}
-
-function deploymentSizes(): Record<string, number> {
-  const sizes: Record<string, number> = {};
-  if (servers.includes("rust")) sizes["rust: binary"] = statSync(TARGETS.rust.file).size;
-  if (servers.includes("ts")) {
-    const packages = [...runtimePackages()];
-    sizes["ts: dist/index.js"] = statSync(TARGETS.ts.file).size;
-    sizes[`ts: ${packages.length} runtime packages`] = packages.reduce((sum, path) => sum + treeSize(path), 0);
-    sizes["ts: bun executable"] = statSync(process.execPath).size;
-  }
-  return sizes;
 }
 
 // --- main ----------------------------------------------------------------------------------------
@@ -579,7 +524,7 @@ const repeat = Number(args.repeat);
 if (!(repeat >= 1)) throw new Error("--repeat must be at least 1");
 const { runs, starts } = await runAll(scenarios, repeat);
 for (const scenario of scenarios) compareWork(runs, scenario.name);
-const sizes = deploymentSizes();
+const sizes = Object.fromEntries([...BINARIES].map(([name, path]) => [name, statSync(path).size]));
 console.log(report(runs, starts, sizes));
 if (args.out) {
   const machine = { platform: process.platform, release: release(), cpu: cpus()[0]?.model, cores: cpus().length, bun: Bun.version };

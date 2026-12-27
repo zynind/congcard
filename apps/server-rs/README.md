@@ -1,26 +1,24 @@
 # CongCard Server in Rust
 
-The game server of `apps/server`, rewritten in Rust. It speaks the same Colyseus 0.18 wire protocol, so the web client works with either one and does not know which it talks to. The TypeScript server stays in the repository as the reference and as the rollback.
+The authoritative game server of CongCard. It speaks the Colyseus 0.18 wire protocol, so the web client talks to it with the normal `@colyseus/sdk`.
 
 One process, one thread, one event loop (`mio`). Rooms live in memory and end with the process.
 
 ## Commands
 
-Run from the repository root. Building needs a current stable Rust toolchain; the comparison with TypeScript also needs Bun and `bun install`.
+Run from the repository root. Building needs a current stable Rust toolchain; the connection tests and the benchmark also need Bun and `bun install`.
 
 ```bash
-bun run build:server:rs    # apps/server-rs/target/release/congcard-server
-bun run start:server:rs    # reads apps/server/.env
-bun run test:server:rs     # cargo test
-bun run parity:server:rs   # same games on both engines, see below
+bun run dev:server         # debug build on port 2567; restart it after a change
+bun run build:server       # apps/server-rs/target/release/congcard-server
+bun run start:server       # runs the release build
+bun run test:server        # cargo test
+bun run test:server:wire   # connections, HTTP and protocol; needs the release build
 ```
 
-Before you push, run in this directory:
+`dev:server` and `start:server` read `apps/server-rs/.env`. Copy `.env.example` to start.
 
-```bash
-cargo fmt --check
-cargo clippy --locked -j 4 --all-targets --all-features -- -D warnings
-```
+[AGENTS.md](AGENTS.md) has the rules for changes and how the tests are written.
 
 ## Container image
 
@@ -31,11 +29,11 @@ docker build -t congcard-server apps/server-rs
 docker run --rm -p 2567:2567 -e CORS_ORIGINS=http://localhost:3000 congcard-server
 ```
 
-See [DEPLOYMENT.md](../../DEPLOYMENT.md) for switching the hosted service and rolling back.
+See [DEPLOYMENT.md](../../DEPLOYMENT.md) for the hosted service.
 
 ## Environment
 
-Names, ranges and defaults are those of the TypeScript server. A variable of the process wins over a `.env` file in the working directory. The server does not start with an invalid value.
+A variable of the process wins over a `.env` file in the working directory. The server does not start with an invalid value.
 
 | Variable | Default | Values |
 | --- | --- | --- |
@@ -63,68 +61,38 @@ Names, ranges and defaults are those of the TypeScript server. A variable of the
 - `src/settings.rs`: room settings.
 - `src/types.rs`, `src/cards.rs`: ids, colors, cards and decks.
 - `src/chat.rs`: names and chat text.
-- `src/rng.rs`: randomness from the operating system.
+- `src/rng.rs`: randomness from the operating system, or from a seed in tests.
 - `src/engine/`: the rules. `mod.rs` holds `Game`, which every change goes through; the other files are `lobby`, `deal`, `play`, `draw`, `one` (One and Catch), `chaos`, `swap` (0-7), `finish` (end of a round) and `auto` (timers, bots, absent players).
 
 The engine never reads a clock. The caller sets `now` before each action.
 
-## Parity with the TypeScript server
+## Tests
 
-### Engine
+- `src/engine/tests/`: the rules, with hands and moves written as text. After every move each client's deltas are compared with a full snapshot.
+- `src/engine/tests/random.rs`: whole rounds with random rules, absences and nonsense requests. `SIM_ROUNDS` (default 200) sets how many rounds are played and `SIM_SEED` (default 1) which ones; a failure prints the `SIM_ROUND` to play again.
+- `tests/garbage.rs`: broken input for the parsers.
+- `tests/wire.test.ts`: what clients observe, with the real SDK and with raw sockets.
 
-`bun run parity:server:rs` builds `parity/oracle.rs`, the Rust engine as a shared library, and runs two tests of the TypeScript engine with `parity/preload.ts` loaded first:
+## Limits of the Colyseus protocol
 
-- `apps/server/test/simulation.test.ts`: complete random rounds.
-- `parity/fuzz.test.ts`: random requests at any moment, most of which are refused, and chat text.
-
-The preload puts `parity/mirror.ts` around the TypeScript engine. Every call that changes a game runs there first and is then repeated in Rust over FFI, with the same clock and the same random numbers (`parity/tape.ts` records them). After each call the test compares:
-
-- the snapshot of every client, and the snapshot that results from applying the Rust delta;
-- the error code and message of a refused action;
-- the time at which the room has to wake up next.
-
-A mismatch stops the run and prints both values and the last calls. These variables change a run:
-
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `SIM_ROUNDS`, `FUZZ_ROOMS` | 200, 300 | rounds and rooms to play |
-| `SIM_SEED`, `FUZZ_SEED` | 1, 1 | another series of games |
-| `SIM_ROUND`, `FUZZ_ROOM` | 0, 0 | first round or room, to start at a reported one |
-
-The two tests need a process each: random numbers left over in the library from the first would not match the start of the second. The whole run takes about six minutes on an M1; CI plays 60 rooms in `fuzz.test.ts`.
-
-A change to the rules, messages or snapshots goes into both servers. `preload.ts` patches the TypeScript source in one place (the first known difference below) and stops with an error if that place has changed.
-
-### Wire
-
-`parity/wire.test.ts` starts a server and checks what clients observe, with the real SDK and with raw sockets. `SERVER` selects which server, and the same tests hold for both. Build it first (`build:server`, `build:server:rs`):
-
-```bash
-SERVER=ts bun test ./apps/server-rs/parity/wire.test.ts
-SERVER=rust bun test ./apps/server-rs/parity/wire.test.ts
-```
-
-## Known differences
-
-- Seats stay in order when a full room stops waiting players from joining. TypeScript leaves the players out of seat order there and then picks the next host in that order.
 - Matchmaking offers `joinById` and `reconnect`, which is all the web client uses. `create`, `joinOrCreate` and `join` answer with status 520, because `create` would bypass `MAX_ROOMS`.
 - Room requests that expect a reply (`room.request` in the SDK, unused by the web client) and binary messages close the connection with code 4002.
+- On SIGTERM clients are closed with code 4001.
 - A crash inside one room closes that room only.
-- On SIGTERM clients are closed with code 4001, as the TypeScript server intends. There the process ends before the close frames leave, and clients see 1006.
-- A client that reconnects takes over from its old connection at once. TypeScript waits until the old connection is gone, unless the client asks over HTTP first, as the SDK does.
 - A change of the system clock does not cut connections or end the time to reconnect, and game deadlines do not jump with it.
-- `GET /` answers with the text `CongCard` instead of the Colyseus version.
 
 ## Benchmarks
 
-`bench/run.ts` puts the same load on both servers, each in a fresh process, and prints Markdown tables. Build both first; the options are at the top of the file.
+`bench/run.ts` measures a release build, or compares two of them. The options are at the top of the file.
 
 ```bash
-bun run build:server && bun run build:server:rs
-bun apps/server-rs/bench/run.ts --server both
+bun run build:server
+bun apps/server-rs/bench/run.ts
 ```
 
-### Results
+### Compared with the TypeScript server
+
+This server replaced one in TypeScript. Before that one was removed, both had the same load:
 
 MacBook Air M1 with 8 GB, macOS 27.3, 27 December 2026, Bun 1.5.0, production mode. Medians of three runs with a fresh process each. Memory is resident memory (RSS).
 

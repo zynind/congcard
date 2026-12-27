@@ -13,17 +13,6 @@ path = "src/lib.rs"
 name = "congcard-server"
 path = "src/main.rs"
 
-# Lets parity/ drive this engine next to the TypeScript one.
-[[example]]
-name = "oracle"
-path = "parity/oracle.rs"
-crate-type = ["cdylib"]
-required-features = ["replay"]
-
-[features]
-# Takes randomness from a recording instead of the operating system.
-replay = []
-
 [dependencies]
 getrandom = "0.3"
 httparse = "1"

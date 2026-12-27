@@ -1,5 +1,7 @@
 # Benchmark results and experiments
 
+The TypeScript server (`ts`) was removed after this comparison. The last commit that has both servers, and the script that compared them, is `bbc5c05`.
+
 Machine: MacBook Air M1, 8 GB, macOS 27.3. Bun 1.5.0, Rust stable, 27 December 2026. Command: `bun bench/run.ts --server both`.
 
 ## Experiments
@@ -20,7 +22,9 @@ Machine: MacBook Air M1, 8 GB, macOS 27.3. Bun 1.5.0, Rust stable, 27 December 2
 - Not measured: Linux, and the real traffic of the hosted service.
 - Lines of code, without blank lines, comments and tests: 8,419 in TypeScript, 7,534 in Rust. The Rust number includes HTTP, WebSocket, MessagePack and matchmaking, which the TypeScript server takes from 110 packages.
 
-## How sure is the parity
+## How sure was the parity
+
+Checked before the TypeScript server was removed:
 
 - Engine: 546,000 steps of random games and 320,000 random requests, the latter with 3.7 million compared snapshots, without a difference.
 - Wire: 30 tests that hold for both servers. Browser: all 21 end-to-end tests of the web client against the Rust server.

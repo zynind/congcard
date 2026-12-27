@@ -1,0 +1,19 @@
+{
+  "name": "congcard-server",
+  "version": "1.1.1",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "cargo run --locked -j 4",
+    "start": "target/release/congcard-server",
+    "build": "cargo build --release --locked -j 4",
+    "test": "cargo test --locked -j 4",
+    "test:wire": "bun test ./tests/wire.test.ts",
+    "bench": "bun bench/run.ts"
+  },
+  "devDependencies": {
+    "@colyseus/sdk": "^0.18.10",
+    "@congcard/shared": "*",
+    "msgpackr": "^1.11.5"
+  }
+}

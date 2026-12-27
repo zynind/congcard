@@ -13,22 +13,19 @@
     "apps/*"
   ],
   "scripts": {
-    "dev:server": "bun --cwd apps/server run dev",
+    "dev:server": "bun --cwd apps/server-rs run dev",
     "dev:web": "bun --cwd apps/web run dev",
-    "start:server": "bun --cwd apps/server run start",
+    "start:server": "bun --cwd apps/server-rs run start",
     "start:web": "bun --cwd apps/web run start",
-    "build": "bun --cwd apps/server run build && bun --cwd apps/web run build",
-    "build:server": "bun --cwd apps/server run build",
+    "build": "bun run build:server && bun run build:web",
+    "build:server": "bun --cwd apps/server-rs run build",
     "build:web": "bun --cwd apps/web run build",
-    "typecheck": "bun --cwd packages/shared run typecheck && bun --cwd apps/server run typecheck && bun --cwd apps/web run typecheck",
-    "test": "bun --cwd apps/server run test && bun --cwd apps/web run test",
-    "test:server": "bun --cwd apps/server run test",
+    "typecheck": "bun --cwd packages/shared run typecheck && bun --cwd apps/web run typecheck",
+    "test": "bun run test:server && bun run test:web",
+    "test:server": "bun --cwd apps/server-rs run test",
+    "test:server:wire": "bun --cwd apps/server-rs run test:wire",
     "test:web": "bun --cwd apps/web run test",
-    "test:e2e": "bun --cwd apps/web run test:e2e",
-    "build:server:rs": "cargo build --release --locked -j 4 --manifest-path apps/server-rs/Cargo.toml --bin congcard-server",
-    "start:server:rs": "cd apps/server && ../server-rs/target/release/congcard-server",
-    "test:server:rs": "cargo test --locked -j 4 --manifest-path apps/server-rs/Cargo.toml",
-    "parity:server:rs": "cargo build --release --locked -j 4 --manifest-path apps/server-rs/Cargo.toml --example oracle --features replay && bun test --preload ./apps/server-rs/parity/preload.ts ./apps/server/test/simulation.test.ts && bun test --preload ./apps/server-rs/parity/preload.ts ./apps/server-rs/parity/fuzz.test.ts"
+    "test:e2e": "bun --cwd apps/web run test:e2e"
   },
   "overrides": {
     "postcss": "^8.5.15",

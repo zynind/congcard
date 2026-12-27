@@ -173,7 +173,7 @@ pub fn points(mode: Mode, value: Val) -> Points {
     }
 }
 
-#[cfg(all(test, not(feature = "replay")))]
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::HashSet;

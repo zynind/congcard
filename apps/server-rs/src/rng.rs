@@ -1,123 +1,78 @@
 //! Randomness for shuffles, ids and tokens: a small pool filled by the operating system.
 
-#[cfg(not(feature = "replay"))]
-mod source {
-    use std::cell::RefCell;
+use std::cell::RefCell;
 
-    const POOL: usize = 2048;
+const POOL: usize = 2048;
 
-    struct Pool {
-        bytes: [u8; POOL],
-        used: usize,
+struct Pool {
+    bytes: [u8; POOL],
+    used: usize,
+}
+
+thread_local! {
+    static STATE: RefCell<Pool> = const { RefCell::new(Pool { bytes: [0; POOL], used: POOL }) };
+}
+
+#[cfg(test)]
+thread_local!(static SEED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+
+#[cfg(not(test))]
+fn refill(bytes: &mut [u8]) {
+    getrandom::fill(bytes).expect("the operating system provides randomness");
+}
+
+/// Tests play the same game again: SplitMix64 from a seed.
+#[cfg(test)]
+fn refill(bytes: &mut [u8]) {
+    for chunk in bytes.as_chunks_mut::<8>().0 {
+        let state = SEED.get().wrapping_add(0x9e37_79b9_7f4a_7c15);
+        SEED.set(state);
+        let mixed = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let mixed = (mixed ^ mixed >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+        *chunk = (mixed ^ mixed >> 31).to_le_bytes();
     }
+}
 
-    thread_local! {
-        static STATE: RefCell<Pool> = const { RefCell::new(Pool { bytes: [0; POOL], used: POOL }) };
-    }
+#[cfg(test)]
+pub fn seed(seed: u64) {
+    SEED.set(seed);
+    STATE.with_borrow_mut(|pool| pool.used = POOL);
+}
 
-    #[cfg(test)]
-    thread_local!(static SEED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
-
-    #[cfg(not(test))]
-    fn refill(bytes: &mut [u8]) {
-        getrandom::fill(bytes).expect("the operating system provides randomness");
-    }
-
-    /// Tests play the same game again: SplitMix64 from a seed.
-    #[cfg(test)]
-    fn refill(bytes: &mut [u8]) {
-        for chunk in bytes.as_chunks_mut::<8>().0 {
-            let state = SEED.get().wrapping_add(0x9e37_79b9_7f4a_7c15);
-            SEED.set(state);
-            let mixed = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-            let mixed = (mixed ^ mixed >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
-            *chunk = (mixed ^ mixed >> 31).to_le_bytes();
+fn take<const N: usize>() -> [u8; N] {
+    STATE.with_borrow_mut(|pool| {
+        if pool.used + N > POOL {
+            refill(&mut pool.bytes);
+            pool.used = 0;
         }
-    }
-
-    #[cfg(test)]
-    pub fn seed(seed: u64) {
-        SEED.set(seed);
-        STATE.with_borrow_mut(|pool| pool.used = POOL);
-    }
-
-    fn take<const N: usize>() -> [u8; N] {
-        STATE.with_borrow_mut(|pool| {
-            if pool.used + N > POOL {
-                refill(&mut pool.bytes);
-                pool.used = 0;
-            }
-            let mut out = [0; N];
-            let taken = &mut pool.bytes[pool.used..pool.used + N];
-            out.copy_from_slice(taken);
-            // Used tokens and card ids must not linger in memory.
-            taken.fill(0);
-            pool.used += N;
-            out
-        })
-    }
-
-    pub fn shuffle_u32() -> u32 {
-        u32::from_le_bytes(take())
-    }
-    pub fn card_id() -> [u8; 12] {
-        take()
-    }
-    pub fn token() -> [u8; 24] {
-        take()
-    }
-    pub fn bot_id() -> [u8; 8] {
-        take()
-    }
-    pub fn session_id() -> [u8; 9] {
-        take()
-    }
-    pub fn unit() -> f64 {
-        (u64::from_le_bytes(take()) >> 11) as f64 / (1u64 << 53) as f64
-    }
+        let mut out = [0; N];
+        let taken = &mut pool.bytes[pool.used..pool.used + N];
+        out.copy_from_slice(taken);
+        // Used tokens and card ids must not linger in memory.
+        taken.fill(0);
+        pool.used += N;
+        out
+    })
 }
 
-/// Hands out what another engine recorded, one stream per purpose.
-#[cfg(feature = "replay")]
-mod source {
-    use std::cell::RefCell;
-    use std::collections::VecDeque;
-
-    thread_local! {
-        static STREAMS: RefCell<[VecDeque<u8>; 5]> = const { RefCell::new([const { VecDeque::new() }; 5]) };
-    }
-
-    pub fn feed(stream: usize, bytes: &[u8]) {
-        STREAMS.with_borrow_mut(|streams| streams[stream].extend(bytes));
-    }
-
-    fn take<const N: usize>(stream: usize) -> [u8; N] {
-        STREAMS.with_borrow_mut(|streams| {
-            std::array::from_fn(|_| streams[stream].pop_front().expect("the other engine used less randomness"))
-        })
-    }
-
-    pub fn shuffle_u32() -> u32 {
-        u32::from_le_bytes(take(0))
-    }
-    pub fn card_id() -> [u8; 12] {
-        take(1)
-    }
-    pub fn token() -> [u8; 24] {
-        take(2)
-    }
-    pub fn bot_id() -> [u8; 8] {
-        take(3)
-    }
-    pub fn session_id() -> [u8; 9] {
-        [0; 9]
-    }
-    pub fn unit() -> f64 {
-        f64::from_le_bytes(take(4))
-    }
+pub fn shuffle_u32() -> u32 {
+    u32::from_le_bytes(take())
 }
-
-pub use source::*;
+pub fn card_id() -> [u8; 12] {
+    take()
+}
+pub fn token() -> [u8; 24] {
+    take()
+}
+pub fn bot_id() -> [u8; 8] {
+    take()
+}
+pub fn session_id() -> [u8; 9] {
+    take()
+}
+pub fn unit() -> f64 {
+    (u64::from_le_bytes(take()) >> 11) as f64 / (1u64 << 53) as f64
+}
 
 pub fn pick<T: Copy>(items: &[T]) -> T {
     items[(unit() * items.len() as f64) as usize]
@@ -138,7 +93,7 @@ pub fn shuffle<T>(items: &mut [T]) {
     }
 }
 
-#[cfg(all(test, not(feature = "replay")))]
+#[cfg(test)]
 mod tests {
     #[test]
     fn a_shuffle_keeps_every_item_and_reaches_every_position() {

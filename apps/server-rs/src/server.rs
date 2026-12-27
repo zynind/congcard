@@ -278,7 +278,7 @@ impl Server {
     /// Tells the room that a connection is over.
     fn detach(&mut self, key: usize, on_purpose: bool) {
         if let Some(conn) = self.cx.net.conns.get(key)
-            && let Kind::Seat(room, _) = conn.kind
+            && let Kind::Seat(room) = conn.kind
         {
             self.in_room(room, |room, cx| room.disconnect(cx, key, on_purpose));
         }
@@ -327,7 +327,7 @@ impl Server {
             }
             let size = match conn.kind {
                 Kind::Http => self.request(key, &bytes[used..]),
-                Kind::Seat(..) | Kind::Probe => self.frame(key, &mut bytes[used..]),
+                Kind::Seat(_) | Kind::Probe => self.frame(key, &mut bytes[used..]),
                 Kind::Closing => bytes.len(),
             };
             if size == 0 {
@@ -387,7 +387,7 @@ impl Server {
 
     fn message(&mut self, key: usize, bytes: &[u8]) {
         match self.cx.net.conns[key].kind {
-            Kind::Seat(room, _) => drop(self.in_room(room, |room, cx| room.receive(cx, key, bytes))),
+            Kind::Seat(room) => drop(self.in_room(room, |room, cx| room.receive(cx, key, bytes))),
             _ => self.cx.net.send_with(key, |message| message.byte(protocol::PING)),
         }
     }
@@ -417,7 +417,7 @@ impl Server {
             return;
         }
         let (room, session) = (Id::new(room.unwrap_or("")), Id::new(session.unwrap_or("")));
-        conn.kind = Kind::Seat(room, session);
+        conn.kind = Kind::Seat(room);
         let result = self.in_room(room, |room, cx| room.connect(cx, key, session, token));
         let refusal = match result {
             Some(Ok(())) => return,

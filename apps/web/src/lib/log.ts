@@ -1,5 +1,5 @@
 // The server writes actionLog messages in English from a small, known set of
-// templates (apps/server/src/engine/game.ts). We translate them client-side by
+// templates (apps/server-rs/src/engine). We translate them client-side by
 // O(1) exact/last-char dispatch so the log follows the UI locale without protocol changes.
 
 export type Translate = (key: string, values?: Record<string, string | number>) => string;

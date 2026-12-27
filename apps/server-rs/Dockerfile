@@ -6,8 +6,8 @@ ENV RUSTFLAGS="-C target-feature=+crt-static"
 
 # Dependencies only. This layer is reused until Cargo.toml or Cargo.lock changes.
 COPY Cargo.toml Cargo.lock ./
-RUN mkdir src parity \
-    && touch src/lib.rs parity/oracle.rs \
+RUN mkdir src \
+    && touch src/lib.rs \
     && echo 'fn main() {}' > src/main.rs \
     && cargo build --release --locked -j 4
 

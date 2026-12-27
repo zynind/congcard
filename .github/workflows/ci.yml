@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  verify:
+  web:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -21,11 +21,11 @@ jobs:
           node-version: 24.17.0
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
-      - run: bun run test
-      - run: bun run build
+      - run: bun run test:web
+      - run: bun run build:web
       - run: bun audit
 
-  server-rs:
+  server:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,22 +40,15 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: cargo fmt --check
         working-directory: apps/server-rs
-      - run: cargo clippy --locked -j 4 --all-targets --all-features -- -D warnings
+      - run: cargo clippy --locked -j 4 --all-targets -- -D warnings
         working-directory: apps/server-rs
-      - run: bun run test:server:rs
-      - run: bun run build:server:rs
-      - run: bun run parity:server:rs
+      - run: bun run test:server
         env:
-          FUZZ_ROOMS: 60
+          SIM_ROUNDS: 1000
       - run: bun run build:server
-      - run: bun test ./apps/server-rs/parity/wire.test.ts
-        env:
-          SERVER: rust
-      - run: bun test ./apps/server-rs/parity/wire.test.ts
-        env:
-          SERVER: ts
+      - run: bun run test:server:wire
 
-  image-rs:
+  image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

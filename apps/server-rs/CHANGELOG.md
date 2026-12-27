@@ -13,11 +13,11 @@ The protocol changed. Release the backend and the frontend together.
 - 2v2 teams (`teamsEnabled`) for Standard, 0-7, and Flip, with alternating seats and shared round scores.
 - Teams can be dropped between rounds with `room.updateSettings { teamsEnabled: false }` when a player is gone; all other settings stay locked.
 - `chat.emote` as a light broadcast with a cooldown; it no longer writes to the action log.
-- Seeded random-round simulation (`test/simulation.test.ts`, `SIM_SEED`, `SIM_ROUNDS`, `SIM_ROUND`).
-- The same server in Rust (`apps/server-rs`), wire compatible and with its own image. This server stays the reference and the rollback; the known differences are in `apps/server-rs/README.md`.
+- Seeded random rounds in the tests (`SIM_SEED`, `SIM_ROUNDS`, `SIM_ROUND`).
 
 ### Changed
 
+- The server is written in Rust and replaces the one in TypeScript, with the same protocol, port, health check, and environment variables. The last commit with both is `bbc5c05`.
 - One and Catch are ordered by when they were pressed, not by when they arrived: half of each player's ping is taken off, and a claim waits until an earlier press could still come in. A catch no longer beats a One call that was pressed first.
 - A draw card can no longer be stacked, batched, or jumped in when the penalty would reach the player who already played their last card.
 - Patched versions of zod, ws, nanoid, body-parser, qs, and proxy-addr.

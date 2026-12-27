@@ -1,6 +1,6 @@
 /**
  * What clients observe, checked from the outside with the real SDK and with raw sockets.
- * The same tests run against both servers: SERVER=ts or SERVER=rust (default, needs a release build).
+ * Needs a release build of the server, or BINARY with the path of another one.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -25,10 +25,7 @@ import {
 } from "@congcard/shared/protocol";
 import { pack, unpackMultiple } from "msgpackr";
 
-const SERVER = process.env.SERVER ?? "rust";
-if (SERVER !== "ts" && SERVER !== "rust") throw new Error("SERVER must be ts or rust");
 const BINARY = process.env.BINARY ?? resolve(import.meta.dir, "../target/release/congcard-server");
-const TS_SERVER = resolve(import.meta.dir, "../../server");
 const PLAY_MS = Number(process.env.PLAY_MS ?? 25_000);
 
 const ORIGIN = "http://localhost:3000";
@@ -51,13 +48,13 @@ setDefaultTimeout(60_000);
 let port = 0;
 let server: ReturnType<typeof startServer>;
 let output = "";
-const emptyDir = SERVER === "rust" ? mkdtempSync(join(tmpdir(), "congcard-wire-")) : undefined;
+/** Without a .env file. */
+const emptyDir = mkdtempSync(join(tmpdir(), "congcard-wire-"));
 
 function startServer() {
-  if (SERVER === "rust" && !existsSync(BINARY)) throw new Error(`${BINARY} is missing; run cargo build --release`);
-  return Bun.spawn(SERVER === "ts" ? [process.execPath, "dist/index.js"] : [BINARY], {
-    cwd: emptyDir ?? TS_SERVER,
-    // Everything is spelled out, because the TypeScript server also reads apps/server/.env.
+  if (!existsSync(BINARY)) throw new Error(`${BINARY} is missing; run bun run build:server`);
+  return Bun.spawn([BINARY], {
+    cwd: emptyDir,
     env: {
       PATH: process.env.PATH ?? "",
       HOME: process.env.HOME ?? "",
@@ -505,7 +502,7 @@ afterEach(async () => {
 afterAll(async () => {
   server?.kill("SIGKILL");
   await server?.exited;
-  if (emptyDir) rmSync(emptyDir, { recursive: true, force: true });
+  rmSync(emptyDir, { recursive: true, force: true });
 });
 
 const REFUSED_ORIGIN = { code: "origin_not_allowed", message: "Origin is not allowed." };
@@ -1264,8 +1261,6 @@ describe("shutdown", () => {
     server.kill("SIGTERM");
     expect(await server.exited).toBe(0);
     await until(() => people.every((player) => player.closed !== undefined), "the clients are closed");
-    // Two handlers of the TypeScript server get in each other's way: it exits before the close frames are sent.
-    const code = SERVER === "ts" ? 1006 : 4001;
-    expect(people.map((player) => player.closed)).toEqual([code, code]);
+    expect(people.map((player) => player.closed)).toEqual([4001, 4001]);
   });
 });

@@ -377,6 +377,15 @@ fn time_skip_plays_for_everybody_else() {
 }
 
 #[test]
+fn time_skip_plays_only_cards_that_fit() {
+    let mut t = chaos_table("timeskip r9 | r3 g4 | b1 r5 | b8 g9", "");
+    t.ok("a plays timeskip");
+    t.settle();
+    assert_eq!([t.hand("b"), t.hand("c"), t.hand("d")], ["g4", "b1", "b8 g9 y9"]);
+    assert_eq!((t.pile_top().as_str(), t.active_color, t.turn().as_str()), ("r5", Some(Color::Red), "a"));
+}
+
+#[test]
 fn the_turn_passes_a_player_who_finished_with_time_skip() {
     let mut t = chaos_table("timeskip | wild | wild", "target=lastStand");
     t.ok("a plays timeskip");

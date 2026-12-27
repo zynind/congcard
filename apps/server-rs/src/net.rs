@@ -19,8 +19,8 @@ const PROBE_MS: i64 = 1_000;
 
 pub enum Kind {
     Http,
-    /// A place in a room: the room and the session.
-    Seat(Id, Id),
+    /// A place in this room.
+    Seat(Id),
     /// Measures latency without joining a room.
     Probe,
     /// Closed by this side.
@@ -222,8 +222,8 @@ impl Net {
                 Kind::Probe if silence >= PROBE_MS => self.close(key, close::NORMAL, now),
                 Kind::Http if silence >= HTTP_IDLE_MS => self.fail(key),
                 Kind::Closing if silence >= CLOSE_MS => self.fail(key),
-                Kind::Seat(..) if silence >= SOCKET_IDLE_MS => self.fail(key),
-                Kind::Seat(..) => {
+                Kind::Seat(_) if silence >= SOCKET_IDLE_MS => self.fail(key),
+                Kind::Seat(_) => {
                     let ask = silence >= PING_AFTER_MS;
                     let has_asked = std::mem::replace(&mut conn.pinged, ask);
                     if ask && !has_asked {
