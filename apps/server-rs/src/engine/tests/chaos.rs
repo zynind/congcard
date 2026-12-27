@@ -409,6 +409,17 @@ fn a_kick_during_an_effect_does_not_stop_the_table() {
     assert!(t.chaos.is_none() && t.turn_deadline.is_some());
     assert_eq!(t.turn(), "b");
 
+    // During a Nuke somebody has the turn already, and their time runs on.
+    let mut t = chaos_table("g1 g2 | nuke r9 | b7 g8", "");
+    t.current_seat = 1;
+    t.ok("b plays nuke");
+    t.step();
+    let deadline = t.turn_deadline;
+    t.wait(5_000);
+    t.ok("a kicks b");
+    assert!(t.chaos.is_none() && deadline.is_some());
+    assert_eq!((t.turn().as_str(), t.turn_deadline), ("c", deadline));
+
     let mut t = chaos_table("timeskip r1 | g1 g2 | b1 b2", "");
     t.ok("a plays timeskip; a kicks b");
     t.settle();

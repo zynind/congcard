@@ -168,6 +168,17 @@ fn the_first_press_wins_whatever_the_ping() {
 }
 
 #[test]
+fn of_two_equal_presses_the_first_to_arrive_counts() {
+    for (first, second) in [("b", "c"), ("c", "b")] {
+        let mut t = race_table(&[300, 20, 20]);
+        t.now += 500;
+        t.ok(&format!("{first} catches a; {second} catches a"));
+        t.step();
+        expect(&t.event("catch"), &format!("actorId={first}"));
+    }
+}
+
+#[test]
 fn a_window_waits_for_a_slow_owner() {
     assert!(race_table(&[400, 10]).now - START >= 300);
 }

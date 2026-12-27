@@ -59,9 +59,9 @@ impl Round {
         let input = random_input(Mode::ALL[index % Mode::ALL.len()], players);
         let mut t = room(players, input, chance(0.5));
         t.clients.samples = true;
-        for index in 0..players {
-            t.players[index].ping = (unit() * 300.0) as i64;
-            t.players[index].ready = true;
+        for player in &mut t.players {
+            player.ping = (unit() * 300.0) as i64;
+            player.ready = true;
         }
         let has_trouble = chance(0.35);
         Self { t, size: 0, log_seq: 0, steps: 0, sessions: 0, has_trouble, moves: Vec::new() }

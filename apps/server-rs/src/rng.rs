@@ -15,36 +15,30 @@ mod source {
         static STATE: RefCell<Pool> = const { RefCell::new(Pool { bytes: [0; POOL], used: POOL }) };
     }
 
+    #[cfg(test)]
+    thread_local!(static SEED: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
+
     #[cfg(not(test))]
     fn refill(bytes: &mut [u8]) {
         getrandom::fill(bytes).expect("the operating system provides randomness");
     }
 
+    /// Tests play the same game again: SplitMix64 from a seed.
     #[cfg(test)]
-    pub use seeded::{refill, seed};
+    fn refill(bytes: &mut [u8]) {
+        for chunk in bytes.as_chunks_mut::<8>().0 {
+            let state = SEED.get().wrapping_add(0x9e37_79b9_7f4a_7c15);
+            SEED.set(state);
+            let mixed = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+            let mixed = (mixed ^ mixed >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
+            *chunk = (mixed ^ mixed >> 31).to_le_bytes();
+        }
+    }
 
-    /// Lets a test play the same game again.
     #[cfg(test)]
-    mod seeded {
-        use std::cell::Cell;
-
-        thread_local!(static SEED: Cell<u64> = const { Cell::new(0) });
-
-        pub fn seed(seed: u64) {
-            SEED.set(seed);
-            super::STATE.with_borrow_mut(|pool| pool.used = super::POOL);
-        }
-
-        /// SplitMix64.
-        pub fn refill(bytes: &mut [u8]) {
-            for chunk in bytes.as_chunks_mut::<8>().0 {
-                let state = SEED.get().wrapping_add(0x9e37_79b9_7f4a_7c15);
-                SEED.set(state);
-                let mixed = (state ^ state >> 30).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-                let mixed = (mixed ^ mixed >> 27).wrapping_mul(0x94d0_49bb_1331_11eb);
-                *chunk = (mixed ^ mixed >> 31).to_le_bytes();
-            }
-        }
+    pub fn seed(seed: u64) {
+        SEED.set(seed);
+        STATE.with_borrow_mut(|pool| pool.used = POOL);
     }
 
     fn take<const N: usize>() -> [u8; N] {
