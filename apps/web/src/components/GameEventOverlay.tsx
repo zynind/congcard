@@ -12,6 +12,7 @@ import { CHAOS_BUST_VFX_MS, type UiEvent } from "@/lib/events";
 import { selectBoardSnapshot, useRoomStore } from "@/lib/store";
 import { useTable3dActive } from "@/lib/table3d/registry";
 import { useNowAt } from "@/lib/useNow";
+import { ChaosEnergyField, TimeWarp } from "./ChaosEnergyField";
 import { useGraphicsPreset } from "./AnimationProvider";
 import { CardView } from "./CardView";
 
@@ -276,6 +277,14 @@ function ChaosCinematic({ event, onDone, preset }: { event: ChaosUiEvent; onDone
       (event.kind === "nuke" && event.phase === "detonating"));
   useEventDismissTimer(event, onDone);
 
+  const palette = CHAOS_FIELD_PALETTE[event.kind];
+  const fieldLook = palette && {
+    palette,
+    duration: Math.max(1.2, eventToastDurationMs(event) / 1000),
+    sparks: CHAOS_SPARKS.slice(0, preset.particleCount).map(([, , rotate], index) => rotate + index * 37),
+    spinning: event.kind === "timeskip"
+  };
+
   const shakeDelay = event.kind === "flashbang" ? 0.3 : event.kind === "peek" ? 0.5 : 0.12;
 
   return (
@@ -308,7 +317,7 @@ function ChaosCinematic({ event, onDone, preset }: { event: ChaosUiEvent; onDone
           transition={{ duration: reduceMotion ? 0.1 : eventToastDurationMs(event) / 1000, ease: "easeOut" }}
         />
       ) : null}
-      {!isChoice && !reduceMotion ? <ChaosEnergyField event={event} preset={preset} /> : null}
+      {!isChoice && !reduceMotion && fieldLook ? <ChaosEnergyField look={fieldLook} /> : null}
       <EventVfx event={event} reduceMotion={Boolean(reduceMotion)} preset={preset} />
       <ChaosTextLanes event={event} reduceMotion={Boolean(reduceMotion)} />
     </motion.div>
@@ -1097,66 +1106,6 @@ function anchorBeamStyle(fromKey: string, toKey: string): CSSProperties | undefi
   };
 }
 
-function ChaosEnergyField({ event, preset }: { event: ChaosUiEvent; preset: AnimationPreset }) {
-  const palette = CHAOS_FIELD_PALETTE[event.kind];
-  if (!palette) return null;
-  const [hot, energy, deep] = palette;
-  const duration = Math.max(1.2, eventToastDurationMs(event) / 1000);
-  const particles = Math.min(CHAOS_SPARKS.length, preset.particleCount);
-
-  return (
-    <div data-testid="chaos-energy-field" className="absolute inset-0 z-[1] overflow-hidden" aria-hidden="true">
-      <motion.div
-        className="absolute inset-0"
-        style={{ background: `radial-gradient(circle at center, ${energy}2e 0 18%, transparent 48%), radial-gradient(ellipse at center, transparent 34%, ${deep}c9 88%)` }}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: [0, 0.88, 0.52, 0.78, 0] }}
-        transition={{ duration, times: [0, 0.12, 0.48, 0.82, 1], ease: "easeInOut" }}
-      />
-      <motion.div
-        className="absolute left-1/2 top-1/2 h-[220vmax] w-[220vmax] -translate-x-1/2 -translate-y-1/2 rounded-full"
-        style={{
-          background: `conic-gradient(from 0deg, transparent, ${energy}2b, transparent 18%, ${hot}25 28%, transparent 42%, ${energy}35 58%, transparent 72%, ${hot}22 84%, transparent)`,
-          maskImage: "radial-gradient(circle, transparent 0 17%, black 42%, transparent 76%)"
-        }}
-        initial={{ opacity: 0, rotate: -22, scale: 0.78 }}
-        animate={{ opacity: [0, 0.92, 0.46, 0], rotate: [event.kind === "timeskip" ? -120 : -22, event.kind === "timeskip" ? 520 : 210], scale: [0.78, 1.08, 1.24] }}
-        transition={{ duration, ease: event.kind === "timeskip" ? "linear" : "easeOut" }}
-      />
-      {[0, 1, 2].map((index) => (
-        <motion.div
-          key={index}
-          className="absolute left-1/2 top-1/2 h-[min(70vmax,760px)] w-[min(70vmax,760px)] -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px]"
-          style={{ borderColor: index === 1 ? `${hot}8f` : `${energy}76`, boxShadow: `0 0 ${26 + index * 16}px ${energy}38` }}
-          initial={{ opacity: 0, scale: 0.16 }}
-          animate={{ opacity: [0, 0.84, 0], scale: [0.16, 1.02 + index * 0.32, 1.62 + index * 0.42], rotate: index % 2 === 0 ? 120 : -120 }}
-          transition={{ duration: Math.min(duration, 2.2), delay: 0.18 + index * 0.16, times: [0, 0.2, 1], ease: "easeOut" }}
-        />
-      ))}
-      {CHAOS_SPARKS.slice(0, particles).map(([, , rotate], index) => (
-        <motion.div
-          key={index}
-          className="absolute left-1/2 top-1/2 h-[3px] w-[min(47vmax,560px)] origin-left"
-          style={{
-            rotate: `${rotate + index * 37}deg`,
-            background: `linear-gradient(90deg, ${hot}, ${energy}99 34%, transparent 88%)`,
-            boxShadow: `0 0 16px ${energy}99`
-          }}
-          initial={{ opacity: 0, scaleX: 0.05 }}
-          animate={{ opacity: [0, 0.9, 0.2, 0], scaleX: [0.05, 1.18, 0.72, 1.36] }}
-          transition={{ duration: Math.min(duration, 1.75), delay: 0.3 + index * 0.045, ease: "easeOut" }}
-        />
-      ))}
-      <motion.div
-        className="absolute inset-0 mix-blend-screen"
-        style={{ background: `repeating-linear-gradient(0deg, transparent 0 7px, ${hot}12 8px)` }}
-        animate={{ y: ["-2%", "2%"], opacity: [0, 0.55, 0.18, 0] }}
-        transition={{ duration, ease: "linear" }}
-      />
-    </div>
-  );
-}
-
 // Isolates snapshot subscription to active Peek reveals only.
 function PeekRevealConnector({ reduceMotion }: { reduceMotion?: boolean }) {
   const snapshot = useRoomStore(selectBoardSnapshot);
@@ -1426,14 +1375,7 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
     return (
       <div className="absolute inset-0 z-[1] grid place-items-center" aria-hidden="true">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(33,92,88,0.2),rgba(7,10,23,0.94)_78%)]" />
-        <div className="absolute inset-0 grid place-items-center overflow-hidden">
-          <motion.div
-            data-testid="timeskip-overscan"
-            className="h-[260vmax] w-[260vmax] shrink-0 rounded-full bg-[conic-gradient(from_0deg_at_center,rgba(255,241,142,0.3),rgba(35,220,210,0.24),rgba(14,18,35,0.92),rgba(255,90,196,0.16),rgba(255,241,142,0.3))] shadow-[inset_0_0_22vmax_rgba(0,0,0,0.48),0_0_18vmax_rgba(69,238,224,0.2)]"
-            animate={{ rotate: autoplay ? [0, 80] : [0, 260], opacity: [0, 0.82, 0.5, 0] }}
-            transition={{ duration: Math.max(1.4, dur), ease: autoplay ? "linear" : "easeInOut" }}
-          />
-        </div>
+        <TimeWarp duration={Math.max(1.4, dur)} autoplay={autoplay} />
         {autoplay ? targets.map((playerId, index) => <SeatPulse key={playerId} playerId={playerId} index={index} delay={index} label="WARP" />) : null}
         {returning && event.actorId ? <SeatPulse playerId={event.actorId} index={0} delay={0.08} label="RETURN" /> : null}
         {!autoplay && !returning ? (
