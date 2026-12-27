@@ -1,0 +1,42 @@
+[package]
+name = "congcard-server"
+version = "1.1.1"
+edition = "2024"
+publish = false
+description = "Authoritative CongCard game server speaking the Colyseus 0.18 wire protocol."
+
+[lib]
+name = "congcard"
+path = "src/lib.rs"
+
+[[bin]]
+name = "congcard-server"
+path = "src/main.rs"
+
+# Lets parity/ drive this engine next to the TypeScript one.
+[[example]]
+name = "oracle"
+path = "parity/oracle.rs"
+crate-type = ["cdylib"]
+required-features = ["replay"]
+
+[features]
+# Takes randomness from a recording instead of the operating system.
+replay = []
+
+[dependencies]
+getrandom = "0.3"
+httparse = "1"
+libc = "0.2"
+mio = { version = "1", features = ["net", "os-poll"] }
+sha1_smol = "1"
+signal-hook = { version = "0.3", default-features = false }
+slab = "0.4"
+unicode-normalization = "0.1"
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
