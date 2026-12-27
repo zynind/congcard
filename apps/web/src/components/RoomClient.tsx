@@ -349,7 +349,7 @@ export function RoomClient({ code }: RoomClientProps) {
       ) : null}
       <header className={`room-header mb-3 ${snapshot && snapshot.phase !== "lobby" ? "is-playing" : ""}`}>
         <div className="room-title-row">
-          <img src="/icon.svg" alt="" className="h-11 w-11 rounded-xl" />
+          <img src="/icon.svg" alt="" className="h-11 w-11" />
           <div className="min-w-0">
             <p className="display text-sm font-black uppercase tracking-[0.18em] text-[var(--gold)]">{t("common.appName")}</p>
             <h1 className="display text-2xl font-black leading-tight">{t("room.title", { code })}</h1>
