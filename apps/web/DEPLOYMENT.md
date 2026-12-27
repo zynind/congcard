@@ -1,29 +1,8 @@
 # Deployment Guide
 
-## Railway Backend
+## Server Rust
 
-Create a Railway service from the `congcard-be` repository root.
-
-Recommended environment variables:
-
-```bash
-NODE_ENV=production
-PORT=2567
-CORS_ORIGINS=https://your-vercel-domain.vercel.app
-MAX_ROOMS=100
-TURN_TIMEOUT_DEFAULT=30
-RECONNECT_GRACE_SEC=60
-LOG_LEVEL=info
-RANDOMIZE_FLIP_PAIRS=1
-```
-
-Use Railway's generated domain first. After the backend is live, copy the `https://...up.railway.app` domain and use it for the frontend variables below. WebSocket traffic uses the same host with `wss://`.
-
-Health check path:
-
-```text
-/healthz
-```
+Railway menggunakan direktori `apps/server-rs` dari monorepo ini. Ikuti [panduan deployment server](../../DEPLOYMENT.md#railway-backend-appsserver-rs) untuk mengatur Dockerfile, pemeriksaan `/healthz`, dan `CORS_ORIGINS`.
 
 ## Frontend
 

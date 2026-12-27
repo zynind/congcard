@@ -13,12 +13,16 @@
 [![Enam pemain mengelilingi meja 3D CongCard. Klik gambar untuk melihat video permainan.](docs/congcard.jpg)](docs/congcard.mp4)
 
 <p align="center">
-  <a href="docs/congcard.mp4"><strong>Tonton cuplikan permainan (16 detik)</strong></a> ·
+  <a href="docs/congcard.mp4"><strong>Tonton cuplikan versi sebelumnya (16 detik)</strong></a> ·
   <a href="#jalankan-di-komputer-anda">Jalankan secara lokal</a> ·
   <a href="DEPLOYMENT.md">Panduan deployment</a>
 </p>
 
 ## Pilih mode permainan
+
+Pemilik ruang dapat memilih kartu mode atau menekan **Acak mode**. Setiap pemain dapat menekan **Aturan** untuk membalik kartu tanpa mengubah pilihan ruang.
+
+![Empat kartu mode dan daftar pemain di lobi CongCard](docs/lobi.jpg)
 
 | Mode | Cara bermain |
 | --- | --- |
@@ -27,11 +31,11 @@
 | **Flip** | Kartu Flip membalik semua kartu ke sisi terang atau gelap. Perhatikan sisi yang terlihat sebelum menentukan langkah. |
 | **Chaos** | Kartu khusus dapat mengacak kartu semua pemain, mengubah giliran, atau memaksa lawan mengambil kartu tambahan. |
 
-Meja 3D menggunakan Three.js, material PBR, dan pencahayaan HDRI. Pada perangkat tanpa WebGL, permainan beralih ke tampilan 2D. Pemain juga dapat memilih kualitas grafis rendah.
+Meja 3D menggunakan Three.js, material PBR, dan pencahayaan HDRI. Sorotan pada lis kuningan mengikuti arah giliran. Meja Standard berwarna hijau, 0–7 berwarna biru, dan Chaos berwarna merah. Meja Flip berubah mengikuti sisi kartu. Pada perangkat tanpa WebGL, permainan beralih ke tampilan 2D. Pemain juga dapat memilih kualitas grafis rendah.
 
 ## Jalankan di komputer Anda
 
-Gunakan Bun 1.5.0 atau lebih baru, Node.js 24.17.0 atau lebih baru, dan [Rust versi stabil](https://rustup.rs). Jalankan perintah berikut dari direktori utama proyek.
+Server Rust memakai API Unix. Di Windows, jalankan server melalui WSL dengan distribusi Linux. Gunakan Bun 1.5.0 atau lebih baru, Node.js 24.17.0 atau lebih baru, dan [Rust versi stabil](https://rustup.rs). Jalankan perintah berikut dari direktori utama proyek.
 
 ```bash
 bun install
@@ -44,7 +48,7 @@ Buka terminal kedua di direktori yang sama.
 bun run dev:web
 ```
 
-Buka [CongCard di localhost:3000](http://localhost:3000). Buat ruang di satu jendela dan gunakan kode ruang untuk bergabung dari jendela privat. Setelah pemain lain siap, pemilik ruang dapat memulai ronde.
+Buka [CongCard di localhost:3000](http://localhost:3000). Untuk bermain sendiri, buat ruang, pilih **Tambah bot**, lalu tekan **Mulai permainan**. Untuk bermain bersama teman, bagikan kode atau tautan ruang. Setelah pemain lain siap, pemilik ruang dapat memulai ronde.
 
 Server menggunakan port `2567`. Untuk mengubah konfigurasi, salin [contoh konfigurasi server](apps/server-rs/.env.example) ke `apps/server-rs/.env` dan [contoh konfigurasi web](apps/web/.env.example) ke `apps/web/.env.local`.
 

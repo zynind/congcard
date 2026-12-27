@@ -57,6 +57,17 @@ bun scripts/measure-bundle.mjs
 
 On the high graphics tier the board loads a three.js table after the first paint. The flat table stays in place on the low tier, with reduced motion, without hardware WebGL 2, after a lost context, or when frames are too slow. Avatars are static files; run `bun scripts/build-avatars.mjs` after changing their definitions. The pictures in `art/` become the WebP files in `public/` with `bun scripts/build-images.mjs`.
 
+### Aset Blender
+
+Jalankan perintah berikut dari `apps/web` untuk membuat ulang ilustrasi mode dan animasi halaman awal. Blender Cycles menghasilkan gambar, lalu FFmpeg menyusun klip tanpa audio. Gunakan direktori sementara yang kosong untuk `frames` dan hapus berkas PNG perantara setelah selesai.
+
+```bash
+blender -b -P art/table/modes.py
+node art/table/prints.mjs
+blender -b -P art/table/studio.py -- --turntable frames
+ffmpeg -framerate 24 -i frames/%03d.png -an -vf hqdn3d=1.5:1:3:2 -vcodec libx264 -preset slow -crf 23 -pix_fmt yuv420p -movflags +faststart public/table/deck.mp4
+```
+
 ## Performance
 
 What was tried to make the table smooth and use less memory, with measurements, is in [bench/RESULTS.md](bench/RESULTS.md).
