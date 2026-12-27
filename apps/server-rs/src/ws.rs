@@ -55,13 +55,16 @@ pub fn read_frame(input: &mut [u8]) -> Result<Option<Frame<'_>>, u16> {
     if first & 0x70 != 0 || second & 0x80 == 0 || !known || (is_control && (!is_last || second & 0x7f > 125)) {
         return Err(close::PROTOCOL_ERROR);
     }
-    let (len, start) = match second & 0x7f {
-        126 => match input.get(2..4) {
-            Some(bytes) => (bytes.iter().fold(0, |len, byte| len << 8 | usize::from(*byte)), 4),
-            None => return Ok(None),
-        },
-        127 => return Err(close::TOO_BIG),
-        len => (usize::from(len), 2),
+    let start = match second & 0x7f {
+        126 => 4,
+        127 => 10,
+        _ => 2,
+    };
+    let Some(long) = input.get(2..start) else { return Ok(None) };
+    let len = if long.is_empty() {
+        usize::from(second & 0x7f)
+    } else {
+        long.iter().fold(0, |len, byte| len << 8 | usize::from(*byte))
     };
     if len > MAX_MESSAGE {
         return Err(close::TOO_BIG);
@@ -181,9 +184,13 @@ mod tests {
         let mut frame = vec![first];
         match payload.len() {
             len @ 0..126 => frame.push(0x80 | len as u8),
-            len => {
+            len @ 126..=0xffff => {
                 frame.push(0x80 | 126);
                 frame.extend_from_slice(&(len as u16).to_be_bytes());
+            }
+            len => {
+                frame.push(0x80 | 127);
+                frame.extend_from_slice(&(len as u64).to_be_bytes());
             }
         }
         let mask = [1, 2, 3, 4];
@@ -194,7 +201,7 @@ mod tests {
 
     #[test]
     fn frames_are_read_once_they_are_complete() {
-        for payload in [&b""[..], b"hello", &[7; 126], &[9; 5_000]] {
+        for payload in [&b""[..], b"hello", &[7; 126], &[9; 5_000], &[1; MAX_MESSAGE]] {
             let mut bytes = masked(0x82, payload);
             for cut in [0, 1, 2, 5, bytes.len() - 1] {
                 assert!(read_frame(&mut bytes[..cut].to_vec()).is_ok_and(|frame| frame.is_none()));
@@ -215,7 +222,7 @@ mod tests {
         for mut bytes in [unmasked.to_vec(), fragmented_ping, unknown, reserved] {
             assert_eq!(read_frame(&mut bytes).err(), Some(close::PROTOCOL_ERROR));
         }
-        assert_eq!(read_frame(&mut [0x82, 0xff, 0, 0]).err(), Some(close::TOO_BIG));
+        assert_eq!(read_frame(&mut [0x82, 0xff, 0, 0, 0, 0, 0, 1, 0, 1]).err(), Some(close::TOO_BIG));
     }
 
     #[test]

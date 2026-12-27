@@ -286,6 +286,9 @@ impl Room {
         let kind = reader.value()?;
         let kind = kind.as_str()?;
         let body = if reader.rest.is_empty() { Value::Undefined } else { reader.value()? };
+        if !reader.rest.is_empty() {
+            return None;
+        }
         let session = &mut self.sessions[index];
         let id = session.id;
         let allowed = session.actions.take(cx.now, ACTION_LIMIT, ACTION_WINDOW_MS);
