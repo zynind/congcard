@@ -124,6 +124,12 @@ export class ParticleMesh {
     this.tints.needsUpdate = true;
   }
 
+  /** Draws one chip even when none is alive, for a frame nobody sees. */
+  rehearse(): void {
+    this.mesh.visible = true;
+    this.mesh.geometry.instanceCount = Math.max(1, this.activeCount);
+  }
+
   /** Returns true while chips are still moving. */
   update(seconds: number): boolean {
     const alive = seconds < this.aliveUntil;

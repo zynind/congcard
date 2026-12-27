@@ -1,11 +1,12 @@
 import {
   ACESFilmicToneMapping, Color, DirectionalLight, EquirectangularReflectionMapping,
-  HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer
+  HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture
 } from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { anchorElement, onAnchorsChange } from "@/lib/anchors";
 import { CardAtlas } from "./cardAtlas";
 import { CardMesh, type CardPlacement } from "./cardMesh";
+import { compilePasses } from "./compilePasses";
 import { paperImpact } from "./impact";
 import { faceKey } from "./faceKey";
 import { FrameBudget, pixelRatioFor } from "./frameBudget";
@@ -179,8 +180,12 @@ class TableScene3d implements Table3d {
   private restless = false;
   private ready = false;
   private artReady = false;
+  private probe: Texture | null = null;
   private probeSettled = false;
   private shaders: "waiting" | "compiling" | "ready" = "waiting";
+  private releasePasses: (() => void) | null = null;
+  /** Meshes that have had their first draw; Infinity once all have. */
+  private rehearsed = 0;
   private disposed = false;
 
   private readonly pose = createPose();
@@ -229,7 +234,7 @@ class TableScene3d implements Table3d {
         return;
       }
       texture.mapping = EquirectangularReflectionMapping;
-      this.scene.environment = texture;
+      this.probe = texture;
       this.probeSettled = true;
       this.requestFrame();
     }, undefined, () => {
@@ -370,7 +375,7 @@ class TableScene3d implements Table3d {
     this.shadows.dispose();
     this.particles.dispose();
     this.atlas.dispose();
-    this.scene.environment?.dispose();
+    this.probe?.dispose();
     this.keyLight.dispose();
     this.rimLight.dispose();
     this.hemisphere.dispose();
@@ -454,7 +459,12 @@ class TableScene3d implements Table3d {
     try {
       const moved = this.measureDue && this.measure();
       if (this.shaders !== "ready") {
-        this.compileShaders();
+        this.prepare();
+        return;
+      }
+      if (this.rehearsed !== Infinity) {
+        this.rehearse(now);
+        this.requestFrame();
         return;
       }
       if (moved || this.drawDue || this.restless) {
@@ -485,13 +495,48 @@ class TableScene3d implements Table3d {
    * machines. The flat table stays until the driver is done. The probe changes every lit
    * shader, so it has to be there first.
    */
-  private compileShaders(): void {
+
+  private prepare(): void {
     if (this.shaders !== "waiting" || !this.probeSettled || !this.box) return;
     this.shaders = "compiling";
-    this.renderer.compileAsync(this.scene, this.camera).then(() => {
+    this.compileShaders().then(() => {
       this.shaders = "ready";
       this.requestFrame();
     }, () => this.fail("error"));
+  }
+
+  private async compileShaders(): Promise<void> {
+    const { renderer, scene, camera } = this;
+    this.releasePasses = await compilePasses(renderer, scene, camera, this.probe, [this.table.rim, this.cards.mesh]);
+    if (this.disposed) return;
+    scene.environment = this.probe;
+    await renderer.compileAsync(scene, camera);
+  }
+
+  /**
+   * The first draw of a mesh builds its GPU pipeline, which can take 100 ms. While the canvas is
+   * still hidden, each mesh gets a frame of its own instead of all of them sharing one.
+   */
+  private rehearse(now: number): void {
+    const meshes = [...this.table.meshes, this.shadows.mesh, this.cards.mesh, this.particles.mesh];
+    this.cardsDirty = true;
+    this.place(now);
+    this.particles.rehearse();
+    const shown = meshes.map((mesh) => mesh.visible);
+    meshes.forEach((mesh, index) => {
+      mesh.visible = index === this.rehearsed;
+    });
+    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.render(this.scene, this.camera);
+    meshes.forEach((mesh, index) => {
+      mesh.visible = shown[index]!;
+    });
+    this.cardsDirty = true;
+    this.rehearsed += 1;
+    if (this.rehearsed < meshes.length) return;
+    this.rehearsed = Infinity;
+    this.releasePasses?.();
+    this.releasePasses = null;
   }
 
   private async prepareArt(state: TableState): Promise<void> {
@@ -746,6 +791,19 @@ class TableScene3d implements Table3d {
 
   /** Returns true while something still moves. */
   private draw(now: number): boolean {
+    const busy = this.place(now);
+    this.renderer.render(this.scene, this.camera);
+    this.stats.frames += 1;
+    const { calls } = this.renderer.info.render;
+    if (calls !== this.stats.drawCalls) {
+      this.stats.drawCalls = calls;
+      if (this.options) this.options.host.dataset.drawCalls = String(calls);
+    }
+    return busy;
+  }
+
+  /** Moves everything to where it is at this moment. Returns true while something still moves. */
+  private place(now: number): boolean {
     let busy = this.applyTheme(now);
     const settled = this.discard.settle(now);
     if (settled) {
@@ -787,16 +845,7 @@ class TableScene3d implements Table3d {
       this.bursts.splice(index, 1);
       this.spawnBurst(planned.options, seconds);
     }
-    busy = this.particles.update(seconds) || busy;
-
-    this.renderer.render(this.scene, this.camera);
-    this.stats.frames += 1;
-    const { calls } = this.renderer.info.render;
-    if (calls !== this.stats.drawCalls) {
-      this.stats.drawCalls = calls;
-      if (this.options) this.options.host.dataset.drawCalls = String(calls);
-    }
-    return busy;
+    return this.particles.update(seconds) || busy;
   }
 
   /** Dims the lamp for a moment and swaps the felt while it is dark. */

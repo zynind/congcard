@@ -40,7 +40,8 @@ export class TableMesh {
   private readonly feltCanvas = document.createElement("canvas");
   private feltMap: CanvasTexture | null = null;
   private geometryKey = "";
-  private readonly rim: Mesh<BufferGeometry, MeshPhysicalMaterial>;
+  readonly meshes: readonly Mesh[];
+  readonly rim: Mesh<BufferGeometry, MeshPhysicalMaterial>;
   private readonly inlay: Mesh<BufferGeometry, MeshPhysicalMaterial>;
   private readonly felt: Mesh<BufferGeometry, MeshStandardMaterial>;
 
@@ -58,7 +59,8 @@ export class TableMesh {
     this.felt.material.normalScale.set(0.85, 0.85);
     this.rim.castShadow = true;
     this.felt.receiveShadow = true;
-    for (const mesh of [this.rim, this.inlay, this.felt]) this.scene.add(mesh);
+    this.meshes = [this.rim, this.inlay, this.felt];
+    this.scene.add(...this.meshes);
   }
 
   rebuild(box: TableBox, theme: TableTheme, pixelRatio: number): void {
