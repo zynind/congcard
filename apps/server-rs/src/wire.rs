@@ -1,6 +1,7 @@
 //! MessagePack and JSON, limited to what the CongCard protocol uses.
 
 use std::fmt::Write;
+use std::rc::Rc;
 
 pub trait Wire {
     fn put(&self, e: &mut Enc);
@@ -212,7 +213,7 @@ pub enum Value {
     Str(String),
     Bytes(Vec<u8>),
     List(Vec<Value>),
-    Map(Vec<(String, Value)>),
+    Map(Vec<(Rc<str>, Value)>),
 }
 
 impl Value {
@@ -220,7 +221,7 @@ impl Value {
     pub fn get(&self, name: &str) -> Option<&Value> {
         let Self::Map(fields) = self else { return None };
         // The last duplicate wins, as in JavaScript.
-        let (_, value) = fields.iter().rev().find(|(key, _)| key == name)?;
+        let (_, value) = fields.iter().rev().find(|(key, _)| **key == *name)?;
         (*value != Self::Undefined).then_some(value)
     }
 
@@ -273,16 +274,19 @@ impl Wire for Value {
 }
 
 const MAX_DEPTH: u32 = 64;
+/// Longer lists grow as they are read.
+const MAX_RESERVED: usize = 16;
 
 /// Reads MessagePack, including the record extension that msgpackr writes for objects.
 pub struct Dec<'a> {
     pub rest: &'a [u8],
-    records: Vec<(u8, Vec<String>)>,
+    /// The names in the records 0x40 to 0x7f.
+    records: [Option<Rc<[Rc<str>]>>; 64],
 }
 
 impl<'a> Dec<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
-        Self { rest: bytes, records: Vec::new() }
+        Self { rest: bytes, records: [const { None }; 64] }
     }
 
     pub fn value(&mut self) -> Option<Value> {
@@ -309,8 +313,8 @@ impl<'a> Dec<'a> {
     }
 
     fn list(&mut self, count: usize, depth: u32) -> Option<Value> {
-        // Every item needs a byte, so a false count cannot reserve memory.
-        let mut items = Vec::with_capacity(count.min(self.rest.len()));
+        // A false count must not reserve memory.
+        let mut items = Vec::with_capacity(count.min(MAX_RESERVED));
         for _ in 0..count {
             items.push(self.read(depth + 1)?);
         }
@@ -318,7 +322,7 @@ impl<'a> Dec<'a> {
     }
 
     fn map(&mut self, count: usize, depth: u32) -> Option<Value> {
-        let mut fields = Vec::with_capacity(count.min(self.rest.len()));
+        let mut fields = Vec::with_capacity(count.min(MAX_RESERVED));
         for _ in 0..count {
             let key = key_text(self.read(depth + 1)?)?;
             fields.push((key, self.read(depth + 1)?));
@@ -327,18 +331,17 @@ impl<'a> Dec<'a> {
     }
 
     fn record(&mut self, id: u8, depth: u32) -> Option<Value> {
-        let keys = self.records.iter().rev().find(|(known, _)| *known == id)?.1.clone();
-        let mut fields = Vec::with_capacity(keys.len());
-        for key in keys {
-            fields.push((key, self.read(depth + 1)?));
+        let keys = self.records[usize::from(id & 0x3f)].clone()?;
+        let mut fields = Vec::with_capacity(keys.len().min(MAX_RESERVED));
+        for key in &*keys {
+            fields.push((key.clone(), self.read(depth + 1)?));
         }
         Some(Value::Map(fields))
     }
 
     fn define_record(&mut self, id: u8, depth: u32) -> Option<Value> {
         let Value::List(keys) = self.read(depth + 1)? else { return None };
-        let keys = keys.into_iter().map(key_text).collect::<Option<Vec<_>>>()?;
-        self.records.push((id, keys));
+        self.records[usize::from(id & 0x3f)] = Some(keys.into_iter().map(key_text).collect::<Option<_>>()?);
         self.record(id, depth)
     }
 
@@ -348,7 +351,7 @@ impl<'a> Dec<'a> {
         }
         let token = self.uint(1)? as u8;
         match token {
-            0x40..=0x7f if self.records.iter().any(|(id, _)| *id == token) => self.record(token, depth),
+            0x40..=0x7f if self.records[usize::from(token & 0x3f)].is_some() => self.record(token, depth),
             0x00..=0x7f => Some(Value::Num(f64::from(token))),
             0x80..=0x8f => self.map(usize::from(token & 15), depth),
             0x90..=0x9f => self.list(usize::from(token & 15), depth),
@@ -364,7 +367,7 @@ impl<'a> Dec<'a> {
             0xcc..=0xcf => Some(Value::Num(self.uint(1 << (token - 0xcc))? as f64)),
             0xd0..=0xd3 => self.signed(1 << (token - 0xd0)),
             0xd4 => match self.take(2)? {
-                [0x72, id] => self.define_record(id & 0x3f | 0x40, depth),
+                [0x72, id] => self.define_record(*id, depth),
                 [0, 0] => Some(Value::Undefined),
                 _ => None,
             },
@@ -386,11 +389,11 @@ impl<'a> Dec<'a> {
     }
 }
 
-fn key_text(key: Value) -> Option<String> {
+fn key_text(key: Value) -> Option<Rc<str>> {
     match key {
-        Value::Str(text) => Some(text),
-        Value::Num(number) => Some(number.to_string()),
-        Value::Bool(value) => Some(value.to_string()),
+        Value::Str(text) => Some(text.into()),
+        Value::Num(number) => Some(number.to_string().into()),
+        Value::Bool(value) => Some(value.to_string().into()),
         _ => None,
     }
 }
@@ -437,7 +440,7 @@ impl Json<'_> {
                     if !parser.eat(":") {
                         return None;
                     }
-                    fields.push((key, parser.value(depth + 1)?));
+                    fields.push((key.into(), parser.value(depth + 1)?));
                     Some(())
                 })?;
                 Some(Value::Map(fields))
@@ -566,13 +569,14 @@ mod tests {
     use super::*;
 
     fn map(fields: &[(&str, Value)]) -> Value {
-        Value::Map(fields.iter().map(|(key, value)| ((*key).to_owned(), value.clone())).collect())
+        Value::Map(fields.iter().map(|(key, value)| ((*key).into(), value.clone())).collect())
     }
 
     #[test]
     fn what_is_written_reads_back() {
         let big = 1_798_336_631_033.0;
-        let many = Value::Map((0..20).map(|index| (format!("k{index}"), Value::Num(f64::from(index)))).collect());
+        let many =
+            Value::Map((0..20).map(|index| (format!("k{index}").into(), Value::Num(f64::from(index)))).collect());
         let value = map(&[
             (
                 "numbers",
@@ -597,6 +601,13 @@ mod tests {
         assert_eq!(value.get("b"), None);
         // Without a definition the same byte is a plain number.
         assert_eq!(Dec::new(b"\x40").value(), Some(Value::Num(64.0)));
+    }
+
+    #[test]
+    fn a_record_defined_again_has_the_new_names() {
+        let bytes = b"\x93\xd4\x72\x40\x91\xa1a\x01\xd4\x72\x40\x91\xa1b\x02\x40\x03";
+        let last = map(&[("b", Value::Num(3.0))]);
+        assert!(matches!(Dec::new(bytes).value(), Some(Value::List(items)) if items[2] == last));
     }
 
     #[test]

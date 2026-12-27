@@ -14,10 +14,10 @@ use mio::net::{TcpListener, UnixStream};
 use mio::{Events, Interest, Poll, Token};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const LISTENER: Token = Token(usize::MAX - 1);
 const SIGNAL: Token = Token(usize::MAX - 2);
@@ -34,6 +34,7 @@ const ROOM_CODE_LETTERS: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
 pub struct Server {
     config: Config,
+    clock: Clock,
     poll: Poll,
     listener: Option<TcpListener>,
     /// Clients are waiting that could not be accepted, for example because all file descriptors are taken.
@@ -55,8 +56,21 @@ pub struct Server {
     stops_at: Option<i64>,
 }
 
-fn clock() -> i64 {
+/// Milliseconds since 1970 according to the system, whose clock may be set at any time.
+fn system_time() -> i64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_millis() as i64)
+}
+
+/// The same time without the jumps, which would end or prolong everything that waits.
+struct Clock {
+    start: Instant,
+    start_time: i64,
+}
+
+impl Clock {
+    fn now(&self) -> i64 {
+        self.start_time + self.start.elapsed().as_millis() as i64
+    }
 }
 
 impl Server {
@@ -74,10 +88,12 @@ impl Server {
             signal_hook::low_level::pipe::register(signal, sender.try_clone()?)?;
         }
 
-        let now = clock();
+        let clock = Clock { start: Instant::now(), start_time: system_time() };
+        let now = clock.start_time;
         Ok(Self {
             cx: Context { net: Net::default(), now, grace_ms: config.reconnect_grace_ms, desk: Desk::default() },
             config,
+            clock,
             poll,
             listener: Some(listener),
             accepts_later: false,
@@ -111,9 +127,9 @@ impl Server {
                 Err(error) if error.kind() != io::ErrorKind::Interrupted => return Err(error),
                 _ => {}
             }
-            self.cx.now = clock();
+            self.cx.now = self.clock.now();
             for key in std::mem::take(&mut self.unread) {
-                self.read(key);
+                self.read(key, true);
             }
             for event in &events {
                 match event.token() {
@@ -123,8 +139,10 @@ impl Server {
                         if event.is_writable() {
                             self.cx.net.flush(key);
                         }
-                        if event.is_readable() || event.is_error() {
-                            self.read(key);
+                        let has_ended = event.is_read_closed() || event.is_error();
+                        // Those that are unread have had their turn.
+                        if (event.is_readable() || has_ended) && !self.unread.contains(&key) {
+                            self.read(key, has_ended);
                         }
                     }
                 }
@@ -139,9 +157,11 @@ impl Server {
 
     fn log(&self, level: u32, fields: &str, message: &str) {
         if level >= self.config.log_level {
-            println!(
+            // Nobody may be reading the log any more; the games go on.
+            let _ = writeln!(
+                io::stdout(),
                 "{{\"level\":{level},\"time\":{},\"pid\":{},{fields}\"msg\":\"{message}\"}}",
-                clock(),
+                system_time(),
                 std::process::id()
             );
         }
@@ -156,7 +176,7 @@ impl Server {
         let room = self.timers.peek().map(|Reverse((due, _))| *due);
         let sweep = (self.accepts_later || !self.cx.net.conns.is_empty()).then_some(self.swept + SWEEP_MS);
         let next = room.into_iter().chain(sweep).chain(self.stops_at).min()?;
-        Some(Duration::from_millis(next.saturating_sub(clock()).max(0) as u64))
+        Some(Duration::from_millis(next.saturating_sub(self.clock.now()).max(0) as u64))
     }
 
     fn run_timers(&mut self) {
@@ -264,18 +284,21 @@ impl Server {
         }
     }
 
-    fn read(&mut self, key: usize) {
+    /// A buffer that does not fill up has emptied the socket, and new bytes cause a new event.
+    /// Only the end of a connection takes another read to see.
+    fn read(&mut self, key: usize, to_the_end: bool) {
         for _ in 0..READS_PER_TURN {
             let Some(conn) = self.cx.net.conns.get_mut(key) else { return };
             let kept = conn.input.len();
             let size = match conn.read(&mut self.buffer[kept..]) {
                 Received::Bytes(count) => kept + count,
                 Received::Nothing => return,
-                Received::End => return self.cx.net.broken.push(key),
+                Received::End => return self.cx.net.fail(key),
             };
             self.buffer[..kept].copy_from_slice(&conn.input);
             conn.input.clear();
-            if conn.is_open() {
+            // A probe has its time from the start, whatever it sends.
+            if conn.is_open() && !matches!(conn.kind, Kind::Probe) {
                 conn.seen = self.cx.now;
             }
 
@@ -285,6 +308,9 @@ impl Server {
                 conn.input.extend_from_slice(&buffer[used..size]);
             }
             self.buffer = buffer;
+            if size < BUFFER && !to_the_end {
+                return;
+            }
         }
         self.unread.push(key);
     }
@@ -292,17 +318,24 @@ impl Server {
     /// Handles everything that has arrived completely and returns its size.
     fn consume(&mut self, key: usize, bytes: &mut [u8]) -> usize {
         let mut used = 0;
+        self.cx.net.cork(key, true);
         while used < bytes.len() {
-            let size = match self.cx.net.conns[key].kind {
+            let conn = &self.cx.net.conns[key];
+            if !conn.is_open() {
+                used = bytes.len();
+                break;
+            }
+            let size = match conn.kind {
                 Kind::Http => self.request(key, &bytes[used..]),
                 Kind::Seat(..) | Kind::Probe => self.frame(key, &mut bytes[used..]),
-                Kind::Closing => return bytes.len(),
+                Kind::Closing => bytes.len(),
             };
             if size == 0 {
                 break;
             }
             used += size;
         }
+        self.cx.net.cork(key, false);
         used
     }
 
@@ -404,7 +437,7 @@ impl Server {
             Ok(None) => return 0,
             Err(status) => {
                 let reply = Reply { status, content_type: JSON, body: String::new() };
-                self.cx.net.send(key, reply.render(self.cx.now, None, false, true).as_bytes());
+                self.cx.net.send(key, reply.render(system_time(), None, false, true).as_bytes());
                 self.cx.net.finish(key, self.cx.now);
                 return bytes.len();
             }
@@ -421,7 +454,7 @@ impl Server {
             }
             (self.route(key, &request), Some(request.origin))
         };
-        let text = reply.render(self.cx.now, cors, request.keep_alive, request.method != "HEAD");
+        let text = reply.render(system_time(), cors, request.keep_alive, request.method != "HEAD");
         self.cx.net.send(key, text.as_bytes());
         if !request.keep_alive {
             self.cx.net.finish(key, self.cx.now);

@@ -50,9 +50,7 @@ impl Random {
             5 => Value::Bytes(vec![7; self.below(5)]),
             6 => Value::List((0..self.below(4)).map(|_| self.value(depth + 1)).collect()),
             _ => Value::Map(
-                (0..self.below(6))
-                    .map(|_| (FIELDS[self.below(FIELDS.len())].to_owned(), self.value(depth + 1)))
-                    .collect(),
+                (0..self.below(6)).map(|_| (FIELDS[self.below(FIELDS.len())].into(), self.value(depth + 1))).collect(),
             ),
         }
     }
@@ -131,12 +129,27 @@ fn nested_input_does_not_exhaust_the_stack() {
     assert!(parse_json(&"[".repeat(16_000)).is_none());
 }
 
+/// One client must not be able to stop the server with a few messages.
+#[test]
+fn the_largest_messages_are_read_quickly() {
+    let list = |items: Vec<u8>, count: usize| [&[0xdd][..], &(count as u32).to_be_bytes(), &items].concat();
+    let definitions = list([[0xd4, 0x72, 0x40, 0x90].repeat(8_000), vec![0x41; 32_000]].concat(), 40_000);
+    let many_names = [&[0xd4, 0x72, 0x40][..], &list(vec![1; 60_000], 60_000), &[0x40; 5_000]].concat();
+    let long_name = [&[0xdd, 0, 0, 0x75, 0x30, 0xd4, 0x72, 0x40, 0x91, 0xda, 0x75, 0x30][..], &[b'a'; 30_000]].concat();
+    let long_name = [long_name, vec![1], [0x40, 1].repeat(15_000)].concat();
+    for bytes in [definitions, many_names, long_name, list(vec![0xdd; 60_000], 60_000)] {
+        let start = std::time::Instant::now();
+        let _ = Dec::new(&bytes).value();
+        assert!(start.elapsed().as_millis() < 200, "{:?}", start.elapsed());
+    }
+}
+
 #[test]
 fn messages_with_wrong_bodies_never_break_a_game() {
     let mut random = Random(42);
     for round in 0..400 {
         let mode = Value::Map(vec![(
-            "modeId".to_owned(),
+            "modeId".into(),
             Value::Str(["standard", "zeroSeven", "flip", "chaos"][round % 4].to_owned()),
         )]);
         let mut game = Game::new("ABCDEF".to_owned(), Settings::merge(Input::parse(&mode).unwrap()), true);

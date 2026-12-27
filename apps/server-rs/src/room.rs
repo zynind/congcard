@@ -191,7 +191,11 @@ impl Room {
             if !self.take_over(cx, index) {
                 return Err(SEAT_GONE);
             }
-            let _ = self.game.set_connected(id, true);
+            if let Err(error) = self.game.set_connected(id, true) {
+                // The place was given away or the player was kicked in the meantime.
+                self.leave(cx, index);
+                return Err(Refusal { code: 0, message: error.message });
+            }
         }
 
         let session = &mut self.sessions[index];

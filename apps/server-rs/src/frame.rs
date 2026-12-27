@@ -90,7 +90,7 @@ enum Shown {
     Backs,
 }
 
-#[derive(Default, PartialEq)]
+#[derive(Default)]
 struct Seat {
     id: Id,
     public: [Field; FIELDS.len()],
@@ -167,11 +167,24 @@ fn public_fields(player: &Player) -> [Field; FIELDS.len()] {
 }
 
 /// The private part of a snapshot.
-#[derive(PartialEq)]
 enum Me<'a> {
     Player(&'a Seat),
     Viewer(Role),
     Nobody,
+}
+
+impl PartialEq for Me<'_> {
+    /// Leaves out what everybody sees of a player, because everybody is told when it changes.
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Player(a), Self::Player(b)) => {
+                (a.id, &a.hand, a.drawn, &a.token) == (b.id, &b.hand, b.drawn, &b.token)
+            }
+            (Self::Viewer(a), Self::Viewer(b)) => a == b,
+            (Self::Nobody, Self::Nobody) => true,
+            _ => false,
+        }
+    }
 }
 
 impl Frame {
@@ -568,11 +581,27 @@ fn compare_names(a: &str, b: &str) -> Ordering {
         Some(index) => (0, index as u32),
         None => (1 + u8::from(letter.is_alphanumeric()), letter as u32),
     };
-    let letters = |text: &str| -> Vec<(u8, u32)> {
-        let base = text.nfd().filter(|letter| !is_combining_mark(*letter));
-        base.flat_map(char::to_lowercase).map(rank).collect()
+    // Unicode does not take these apart, but dictionaries do.
+    let plain = |letter: char| match letter {
+        'ø' => "o",
+        'ł' => "l",
+        'đ' | 'ð' => "d",
+        'ħ' => "h",
+        'æ' => "ae",
+        'œ' => "oe",
+        'ß' => "ss",
+        _ => "",
     };
-    let accents = |text: &str| -> Vec<char> { text.nfd().filter(|letter| is_combining_mark(*letter)).collect() };
+    let letters = |text: &str| -> Vec<(u8, u32)> {
+        let base = text.nfd().filter(|letter| !is_combining_mark(*letter)).flat_map(char::to_lowercase);
+        base.flat_map(|letter| plain(letter).is_empty().then_some(letter).into_iter().chain(plain(letter).chars()))
+            .map(rank)
+            .collect()
+    };
+    let accents = |text: &str| -> Vec<char> {
+        let small = text.nfd().flat_map(char::to_lowercase);
+        small.filter(|letter| is_combining_mark(*letter) || !plain(*letter).is_empty()).collect()
+    };
     let capitals = |text: &str| -> Vec<bool> { text.chars().map(char::is_uppercase).collect() };
     letters(a).cmp(&letters(b)).then_with(|| accents(a).cmp(&accents(b))).then_with(|| capitals(a).cmp(&capitals(b)))
 }
@@ -596,6 +625,11 @@ mod tests {
             ("é", "f"),
             ("résumé", "resume2"),
             ("😀", "x"),
+            ("Øyvind", "Zed"),
+            ("Łukasz", "Zoe"),
+            ("æon", "zed"),
+            ("Straße", "Strast"),
+            ("o", "ø"),
         ] {
             assert!(compare_names(a, b).is_lt(), "{a} {b}");
         }

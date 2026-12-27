@@ -31,7 +31,8 @@ interface Twin {
   history: string[];
 }
 
-const { symbols } = dlopen(resolve(import.meta.dir, `../target/release/examples/liboracle.${suffix}`), {
+const LIBRARY = process.env.ORACLE ?? resolve(import.meta.dir, `../target/release/examples/liboracle.${suffix}`);
+const { symbols } = dlopen(LIBRARY, {
   oracle: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.u32], returns: FFIType.u32 }
 });
 

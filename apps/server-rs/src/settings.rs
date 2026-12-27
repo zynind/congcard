@@ -154,9 +154,9 @@ fn with_spawn_options(options: Value) -> Value {
     let by_percent = options.get(SPAWN_MODE).and_then(Value::as_str) == Some("percentage");
     let percent = spawn_percent(&options);
     let Value::Map(mut fields) = options else { return options };
-    fields.retain(|(name, _)| name != SPAWN_MODE && name != SPAWN_PERCENT);
-    fields.push((SPAWN_MODE.to_owned(), Value::Str(if by_percent { "percentage" } else { "fixed" }.to_owned())));
-    fields.push((SPAWN_PERCENT.to_owned(), Value::Num(f64::from(percent))));
+    fields.retain(|(name, _)| **name != *SPAWN_MODE && **name != *SPAWN_PERCENT);
+    fields.push((SPAWN_MODE.into(), Value::Str(if by_percent { "percentage" } else { "fixed" }.to_owned())));
+    fields.push((SPAWN_PERCENT.into(), Value::Num(f64::from(percent))));
     Value::Map(fields)
 }
 

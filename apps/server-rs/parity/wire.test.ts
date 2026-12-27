@@ -25,7 +25,7 @@ import { pack, unpackMultiple } from "msgpackr";
 
 const SERVER = process.env.SERVER ?? "rust";
 if (SERVER !== "ts" && SERVER !== "rust") throw new Error("SERVER must be ts or rust");
-const BINARY = resolve(import.meta.dir, "../target/release/congcard-server");
+const BINARY = process.env.BINARY ?? resolve(import.meta.dir, "../target/release/congcard-server");
 const TS_SERVER = resolve(import.meta.dir, "../../server");
 const PLAY_MS = Number(process.env.PLAY_MS ?? 25_000);
 
@@ -168,6 +168,7 @@ class Player {
   readonly other: [string, any][] = [];
   full = 0;
   deltas = 0;
+  lastDelta: GameSnapshotDelta | undefined;
   /** Deltas that did not fit the snapshot. */
   lost = 0;
   /** Full snapshots of a frame that the deltas had already built. */
@@ -189,6 +190,7 @@ class Player {
     });
     room.onMessage("state.delta", (delta: GameSnapshotDelta) => {
       this.deltas += 1;
+      this.lastDelta = delta;
       const next = applySnapshotDelta(this.snapshot, delta);
       if (next) this.snapshot = next;
       else this.lost += 1;
@@ -858,7 +860,11 @@ describe("deltas", () => {
     const host = await Player.join(room, { ...profile("Ada"), supportsDelta: true });
     const guest = await Player.join(room, { ...profile("Bo"), supportsDelta: true });
     guest.send("room.ping", { ping: 100 });
-    await until(() => host.sees(guest)!.ping === 100, "the latency arrives");
+    await until(() => host.sees(guest)!.ping === 100 && guest.seat.ping === 100, "the latency arrives");
+    // The web client skips most of its work for a delta that has nothing else, the guest's own included.
+    expect(guest.lastDelta).toEqual(host.lastDelta!);
+    expect(guest.lastDelta!.playerPatches).toEqual([{ id: guest.id, ping: 100 }]);
+    expect(guest.lastDelta).not.toHaveProperty("selfHandPatch");
     guest.send("room.ping", { ping: 200 });
     await until(() => host.sees(guest)!.ping === 140, "the smoothed latency arrives");
     guest.send("room.ping", { ping: "fast" });
@@ -871,6 +877,26 @@ describe("deltas", () => {
 
 describe("reconnecting", () => {
   const refusedToken = { code: 524, message: "reconnection token invalid or expired." };
+
+  it("fails without a place in the game", async () => {
+    const room = await createRoom();
+    const host = await Player.join(room, profile("Ada"));
+    const noPlace = { code: 0, message: "Player was not found." };
+
+    const guest = await Player.join(room, profile("Bo"));
+    guest.drop();
+    await until(() => host.sees(guest)?.connected === false, "the host sees it");
+    // In the lobby a new player takes the place of one who is away.
+    const third = await Player.join(room, profile("Cy"));
+    expect(await failure(sdk().reconnect(guest.token))).toEqual(noPlace);
+    expect(await failure(sdk().reconnect(guest.token))).toEqual(refusedToken);
+
+    third.drop();
+    await until(() => host.sees(third)?.connected === false, "the host sees it");
+    host.send("room.kick", { playerId: third.id });
+    await until(() => !host.sees(third), "the player is gone");
+    expect(await failure(sdk().reconnect(third.token))).toEqual(noPlace);
+  });
 
   it("gives the seat back", async () => {
     const { host, guest, room } = await startGame({ turnTimeoutSec: 60 });
@@ -1063,6 +1089,18 @@ describe("protocol", () => {
     await client.settle();
     client.send(Uint8Array.of(LEAVE_ROOM));
     await client.closeCode();
+  });
+
+  it("ends a latency probe after a second, whatever it sends", async () => {
+    const probe = new Raw("/");
+    await until(() => probe.open, "the probe is open");
+    const start = Date.now();
+    while (probe.closed === undefined && Date.now() - start < 4_000) {
+      if (probe.open) probe.send(Uint8Array.of(PING));
+      await Bun.sleep(100);
+    }
+    expect(probe.closed).toBe(1000);
+    expect(probe.frames.length).toBeGreaterThan(3);
   });
 
   it("survives nonsense", async () => {
