@@ -13,7 +13,9 @@
     "audio": "Audio",
     "music": "Music",
     "sfx": "Sound effects",
-    "volume": "volume"
+    "volume": "volume",
+    "newVersion": "A new version is ready.",
+    "reload": "Reload"
   },
   "colors": {
     "red": "Red",

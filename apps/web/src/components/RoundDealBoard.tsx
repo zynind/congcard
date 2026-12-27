@@ -1,17 +1,15 @@
 "use client";
 
 import { m as motion } from "framer-motion";
-import dynamic from "next/dynamic";
-import { Suspense, type CSSProperties } from "react";
+import type { CSSProperties } from "react";
 import { useTranslations } from "next-intl";
 import type { GameSnapshot, PublicPlayer } from "@congcard/shared";
 import { anchorRef } from "@/lib/anchors";
 import { useRoomStore } from "@/lib/store";
 import { useNow } from "@/lib/useNow";
 import { CardView } from "./CardView";
+import { FlightLayer } from "./FlightLayer";
 import { PlayerSeat } from "./PlayerSeat";
-
-const FlightLayer = dynamic(() => import("./FlightLayer").then((m) => ({ default: m.FlightLayer })));
 
 interface RoundDealBoardProps {
   snapshot: GameSnapshot;
@@ -152,7 +150,7 @@ export function RoundDealBoard({ snapshot, send }: RoundDealBoardProps) {
         <strong>{self?.cardCount ?? 0}/{deal.cardsPerPlayer}</strong>
       </button>
 
-      <Suspense fallback={null}><FlightLayer /></Suspense>
+      <FlightLayer />
     </section>
   );
 }

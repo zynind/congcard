@@ -19,7 +19,7 @@
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: url("/table/deck.webp") center bottom / 100% auto no-repeat;
+  background: var(--deck) center bottom / 100% auto no-repeat;
   mask-image: linear-gradient(transparent 32%, black);
   opacity: .56;
 }

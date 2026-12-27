@@ -69,6 +69,9 @@ NEXT_PUBLIC_GAME_SERVER_URL=ws://localhost:2567
 - The site is a static export: no code runs on a server when a page is requested. Do not use `cookies()`, `headers()`, route handlers that read the request, server actions, or `next-intl/server`; the build fails or bakes in one answer for everyone.
 - One built page, `/room`, serves every `/room/CODE`. `RoomFromUrl` reads the code from the address, and the server maps the address to the page.
 - `RoomClient` leaves the game when it unmounts. Nothing above it may mount it again, such as a `key` or a navigation on a language switch.
+- Files in `public/` keep their names, and browsers may keep them for hours. Name them only through `asset()` (`src/lib/asset.ts`), which adds a version that changes with their contents. Style sheets use the variables that `layout.tsx` sets, such as `--deck`.
+- A release removes the scripts of the one before it, while players still have the old page open. Declare a component that the lobby does not show with `gamePart()` in `RoomClient`, so the lobby loads it early and a missing file reloads the page once. Preloading with a second `import()` does not work: the bundler gives each `import()` its own files.
+- `NewReleaseNotice` belongs on the landing page and in the lobby only. Never ask players to reload during a game.
 - The backend is authoritative. Client rule helpers may disable buttons or show hints, but final validation belongs to the server.
 - Never introduce UI that reveals hidden state: other players' cards, deck order, or private backend data must not be inferred or displayed.
 - Consume game data from backend snapshots. Actions should flow through the Colyseus room send path in `RoomClient` and match schemas in `shared/src/index.ts`.

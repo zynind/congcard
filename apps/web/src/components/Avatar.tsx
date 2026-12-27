@@ -1,13 +1,15 @@
 "use client";
 
+import { asset } from "@/lib/asset";
+
 const FILE_IDS = new Set(["sun", "moon", "star", "bolt", "leaf", "wave", "flame", "stone", "spark", "cloud", "gem"]);
 
 /** The SVG files come from scripts/build-avatars.mjs; run it again after changing a look there. */
 export function avatarUri(avatarId: string): string {
   if (avatarId === "comet") {
-    return "/avatars/soladerp.webp";
+    return asset("/avatars/soladerp.webp");
   }
-  return `/avatars/${FILE_IDS.has(avatarId) ? avatarId : "fallback"}.svg`;
+  return asset(`/avatars/${FILE_IDS.has(avatarId) ? avatarId : "fallback"}.svg`);
 }
 
 interface AvatarProps {

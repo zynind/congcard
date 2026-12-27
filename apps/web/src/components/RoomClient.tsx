@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { FormEvent, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { AnimatePresence, m as motion } from "framer-motion";
@@ -28,12 +28,15 @@ import {
 } from "lucide-react";
 import { anchorRef } from "@/lib/anchors";
 import { resolveRoom } from "@/lib/api";
+import { asset } from "@/lib/asset";
 import { Avatar } from "./Avatar";
 import { AvatarGrid } from "./AvatarGrid";
 import { GAME_SERVER_URL } from "@/lib/config";
 import { DEFAULT_SLIDE, useListSlide } from "@/lib/listSlide";
 import { LOG_ICON, translateLog, type Translate } from "@/lib/log";
 import { batchCardGroups } from "@/lib/batch";
+import { afterFirstPaint } from "@/lib/idle";
+import { reloadForMissingPart } from "@/lib/release";
 import { arePartners, cardText, isEffectBlocking, isSelfColorHunt, jumpInCardInHand, needsColor, playableCardInHand } from "@/lib/rules";
 import { isShortcutWindowOpen, resolveGameShortcut, shortcutKey, shouldIgnoreShortcut } from "@/lib/shortcuts";
 import { clearRoomSession, reconnectStorageKey, resumeStorageKey } from "@/lib/session";
@@ -47,8 +50,9 @@ import { ColorPicker } from "./ColorPicker";
 import { HandSwapPanel } from "./HandSwapPanel";
 import { LanguageToggle } from "./LanguageToggle";
 import { MusicLayer } from "./MusicLayer";
+import { NewReleaseNotice } from "./NewReleaseNotice";
 import { AudioControls } from "./AudioControls";
-import { TableScene } from "./TableScene";
+import { preloadTable3d, TableScene } from "./TableScene";
 import { TurnBanner } from "./TurnBanner";
 import { TurnAlertLayer } from "./TurnAlertLayer";
 import { NotifyToggle } from "./NotifyToggle";
@@ -60,15 +64,32 @@ import { ReactionAnnouncer, ReactionBubble, ReactionMenu, useReactionSender, typ
 import { TeamBadge, TEAMS, teamLetter } from "./TeamBadge";
 import { unlockSound } from "@/lib/sound";
 
-const CardsModal = dynamic(() => import("./CardsModal").then((m) => ({ default: m.CardsModal })));
-const RulesModal = dynamic(() => import("./RulesModal").then((m) => ({ default: m.RulesModal })));
-const RoundDealBoard = dynamic(() => import("./RoundDealBoard").then((m) => ({ default: m.RoundDealBoard })));
-const RoundEndOverlay = dynamic(() => import("./RoundEndOverlay").then((m) => ({ default: m.RoundEndOverlay })));
-const FlipTransitionLayer = dynamic(() => import("./FlipTransitionLayer").then((m) => ({ default: m.FlipTransitionLayer })));
-const FlightLayer = dynamic(() => import("./FlightLayer").then((m) => ({ default: m.FlightLayer })));
-const GameEventOverlay = dynamic(() => import("./GameEventOverlay").then((m) => ({ default: m.GameEventOverlay })));
-const Hand = dynamic(() => import("./Hand").then((m) => ({ default: m.Hand })));
-const RoundTable = dynamic(() => import("./RoundTable").then((m) => ({ default: m.RoundTable })));
+const loadGameParts: (() => Promise<unknown>)[] = [];
+
+/**
+ * A part of the game that the lobby does not show. The lobby loads it early, so a game starts at once, and still
+ * starts after a release has removed the files of this version. Both must use the same import(): the bundler gives
+ * each one its own files.
+ */
+function gamePart<Props>(load: () => Promise<ComponentType<Props>>): ComponentType<Props> {
+  loadGameParts.push(load);
+  return dynamic(() => load().then((part) => ({ default: part }), reloadForMissingPart));
+}
+
+function preloadGame(): void {
+  // A part that is missing now is reported when it is needed.
+  for (const load of loadGameParts) load().catch(() => undefined);
+}
+
+const CardsModal = gamePart(() => import("./CardsModal").then((m) => m.CardsModal));
+const RulesModal = gamePart(() => import("./RulesModal").then((m) => m.RulesModal));
+const RoundDealBoard = gamePart(() => import("./RoundDealBoard").then((m) => m.RoundDealBoard));
+const RoundEndOverlay = gamePart(() => import("./RoundEndOverlay").then((m) => m.RoundEndOverlay));
+const FlipTransitionLayer = gamePart(() => import("./FlipTransitionLayer").then((m) => m.FlipTransitionLayer));
+const FlightLayer = gamePart(() => import("./FlightLayer").then((m) => m.FlightLayer));
+const GameEventOverlay = gamePart(() => import("./GameEventOverlay").then((m) => m.GameEventOverlay));
+const Hand = gamePart(() => import("./Hand").then((m) => m.Hand));
+const RoundTable = gamePart(() => import("./RoundTable").then((m) => m.RoundTable));
 
 interface RoomClientProps {
   code: string;
@@ -355,7 +376,7 @@ export function RoomClient({ code }: RoomClientProps) {
       ) : null}
       <header className={`room-header mb-3 ${snapshot && snapshot.phase !== "lobby" ? "is-playing" : ""}`}>
         <div className="room-title-row">
-          <img src="/icon.svg" alt="" className="h-11 w-11" />
+          <img src={asset("/icon.svg")} alt="" className="h-11 w-11" />
           <div className="min-w-0">
             <p className="display text-sm font-black uppercase tracking-[0.18em] text-[var(--gold)]">{t("common.appName")}</p>
             <h1 className="display text-2xl font-black leading-tight">{t("room.title", { code })}</h1>
@@ -438,7 +459,10 @@ export function RoomClient({ code }: RoomClientProps) {
       {!snapshot ? (
         <div className="panel grid min-h-[420px] place-items-center p-6 text-[var(--muted)]">{t("room.connecting")}</div>
       ) : snapshot.phase === "lobby" ? (
-        <Lobby snapshot={snapshot} code={code} send={send} localModeId={localModeId} setLocalModeId={setLocalModeId} />
+        <>
+          <NewReleaseNotice />
+          <Lobby snapshot={snapshot} code={code} send={send} localModeId={localModeId} setLocalModeId={setLocalModeId} />
+        </>
       ) : snapshot.phase === "dealing" ? (
         <Suspense fallback={null}><RoundDealBoard snapshot={snapshot} send={send} /></Suspense>
       ) : (
@@ -646,6 +670,8 @@ export function Lobby({
       : null;
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const { tier, setTier, autoDetected } = useGraphicsPreset();
+  useEffect(() => afterFirstPaint(preloadGame), []);
+  useEffect(() => (tier === "high" ? afterFirstPaint(preloadTable3d) : undefined), [tier]);
   const [pointer, setPointer] = useState<PointerSetting>(pointerSetting);
 
   function updateSetting(input: Partial<RoomSettings>) {

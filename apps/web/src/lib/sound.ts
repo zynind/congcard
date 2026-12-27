@@ -1,4 +1,5 @@
 import { CHAOS_BUST_RESULT_SETTLE_MS, CHAOS_BUST_VFX_MS, type UiEvent } from "./events";
+import { asset } from "./asset";
 import { audioAvailable, getSfxVolume, onSfxVolumeChange, sharedAudioContext, unlockAudio } from "./audio";
 import { duckMusic } from "./music";
 import {
@@ -83,17 +84,17 @@ export type SoundName =
 export const TURN_ALERT_SOUND: SoundName = "turnAlert";
 
 const SOUND_CLIPS: Partial<Record<SoundName, string>> = {
-  memeThrowup: "/audio/gag-cat.mp3",
-  memeSteal: "/audio/muehehehe-cat-initiate.mp3",
-  memeStealExecute: "/audio/muehehehe-cat-execute.mp3",
-  memeFlashbang: "/audio/flashbang-cat-sfx-merged.mp3",
-  memeFavor: "/audio/awowo-cat-initiate.mp3",
-  memeFavorOpen: "/audio/awowo-cat-open.mp3",
-  memeFavorExecute: "/audio/awowo-cat-execute.mp3",
-  memePeek: "/audio/acumalaka-frog.mp3",
-  memeTimeskip: "/audio/timeskip-cat.mp3",
-  memeNuke: "/audio/nuke-cat-initiate.mp3",
-  memeNukeCountdown: "/audio/nuke-cat-countdown.mp3"
+  memeThrowup: asset("/audio/gag-cat.mp3"),
+  memeSteal: asset("/audio/muehehehe-cat-initiate.mp3"),
+  memeStealExecute: asset("/audio/muehehehe-cat-execute.mp3"),
+  memeFlashbang: asset("/audio/flashbang-cat-sfx-merged.mp3"),
+  memeFavor: asset("/audio/awowo-cat-initiate.mp3"),
+  memeFavorOpen: asset("/audio/awowo-cat-open.mp3"),
+  memeFavorExecute: asset("/audio/awowo-cat-execute.mp3"),
+  memePeek: asset("/audio/acumalaka-frog.mp3"),
+  memeTimeskip: asset("/audio/timeskip-cat.mp3"),
+  memeNuke: asset("/audio/nuke-cat-initiate.mp3"),
+  memeNukeCountdown: asset("/audio/nuke-cat-countdown.mp3")
 };
 
 const CLIP_GAIN: Partial<Record<SoundName, number>> = {

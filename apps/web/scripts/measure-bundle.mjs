@@ -16,7 +16,9 @@ for (const route of routes) {
   const totals = { files: assets.size, jsRaw: 0, jsGzip: 0, cssRaw: 0, cssGzip: 0 };
   await Promise.all(
     [...assets].map(async (asset) => {
-      const body = Buffer.from(await (await fetch(baseUrl + asset)).arrayBuffer());
+      const file = await fetch(baseUrl + asset);
+      if (!file.ok) throw new Error(`${asset} answered ${file.status}`);
+      const body = Buffer.from(await file.arrayBuffer());
       const kind = asset.endsWith(".css") ? "css" : "js";
       totals[`${kind}Raw`] += body.length;
       totals[`${kind}Gzip`] += gzipSync(body, { level: 9 }).length;

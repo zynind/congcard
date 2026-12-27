@@ -1,3 +1,5 @@
+import { asset } from "./asset";
+
 // Shared visual lookup tables for card colors and chaos meme artwork.
 export const COLOR_VAR: Record<string, string> = {
   red: "var(--red)",
@@ -11,11 +13,11 @@ export const COLOR_VAR: Record<string, string> = {
 };
 
 export const MEME_ART_SRC: Record<string, string> = {
-  throwup: "/memes/gag-cat.webp",
-  steal: "/memes/muhehehe-cat.webp",
-  flashbang: "/memes/flashbang-cat.webp",
-  favor: "/memes/awowo-cat.webp",
-  peek: "/memes/acumalaka-frog.webp",
-  timeskip: "/memes/timeskip-cat.webp",
-  nuke: "/memes/nuke-cat.webp"
+  throwup: asset("/memes/gag-cat.webp"),
+  steal: asset("/memes/muhehehe-cat.webp"),
+  flashbang: asset("/memes/flashbang-cat.webp"),
+  favor: asset("/memes/awowo-cat.webp"),
+  peek: asset("/memes/acumalaka-frog.webp"),
+  timeskip: asset("/memes/timeskip-cat.webp"),
+  nuke: asset("/memes/nuke-cat.webp")
 };

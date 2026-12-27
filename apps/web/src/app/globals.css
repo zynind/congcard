@@ -450,7 +450,7 @@ button.card-face.playable:active {
 }
 
 .card-back {
-  background: #092521 url("/table/crest.svg") center / 100% 100%;
+  background: #092521 var(--crest) center / 100% 100%;
   border: none;
 }
 

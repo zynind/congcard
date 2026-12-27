@@ -1,4 +1,5 @@
 import type { CardValue, Color } from "@congcard/shared/protocol";
+import { asset } from "@/lib/asset";
 import { MEME_ART_SRC } from "@/lib/cardMeta";
 import { cardText, isMemeValue, isSpecialValue } from "@/lib/rules";
 import { paintLayers } from "./paint";
@@ -44,7 +45,7 @@ const SPECIAL_INK = "#b300b3";
 
 /** The DOM card at its normal size; lengths given in CSS pixels scale from here. */
 const REFERENCE_WIDTH = 88;
-const CREST = "/table/crest.svg";
+const CREST = asset("/table/crest.svg");
 
 export interface FaceIcon {
   id: string;

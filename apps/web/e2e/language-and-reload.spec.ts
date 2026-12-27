@@ -151,7 +151,7 @@ test("switching the language in a game changes the texts and nothing else", asyn
 
     await expect(page.locator(".hand-panel[data-same-element]")).toHaveCount(1);
     expect({ sockets, documents }).toEqual({ sockets: [], documents: [] });
-    expect(requests.filter((url) => !/\.(mp3|webp|svg|hdr)$/.test(url) && !url.includes("/_next/static/"))).toEqual([]);
+    expect(requests.filter((url) => !/\.(mp3|webp|svg|hdr)$/.test(new URL(url).pathname) && !url.includes("/_next/static/"))).toEqual([]);
     expect(seatOf(others[0]!).map((item) => [item.id, item.connected])).toEqual([[seat.id, true]]);
 
     await recordFrames(context);

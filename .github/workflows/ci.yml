@@ -122,5 +122,5 @@ jobs:
       - run: bunx playwright install --with-deps chromium webkit
         working-directory: apps/web
       # Plays on the static site, as players get it. The other browser tests take too long for every push.
-      - run: bunx playwright test language-and-reload
+      - run: bunx playwright test language-and-reload new-release
         working-directory: apps/web

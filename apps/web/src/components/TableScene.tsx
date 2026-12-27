@@ -14,11 +14,20 @@ import { blockTable3d, canCreateWebGL2, isTable3dBlocked } from "@/lib/table3d/s
 import { useGraphicsPreset } from "./AnimationProvider";
 
 const WIN_BURST_DELAY_MS = 150;
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
+
+const loadScene = () => import("@/lib/table3d/scene");
+
+/** For players with high graphics, before the game starts. Whoever cannot have the 3D table does not load it. */
+export function preloadTable3d(): void {
+  if (window.matchMedia(REDUCED_MOTION).matches || isTable3dBlocked() || !canCreateWebGL2()) return;
+  loadScene().catch(() => undefined);
+}
 
 function useMotionAllowed(): boolean {
   const [allowed, setAllowed] = useState(false);
   useEffect(() => {
-    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const query = window.matchMedia(REDUCED_MOTION);
     const update = () => setAllowed(!query.matches);
     update();
     query.addEventListener("change", update);
@@ -64,7 +73,7 @@ export function TableScene({ snapshot }: { snapshot: GameSnapshot }) {
     };
     const start = async () => {
       if (!canCreateWebGL2()) return;
-      const { createTable3d } = await import("@/lib/table3d/scene");
+      const { createTable3d } = await loadScene();
       if (cancelled) return;
       const created = await createTable3d(options);
       if (cancelled) {

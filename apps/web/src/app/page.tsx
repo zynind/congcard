@@ -7,11 +7,13 @@ import { useTranslations } from "next-intl";
 import { AVATARS } from "@congcard/shared/protocol";
 import "@/styles/landing.css";
 import { createRoom, resolveRoom } from "@/lib/api";
+import { asset } from "@/lib/asset";
 import { afterFirstPaint } from "@/lib/idle";
 import { formatRoomCodeInput } from "@/lib/roomCode";
 import { safeGet, safeSet } from "@/lib/storage";
 import { AvatarGrid } from "@/components/AvatarGrid";
 import { LanguageToggle } from "@/components/LanguageToggle";
+import { NewReleaseNotice } from "@/components/NewReleaseNotice";
 
 export default function HomePage() {
   const t = useTranslations();
@@ -76,10 +78,11 @@ export default function HomePage() {
           <div className="player-limit"><Users size={17} aria-hidden="true" />{t("landing.players")}</div>
           <LanguageToggle />
         </header>
+        <NewReleaseNotice />
 
         <section className="landing-stage">
           <div className="landing-copy">
-            <img className="landing-deck" src="/table/deck.webp" width="1700" height="1280" alt="" fetchPriority="high" />
+            <img className="landing-deck" src={asset("/table/deck.webp")} width="1700" height="1280" alt="" fetchPriority="high" />
             <div className="landing-crest" aria-hidden="true"><Crown strokeWidth={1.25} /></div>
             <h1 className="landing-title">{t("common.appName")}</h1>
           </div>

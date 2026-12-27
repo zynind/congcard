@@ -4,6 +4,7 @@ import {
 } from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { anchorElement, onAnchorsChange } from "@/lib/anchors";
+import { asset } from "@/lib/asset";
 import { CardAtlas } from "./cardAtlas";
 import { CardMesh, type CardPlacement } from "./cardMesh";
 import { compilePasses } from "./compilePasses";
@@ -228,7 +229,7 @@ class TableScene3d implements Table3d {
     // Blender's capture is Z-up. Three samples a Y-up equirectangular panorama.
     this.scene.environmentRotation.x = Math.PI / 2;
     this.scene.environmentIntensity = 0.44;
-    new HDRLoader().load("/table/lounge.hdr", (texture) => {
+    new HDRLoader().load(asset("/table/lounge.hdr"), (texture) => {
       if (this.disposed) {
         texture.dispose();
         return;

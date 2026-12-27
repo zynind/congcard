@@ -1,7 +1,8 @@
+import { asset } from "@/lib/asset";
 import { faceNeeds, type FaceAssets, type FaceIcon } from "./faceArt";
 import type { CardFace } from "./types";
 
-const SPRITE_URL = "/sprites/card-icons.svg";
+const SPRITE_URL = asset("/sprites/card-icons.svg");
 const ICON_PIXELS = 128;
 
 /** Loads sprite symbols and pictures as images a canvas can draw; anything missing is simply left out. */

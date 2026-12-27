@@ -13,7 +13,9 @@
     "audio": "Audio",
     "music": "Musik",
     "sfx": "Efek suara",
-    "volume": "volume"
+    "volume": "volume",
+    "newVersion": "Versi baru sudah tersedia.",
+    "reload": "Muat ulang"
   },
   "colors": {
     "red": "Merah",

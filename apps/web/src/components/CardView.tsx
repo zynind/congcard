@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { Card, CardValue, Color, FlipSide, VisibleCardFace } from "@congcard/shared/protocol";
+import { asset } from "@/lib/asset";
 import { MEME_ART_SRC } from "@/lib/cardMeta";
 import { cardText, isMemeValue, isSpecialValue } from "@/lib/rules";
 
@@ -16,6 +17,8 @@ interface CardViewProps {
 }
 
 type DisplayCard = Pick<Card, "color" | "value"> & { side?: FlipSide };
+
+const SPRITE = asset("/sprites/card-icons.svg");
 
 const ACTION_ICONS: Record<string, string> = {
   skip: "icon-skip",
@@ -179,7 +182,7 @@ function WildBadge({
   return (
     <div className="grid place-items-center gap-1 text-center">
       <svg className="card-wild-badge" viewBox="0 0 64 64" aria-hidden="true">
-        <use href={`/sprites/card-icons.svg#${dark ? "icon-wild-dark" : "icon-wild"}`} />
+        <use href={`${SPRITE}#${dark ? "icon-wild-dark" : "icon-wild"}`} />
       </svg>
       {amount ? <DrawAmountLabel amount={amount} /> : null}
       {value === "wildColor" ? <span className="card-wild-color-label">COLOR</span> : null}
@@ -199,7 +202,7 @@ function ActionGlyph({ value, corner }: { value: Extract<CardValue, string>; cor
   const iconId = ACTION_ICONS[value] ?? "icon-star";
   return (
     <svg viewBox="0 0 48 48" aria-hidden="true" className={`card-action-glyph ${corner ? "corner" : ""} drop-shadow-[0_2px_4px_rgba(0,0,0,0.42)]`}>
-      <use href={`/sprites/card-icons.svg#${iconId}`} />
+      <use href={`${SPRITE}#${iconId}`} />
     </svg>
   );
 }
@@ -211,7 +214,7 @@ function SpecialBadge({ value, compact }: { value: CardValue; compact?: boolean 
     return (
       <div className="grid place-items-center gap-1 text-center">
         <svg className="card-special-icon" viewBox="0 0 64 64" aria-hidden="true">
-          <use href={`/sprites/card-icons.svg#${iconId}`} />
+          <use href={`${SPRITE}#${iconId}`} />
         </svg>
       </div>
     );
@@ -236,7 +239,7 @@ function ColorSymbol({ color }: { color: Color | null }) {
   const wideClass = color === "blue" ? "wide" : color === "yellow" ? "narrow" : "";
   return (
     <svg className={`card-color-symbol ${wideClass}`} viewBox="0 0 48 48" aria-hidden="true">
-      <use href={`/sprites/card-icons.svg#icon-color-${color}`} />
+      <use href={`${SPRITE}#icon-color-${color}`} />
     </svg>
   );
 }

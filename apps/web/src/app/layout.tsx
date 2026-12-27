@@ -1,9 +1,11 @@
+import type { CSSProperties } from "react";
 import type { Metadata } from "next";
 import { Fredoka, Nunito } from "next/font/google";
 import { AnimationProvider } from "@/components/AnimationProvider";
 import { LocaleProvider } from "@/components/LocaleProvider";
 import { UiSoundLayer } from "@/components/UiSoundLayer";
 import { DEFAULT_LOCALE, LOCALE_SCRIPT } from "@/i18n/locale";
+import { asset } from "@/lib/asset";
 import en from "../../messages/en.json";
 import id from "../../messages/id.json";
 import "./globals.css";
@@ -22,9 +24,15 @@ export const metadata: Metadata = {
   title: "CongCard",
   description: "CongCard, a confident real-time multiplayer card game for private rooms.",
   icons: {
-    icon: "/icon.svg"
+    icon: asset("/icon.svg")
   }
 };
+
+/** Style sheets cannot call asset(), so they get these pictures as variables. */
+const PICTURES = {
+  "--crest": `url("${asset("/table/crest.svg")}")`,
+  "--deck": `url("${asset("/table/deck.webp")}")`
+} as CSSProperties;
 
 /** The room layout adds the rest; the landing page needs a tenth of the texts. */
 const landingTexts = ({ common, landing, language, avatars }: typeof en) => ({ common, landing, language, avatars });
@@ -37,7 +45,7 @@ export default function RootLayout({
 }>) {
   // LOCALE_SCRIPT changes the attributes of <html> before React starts.
   return (
-    <html lang={DEFAULT_LOCALE} suppressHydrationWarning>
+    <html lang={DEFAULT_LOCALE} style={PICTURES} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: LOCALE_SCRIPT }} />
       </head>
