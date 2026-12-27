@@ -24,8 +24,9 @@ async function watch(context: BrowserContext): Promise<Watched> {
   page.on("pageerror", (error) => watched.problems.push(`error: ${error.message}`));
   page.on("console", (message) => {
     // A connection can be taken up again once. After that, or after leaving, the player joins the usual way.
-    if (message.type() !== "error" || message.location().url.includes("/matchmake/reconnect/")) return;
-    watched.problems.push(`console: ${message.text()} ${message.location().url}`);
+    // The server says so with status 524, which Cloudflare replaces with a page that the browser may not read.
+    const text = `${message.text()} ${message.location().url}`;
+    if (message.type() === "error" && !/\/matchmake\/reconnect\/|Status code: 524/.test(text)) watched.problems.push(`console: ${text}`);
   });
   page.on("websocket", (socket) => watched.sockets.push(socket.url()));
   page.on("request", (request) => {
