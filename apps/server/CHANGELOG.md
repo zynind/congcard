@@ -27,6 +27,8 @@ The protocol changed. Release the backend and the frontend together.
 
 - Snapshots told every client whether a Wild +4 or Wild +3 was a bluff. The answer now stays on the server until the challenge is resolved.
 - A refused jump-in still took the turn.
+- Last Stand had no time limit for the next player after somebody went out with a draw card, a Wild Draw, or a Flip, so one idle player could stop the table.
+- A color sent along with a card that is not a Wild changed the active color. It is now ignored.
 - Nobody could start the next round after the host had left a running game. The room now goes to a connected player once the host's reconnect time is over.
 - After a jump-in the skipped player stayed bound to their drawn card, and a player who had already gone out behind the penalty lost the win. A Nuke and a kick could lose the same win.
 - A kick while Flip turned the deck could stop the room without a timer.

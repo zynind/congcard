@@ -53,6 +53,8 @@ impl Game {
             return fail("card_not_found", "That card is not in your hand.");
         };
         let card = player.hand[position];
+        // Any other card brings its own color, or leaves the color open.
+        let color = color.filter(|_| card.value().needs_color());
         let top = self.top()?;
         if self.active_color.is_none() && !self.is_any_color_open(&top) {
             return fail("missing_color", "The active color is missing.");

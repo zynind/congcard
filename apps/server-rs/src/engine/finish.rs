@@ -43,8 +43,9 @@ impl Game {
             return Ok(());
         }
         self.finish_last_stand_player(winner);
-        if !self.complete_last_stand() {
-            self.sync_pause()?;
+        // The effect of the last card may have stopped the clock, and the next player needs it again.
+        if !self.complete_last_stand() && !self.sync_pause()?.0 && self.turn_deadline.is_none() {
+            self.set_turn_deadline()?;
         }
         Ok(())
     }

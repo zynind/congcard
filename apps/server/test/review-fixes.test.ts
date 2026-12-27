@@ -11,6 +11,7 @@ import {
   nextWakeAt,
   playBatch,
   playCard,
+  playDrawn,
   resolveChallenge,
   setPlayerConnected,
   snapshotFor,
@@ -202,6 +203,88 @@ describe("engine fixes from the review", () => {
     expect(three.pendingFlip).toBeUndefined();
     expect(three.turnDeadline).toBeGreaterThan(Date.now());
     expect(nextWakeAt(three)).not.toBeNull();
+  });
+
+  describe("Last Stand after a last card that runs an effect", () => {
+    const lastStand: RoomSettingsInput = { scoreTarget: "lastStand", turnTimeoutSec: 15 };
+
+    /** Lets every effect run to its end, but no player acts. */
+    function settle(state: GameStateInternal): void {
+      for (let step = 0; step < 40 && (state.pendingDraw || state.pendingFlip || state.pendingChaos); step += 1) {
+        vi.setSystemTime(Math.max(Date.now() + 1, nextWakeAt(state)!));
+        tickGame(state);
+      }
+    }
+
+    function expectTurnOf(state: GameStateInternal, playerId: string): void {
+      expect(state.players[0]!.finishedRank).toBe(1);
+      expect(state.phase).toBe("playing");
+      expect(snapshotFor(state).currentPlayerId).toBe(playerId);
+      expect(state.turnDeadline).toBeGreaterThan(Date.now());
+
+      // The next player does nothing, and the table goes on without them.
+      const cards = state.players.find((player) => player.id === playerId)!.hand.length;
+      vi.setSystemTime(state.turnDeadline!);
+      expect(tickGame(state)).toBe(true);
+      settle(state);
+      expect(state.players.find((player) => player.id === playerId)!.hand).toHaveLength(cards + 1);
+      expect(snapshotFor(state).currentPlayerId).not.toBe(playerId);
+    }
+
+    it("gives the next player a time limit after a draw card", () => {
+      const state = table([[card("d2", "red", "draw2")], TWO("b"), TWO("c"), TWO("d")], lastStand);
+      playCard(state, "p0", "d2");
+      settle(state);
+      expect(state.players[1]!.hand).toHaveLength(4);
+      expectTurnOf(state, "p2");
+    });
+
+    it.each([true, false])("gives the next player a time limit after a Wild Draw Four (challenged: %s)", (challenged) => {
+      const state = table([[card("w4", null, "wild4")], TWO("b"), TWO("c"), TWO("d")], lastStand);
+      playCard(state, "p0", "w4", "blue");
+      if (state.pendingChallenge) resolveChallenge(state, "p1", challenged);
+      settle(state);
+      expect(state.players[1]!.hand.length).toBeGreaterThan(2);
+      expectTurnOf(state, "p2");
+    });
+
+    it("gives the next player a time limit after a Flip", () => {
+      const state = table([[card("flip", "red", "flip")], TWO("b"), TWO("c"), TWO("d")], { ...lastStand, modeId: "flip" });
+      state.flipSide = "light";
+      playCard(state, "p0", "flip");
+      settle(state);
+      expectTurnOf(state, "p1");
+    });
+
+    it("gives the next player a time limit after a Chaos card", () => {
+      const state = table([[card("peek", null, "peek")], TWO("b"), TWO("c"), TWO("d")], { ...lastStand, modeId: "chaos" });
+      playCard(state, "p0", "peek");
+      settle(state);
+      expectTurnOf(state, "p1");
+    });
+  });
+
+  it("uses a declared color only for cards that need one", () => {
+    const number = table([[card("r1", "red", 1), ...TWO("a")], TWO("b"), TWO("c")]);
+    playCard(number, "p0", "r1", "blue");
+    expect(number.activeColor).toBe("red");
+
+    const drawn = table([[card("r1", "red", 1), ...TWO("a")], TWO("b"), TWO("c")]);
+    drawn.players[0]!.drawnCardId = "r1";
+    playDrawn(drawn, "p0", true, "blue");
+    expect(drawn.activeColor).toBe("red");
+
+    // A Chaos card leaves the color open, and its player cannot take that away.
+    const [open, declared] = [undefined, "blue" as const].map((color) => {
+      const chaos = table([[card("peek", null, "peek"), ...TWO("a")], TWO("b"), TWO("c")], { modeId: "chaos" });
+      playCard(chaos, "p0", "peek", color);
+      return chaos.activeColor;
+    });
+    expect(declared).toBe(open);
+
+    const wild = table([[card("w", null, "wild"), ...TWO("a")], TWO("b"), TWO("c")]);
+    playCard(wild, "p0", "w", "blue");
+    expect(wild.activeColor).toBe("blue");
   });
 
   it("hands the room over once the host is gone for good", () => {

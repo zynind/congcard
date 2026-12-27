@@ -1023,6 +1023,8 @@ export function playCard(
   }
 
   const card = player.hand[cardIndex]!;
+  // Any other card brings its own color, or leaves the color open.
+  const chosenColor = needsDeclaredColor(card) ? declaredColor : undefined;
   const activeColor = state.activeColor;
   const discardTop = topDiscard(state);
   const wildcardColorOpen = isAnyColorOpen(state, discardTop);
@@ -1046,13 +1048,13 @@ export function playCard(
     throw new GameError("invalid_card", "That card cannot be played now.");
   }
 
-  if (needsDeclaredColor(card) && !declaredColor) {
+  if (needsDeclaredColor(card) && !chosenColor) {
     throw new GameError("color_required", "Choose a color for this Wild card.");
   }
   if (isNukeCountdownActive(state) && isNukeBlockedCard(card)) {
     throw new GameError("nuke_blocked_card", "Wild and Chaos cards are blocked during the Nuke countdown.");
   }
-  if (declaredColor && !modeColors(state).includes(declaredColor)) {
+  if (chosenColor && !modeColors(state).includes(chosenColor)) {
     throw new GameError("invalid_color", "That color is not active on this side.");
   }
 
@@ -1081,8 +1083,8 @@ export function playCard(
     state.activeColor = undefined;
   }
 
-  if (declaredColor) {
-    state.activeColor = declaredColor;
+  if (chosenColor) {
+    state.activeColor = chosenColor;
   }
 
   updateOneWindowForPlayedValue(state, player, card.value);
@@ -4818,8 +4820,12 @@ function finishPlayerOrCompleteRound(state: GameStateInternal, winnerId: string)
   }
 
   finishLastStandPlayer(state, winnerId);
-  if (!maybeCompleteLastStandRound(state)) {
-    syncPauseState(state);
+  if (maybeCompleteLastStandRound(state)) {
+    return;
+  }
+  // The effect of the last card may have stopped the clock, and the next player needs it again.
+  if (!syncPauseState(state).paused && state.turnDeadline === undefined) {
+    setTurnDeadline(state);
   }
 }
 
