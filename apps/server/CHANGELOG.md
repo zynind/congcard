@@ -14,6 +14,7 @@ The protocol changed. Release the backend and the frontend together.
 - Teams can be dropped between rounds with `room.updateSettings { teamsEnabled: false }` when a player is gone; all other settings stay locked.
 - `chat.emote` as a light broadcast with a cooldown; it no longer writes to the action log.
 - Seeded random-round simulation (`test/simulation.test.ts`, `SIM_SEED`, `SIM_ROUNDS`, `SIM_ROUND`).
+- The same server in Rust (`apps/server-rs`), wire compatible and with its own image. This server stays the reference and the rollback; the known differences are in `apps/server-rs/README.md`.
 
 ### Changed
 

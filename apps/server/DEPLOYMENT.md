@@ -20,6 +20,8 @@ Health check path:
 /healthz
 ```
 
+The Rust server in `apps/server-rs` can take the place of this service with the same variables and health check. See [Switching to the Rust image](../../DEPLOYMENT.md#switching-to-the-rust-image-appsserver-rs) for the switch and the rollback.
+
 After Railway is live, use the generated backend domain in the frontend repository:
 
 ```bash

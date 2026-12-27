@@ -1,5 +1,5 @@
 /** The functions of the TypeScript engine that change a game, repeated on the Rust engine and compared. */
-import { dlopen, FFIType, ptr } from "bun:ffi";
+import { dlopen, FFIType, ptr, suffix } from "bun:ffi";
 import { resolve } from "node:path";
 import { applySnapshotDelta, type GameSnapshot, type GameSnapshotDelta } from "@congcard/shared/protocol";
 import { pack, unpack } from "msgpackr";
@@ -31,7 +31,7 @@ interface Twin {
   history: string[];
 }
 
-const { symbols } = dlopen(resolve(import.meta.dir, "../target/release/examples/liboracle.dylib"), {
+const { symbols } = dlopen(resolve(import.meta.dir, `../target/release/examples/liboracle.${suffix}`), {
   oracle: { args: [FFIType.ptr, FFIType.u32, FFIType.ptr, FFIType.u32], returns: FFIType.u32 }
 });
 

@@ -21,6 +21,19 @@ LOG_LEVEL=info
 RANDOMIZE_FLIP_PAIRS=1
 ```
 
+### Switching to the Rust image (`apps/server-rs`)
+
+`apps/server-rs` is the same backend in Rust. It speaks the same protocol and uses the same port, health check, and environment variables, so the frontend needs no change. Switch only while the TypeScript backend of the same version is live; then a rollback does not change the protocol.
+
+1. In the settings of the Railway service, set Root Directory to `apps/server-rs`. Railway then builds the `Dockerfile` in it.
+2. Clear the custom build and start commands. The image has no shell and starts the server itself.
+3. Keep the variables, the health check path `/healthz`, and a single replica, then deploy.
+4. Open `/healthz` (should return `{"ok":true,...}`) and play a round from the frontend.
+
+To roll back, redeploy the last TypeScript deployment, or set Root Directory back to the repository root, restore both commands above, and deploy.
+
+Run one process per service, because rooms are stored in memory. Active rooms end on a switch in either direction, as on every deploy.
+
 ## Vercel Frontend (`apps/web`)
 
 Deploy the monorepo in Vercel with Root Directory set to `apps/web` (Vercel detects Bun workspaces automatically via `bun.lock` and transpiles `@congcard/shared`).
@@ -56,6 +69,13 @@ Build and start the server from the repository root:
 ```bash
 bun run build:server
 bun run start:server
+```
+
+To run the Rust server instead, stop this one and use the following commands (requires a stable Rust toolchain). It reads the same `apps/server/.env`:
+
+```bash
+bun run build:server:rs
+bun run start:server:rs
 ```
 
 ### 2. Expose port `2567` over HTTPS/WSS with Cloudflare Tunnel

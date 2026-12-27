@@ -24,7 +24,11 @@
     "test": "bun --cwd apps/server run test && bun --cwd apps/web run test",
     "test:server": "bun --cwd apps/server run test",
     "test:web": "bun --cwd apps/web run test",
-    "test:e2e": "bun --cwd apps/web run test:e2e"
+    "test:e2e": "bun --cwd apps/web run test:e2e",
+    "build:server:rs": "cargo build --release --locked -j 4 --manifest-path apps/server-rs/Cargo.toml --bin congcard-server",
+    "start:server:rs": "cd apps/server && ../server-rs/target/release/congcard-server",
+    "test:server:rs": "cargo test --locked -j 4 --manifest-path apps/server-rs/Cargo.toml",
+    "parity:server:rs": "cargo build --release --locked -j 4 --manifest-path apps/server-rs/Cargo.toml --example oracle --features replay && bun test --preload ./apps/server-rs/parity/preload.ts ./apps/server/test/simulation.test.ts && bun test --preload ./apps/server-rs/parity/preload.ts ./apps/server-rs/parity/fuzz.test.ts"
   },
   "overrides": {
     "postcss": "^8.5.15",
