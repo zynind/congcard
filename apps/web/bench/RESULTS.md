@@ -1,0 +1,92 @@
+# Performance of the game table: results and experiments
+
+The table felt heavy in Chaos mode with ten players: the page froze when a game opened, effects dropped frames, and the browser used up to 2 GB of graphics memory. The rule for this work was to optimise only: no lower resolution, and no shadow, reflection, antialiasing or effect removed.
+
+Machine: MacBook Air M1, 8 GB, macOS 27.3, a Chromium browser, window of 1486 by 983 points at pixel ratio 2, High graphics tier, 27 December 2026. "Before" is commit `c65950a`.
+
+## Summary
+
+| | before | after |
+| --- | --- | --- |
+| First visit, longest frozen frame while the table opens, ms | 2,550 | 100 to 133 |
+| First visit, time until the 3D table shows, ms | 5,775 | 1,643 to 2,054 |
+| Nuke at stage 4 with ten seats, frames per second | 32 to 39 | 58 to 60, one run of 40 to 42 |
+| Same scene in both versions: memory of the GPU process at the peak, MB | 1,756 | 1,050 |
+| Same scene, time skip effect, MB | 1,456 | 950 |
+| Same scene, table at rest, MB | 709 | 696 |
+
+## Experiments
+
+### Opening the table
+
+| Idea | Result | Decision |
+| --- | --- | --- |
+| Compile the shaders with `compileAsync` before the first draw, and keep the flat table until then | Longest frame 2,550 to 816 ms | kept |
+| Draw the felt's wear from one repeating tile instead of about 81,500 rectangles per rebuild | Specks sit in other places; density and strength are the same | kept |
+| Rehearse the reflection map and the shadow pass too (`compilePasses.ts`) | `compileAsync` leaves them out. They blocked for 370 and 165 ms. Longest frame 816 to 100 to 133 ms | kept |
+| Draw one mesh per frame while the canvas is hidden | The first draw of a material builds a pipeline in the driver, up to 100 ms each | kept |
+
+### Frames
+
+| Idea | Result | Decision |
+| --- | --- | --- |
+| Remove `backdrop-filter` blurs behind panels that are nearly solid | Nuke scene 32 to 49 frames per second. The browser blurs the table again under every seat in every frame | kept |
+| Keep the blur of the turn chip only | 41 frames per second with it, 56 without | removed, background 5 % darker instead |
+| Keep the blur of the jump-in card | Short, and clearly visible | kept |
+
+### Graphics memory
+
+| Idea | Result | Decision |
+| --- | --- | --- |
+| Switch off the largest effect layers (220 and 260 vmax) | No change on their own. The guess that they were the cause was wrong | dropped |
+| Find the cost per effect layer | Rings 525 MB, sweep of light 260 to 360, time disc 250 to 300, scan lines 170, wash 100 | explains the peak |
+| Draw rings, sweep, sparks, scan lines and wash on one canvas (`ChaosEnergyField.tsx`) | Peak 1,756 to 1,279 MB | kept |
+| Draw the time disc and its dark backdrop on that canvas too | The browser holds 4 to 5 copies of a canvas, 23 MB each at this size. Time skip 1,139 to 950 MB | kept |
+| Set the canvas to 0 by 0 when the effect ends | With the row above, peak 1,279 to 1,050 MB. Copies left 1.5 s after the effect: 12 before, 8 now, none after 5 s | kept |
+| Move the full-screen backgrounds of the other effects to the canvas | Would save about 25 MB per layer, only while an effect plays | not done |
+| Smaller buffers for the 3D table | About 195 MB for 4x antialiasing, shadow map and card pictures. Less would be visible | not done |
+
+## A bug this fixed
+
+The rim and the brass inlay could show facets instead of a smooth curve. three.js picks a flat shader for a mesh that has no normals yet, and keeps it when the normals arrive. The old code sometimes drew before the size of the table was known, so the look depended on the order in which files loaded. The new code compiles after the size is known. Proof: the old code with only that wait added gives the same rim as the new code: a section of 70 by 100 pixels is identical, while 65 % of its values differ from the old picture.
+
+## How sure is it that nothing else changed
+
+- Both versions were frozen at the same moment of an effect and compared pixel by pixel. Apart from the rim, the mean difference is 0.6 to 3.6 of 255. It comes from lines that move about two frames apart, the phase of the screen shake, and the wear of the felt.
+- The table at rest, compared with old code that waits for the table's size: mean 0.29, largest 38 of 255, all from the wear of the felt.
+- All 287 web tests pass.
+
+## Real games
+
+Chaos mode, all rules, nine bots, High. Every game plays out differently, so these numbers show the range, not a precise gain.
+
+| | frames per second | longest frame, ms | peak of the GPU process, GB |
+| --- | --- | --- | --- |
+| before, 1 game without a storm effect | 42 | 700 | 1.48 |
+| after the shader and blur work, 2 games | 50, 45 | 1,250, 750 | 1.6 to 1.9 |
+| after the canvas storm, 2 games | 52, 54 | 183, 117 | 1.24 to 1.92 |
+| after one canvas for everything, 1 game of 36 s | 55 | 184 | 1.29 |
+
+The tab itself uses about 165 MB, of which 20 to 36 MB is JavaScript. Almost all of the memory is graphics memory.
+
+## How it was measured
+
+- Memory: `Tracing.requestMemoryDump` over the DevTools protocol, which lists every texture and buffer of the GPU process. Task Manager only shows the sum.
+- One fixed scene for both versions: the real `Board` with ten players, then time skip, then steal, each dumped 0.9 s after it starts. The figures are single runs.
+- First visit: a cold shader cache, frames timed from inside the page.
+- The test page and the scripts were temporary and are not in the repository.
+
+## Limits
+
+- Not measured: Safari, iPhone, Android, Windows, and machines with a separate graphics card.
+- Memory scales with the size and pixel ratio of the window. A smaller window uses less.
+- Memory returns when the browser collects garbage. Right after an effect the figure is higher than a few seconds later.
+
+## When the memory comes back
+
+GPU process in MB, for one steal effect on the table:
+
+| | table | effect | 0.4 s after | 5 s after | after a forced garbage collection |
+| --- | --- | --- | --- | --- | --- |
+| before | 706 | 1,279 | 1,187 | 859 | 822 |
+| after | 685 | 932 | 941 | 755 | 630 |

@@ -12,7 +12,7 @@ import { CHAOS_BUST_VFX_MS, type UiEvent } from "@/lib/events";
 import { selectBoardSnapshot, useRoomStore } from "@/lib/store";
 import { useTable3dActive } from "@/lib/table3d/registry";
 import { useNowAt } from "@/lib/useNow";
-import { ChaosEnergyField, TimeWarp } from "./ChaosEnergyField";
+import { ChaosEnergyField } from "./ChaosEnergyField";
 import { useGraphicsPreset } from "./AnimationProvider";
 import { CardView } from "./CardView";
 
@@ -282,7 +282,9 @@ function ChaosCinematic({ event, onDone, preset }: { event: ChaosUiEvent; onDone
     palette,
     duration: Math.max(1.2, eventToastDurationMs(event) / 1000),
     sparks: CHAOS_SPARKS.slice(0, preset.particleCount).map(([, , rotate], index) => rotate + index * 37),
-    spinning: event.kind === "timeskip"
+    warp: event.kind === "timeskip"
+      ? { duration: Math.max(1.4, eventToastDurationMs(event) / 1000), autoplay: event.phase === "autoplay" }
+      : null
   };
 
   const shakeDelay = event.kind === "flashbang" ? 0.3 : event.kind === "peek" ? 0.5 : 0.12;
@@ -1374,8 +1376,6 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
     const returning = event.phase === "sequence";
     return (
       <div className="absolute inset-0 z-[1] grid place-items-center" aria-hidden="true">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(33,92,88,0.2),rgba(7,10,23,0.94)_78%)]" />
-        <TimeWarp duration={Math.max(1.4, dur)} autoplay={autoplay} />
         {autoplay ? targets.map((playerId, index) => <SeatPulse key={playerId} playerId={playerId} index={index} delay={index} label="WARP" />) : null}
         {returning && event.actorId ? <SeatPulse playerId={event.actorId} index={0} delay={0.08} label="RETURN" /> : null}
         {!autoplay && !returning ? (

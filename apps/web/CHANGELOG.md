@@ -28,8 +28,13 @@ The protocol changed. Release the backend and the frontend together.
 - The buttons for the next step stay in view on the result screen.
 - The direction ring turns once when the direction changes instead of spinning forever, and the round-end confetti stops by itself.
 
+- The 3D table opens without freezing the page: its shaders compile in the background while the flat table stays in place.
+- Chaos effects draw their storm on one canvas and free it when they end. The graphics memory at the peak fell by about 40 % in the test scene; see `bench/RESULTS.md`.
+- Panels that are nearly solid no longer blur the table behind them, which cost about a third of the frame rate with ten players under Nuke.
+
 ### Fixed
 
+- The rim of the 3D table could show facets instead of a smooth curve, depending on the order in which files loaded.
 - One and Catch could sit under the table tools or wait for an animation, which cost Safari players the penalty.
 - The 3D table no longer turns flat at a steady 30 frames per second, the cap of Safari in Low Power Mode.
 - Garbled trophy symbol in the Last Stand results.

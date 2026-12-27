@@ -10,21 +10,22 @@ export interface ChaosFieldLook {
   duration: number;
   /** The direction of each spark, in degrees. */
   sparks: readonly number[];
-  /** Turns the sweep of light almost twice instead of half a turn. */
-  spinning: boolean;
+  /** A time skip also darkens the table and turns a disc of light over it. */
+  warp: { duration: number; autoplay: boolean } | null;
 }
 
-/** Paints one moment. Returns false after the last one. */
+/** Paints one moment over what is there. Returns false after the last one. */
 type Painter = (seconds: number) => boolean;
-type PainterFactory = (canvas: HTMLCanvasElement, context: CanvasRenderingContext2D) => Painter;
+/** Makes a picture that is painted once and then drawn in every frame. */
+type Bake = (width: number, height: number) => [HTMLCanvasElement, CanvasRenderingContext2D];
 
 /**
- * One canvas as large as the screen for a whole effect. As elements, each ring and glow was a layer
- * of its own, often larger than the screen, and a chaos card took up to 1 GB of graphics memory.
+ * The storm behind a chaos card, all on one canvas as large as the screen. As elements, each ring and
+ * glow was a layer of its own, often larger than the screen, and a card took 1 GB of graphics memory.
  */
-function EffectCanvas({ create }: { create: PainterFactory }) {
+export function ChaosEnergyField({ look }: { look: ChaosFieldLook }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const firstCreate = useRef(create);
+  const firstLook = useRef(look);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -32,45 +33,50 @@ function EffectCanvas({ create }: { create: PainterFactory }) {
     if (!canvas || !context) return;
     // An animation without keyframes: keeps the time of the elements that move along with the canvas.
     const clock = canvas.animate(null, { duration: 60_000 });
-    let paint: Painter;
+    const baked: HTMLCanvasElement[] = [];
+    let painters: Painter[] = [];
     let frame = 0;
+    // The browser keeps several copies of a canvas until it collects garbage, unless the canvas is empty.
+    const release = () => {
+      window.cancelAnimationFrame(frame);
+      for (const surface of [canvas, ...baked.splice(0)]) surface.width = surface.height = 0;
+    };
+    const bake: Bake = (width, height) => {
+      const surface = document.createElement("canvas");
+      surface.width = Math.max(1, Math.ceil(width));
+      surface.height = Math.max(1, Math.ceil(height));
+      baked.push(surface);
+      return [surface, surface.getContext("2d")!];
+    };
     const onFrame = () => {
-      frame = paint(Number(clock.currentTime ?? 0) / 1_000) ? window.requestAnimationFrame(onFrame) : 0;
+      const seconds = Number(clock.currentTime ?? 0) / 1_000;
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.clearRect(0, 0, canvas.width, canvas.height);
+      const moving = painters.map((paint) => paint(seconds)).some(Boolean);
+      frame = moving ? window.requestAnimationFrame(onFrame) : 0;
     };
     const restart = () => {
-      window.cancelAnimationFrame(frame);
+      release();
       const ratio = window.devicePixelRatio || 1;
       canvas.width = Math.round(canvas.clientWidth * ratio);
       canvas.height = Math.round(canvas.clientHeight * ratio);
-      paint = firstCreate.current(canvas, context);
+      const { warp } = firstLook.current;
+      painters = [createField(canvas, context, firstLook.current, bake)];
+      if (warp) painters.push(createWarp(canvas, context, warp, bake));
       onFrame();
     };
     restart();
     window.addEventListener("resize", restart);
     return () => {
-      window.cancelAnimationFrame(frame);
       window.removeEventListener("resize", restart);
       clock.cancel();
+      release();
     };
   }, []);
 
-  return <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />;
-}
-
-/** The storm behind a chaos card. */
-export function ChaosEnergyField({ look }: { look: ChaosFieldLook }) {
   return (
     <div data-testid="chaos-energy-field" className="absolute inset-0 z-[1] overflow-hidden" aria-hidden="true">
-      <EffectCanvas create={(canvas, context) => createField(canvas, context, look)} />
-    </div>
-  );
-}
-
-/** The disc of light that turns over the table during a time skip. */
-export function TimeWarp({ duration, autoplay }: { duration: number; autoplay: boolean }) {
-  return (
-    <div data-testid="timeskip-overscan" className="absolute inset-0 overflow-hidden">
-      <EffectCanvas create={(canvas, context) => createWarp(canvas, context, duration, autoplay)} />
+      <canvas ref={canvasRef} className="absolute inset-0 h-full w-full" />
     </div>
   );
 }
@@ -95,21 +101,22 @@ function fade(values: number[], ease: typeof easeOut, times = evenly(values)) {
 
 const linear = (value: number) => value;
 
-function createField(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, look: ChaosFieldLook): Painter {
-  const { palette: [hot, energy], duration, sparks, spinning } = look;
+function createField(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, look: ChaosFieldLook, bake: Bake): Painter {
+  const { palette: [hot, energy], duration, sparks, warp } = look;
   const ratio = window.devicePixelRatio || 1;
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
   const vmax = viewportMax();
 
-  const wash = bakeWash(look, width, height);
+  const wash = bakeWash(bake, look, width, height);
   const washAlpha = fade([0, 0.88, 0.52, 0.78, 0], easeInOut, [0, 0.12, 0.48, 0.82, 1]);
 
-  const sweep = bakeSweep(hot, energy);
-  const sweepEase = spinning ? linear : easeOut;
+  const sweep = bakeSweep(bake, hot, energy);
+  // A time skip turns the light almost twice instead of half a turn.
+  const sweepEase = warp ? linear : easeOut;
   const sweepSize = 220 * vmax;
   const sweepAlpha = fade([0, 0.92, 0.46, 0], sweepEase);
-  const sweepAngle = track(spinning ? [-120, 520] : [-22, 210], sweepEase);
+  const sweepAngle = track(warp ? [-120, 520] : [-22, 210], sweepEase);
   const sweepScale = track([0.78, 1.08, 1.24], sweepEase);
 
   const ringRadius = Math.min(70 * vmax, 760) / 2;
@@ -124,22 +131,18 @@ function createField(canvas: HTMLCanvasElement, context: CanvasRenderingContext2
   }));
 
   const sparkLength = Math.min(47 * vmax, 560);
-  const spark = bakeSpark(hot, energy, sparkLength, ratio);
+  const spark = bakeSpark(bake, hot, energy, sparkLength, ratio);
   const sparkSeconds = Math.min(duration, 1.75);
   const sparkAlpha = fade([0, 0.9, 0.2, 0], easeOut);
   const sparkStretch = track([0.05, 1.18, 0.72, 1.36], easeOut);
 
-  const lines = bakeLines(context, hot, ratio);
+  const lines = bakeLines(bake, context, hot, ratio);
   const linesAlpha = fade([0, 0.55, 0.18, 0], linear);
 
   const lastSpark = 0.3 + Math.max(0, sparks.length - 1) * 0.045 + sparkSeconds;
   const end = Math.max(duration, rings[2]!.delay + ringSeconds, lastSpark);
 
   return (seconds) => {
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.globalAlpha = 1;
-    context.globalCompositeOperation = "source-over";
-    context.clearRect(0, 0, canvas.width, canvas.height);
     const progress = Math.min(1, seconds / duration);
 
     /** Draws around the middle of the screen, measured in CSS pixels. */
@@ -192,11 +195,13 @@ function createField(canvas: HTMLCanvasElement, context: CanvasRenderingContext2
       context.globalCompositeOperation = "screen";
       context.fillStyle = lines;
       context.fillRect(0, -canvas.height, canvas.width, canvas.height);
+      context.globalCompositeOperation = "source-over";
     }
     return seconds < end;
   };
 }
 
+const WARP_SHADE: readonly WeighedStop[] = [[0, 33, 92, 88, 0.2], [0.78, 7, 10, 23, 0.94]];
 const WARP_LIGHT: readonly WeighedStop[] = [
   [0, 255, 241, 142, 0.3],
   [0.25, 35, 220, 210, 0.24],
@@ -205,11 +210,17 @@ const WARP_LIGHT: readonly WeighedStop[] = [
   [1, 255, 241, 142, 0.3]
 ];
 
-function createWarp(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, duration: number, autoplay: boolean): Painter {
+function createWarp(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, { duration, autoplay }: NonNullable<ChaosFieldLook["warp"]>, bake: Bake): Painter {
   const ratio = window.devicePixelRatio || 1;
   const vmax = viewportMax();
   // The disc is larger than the screen, whose upper left corner is also that of the box around the disc.
   const radius = 130 * vmax;
+  const [shade, shadeContext] = bake(canvas.width / 8, canvas.height / 8);
+  const [halfWidth, halfHeight] = [shade.width / 2, shade.height / 2];
+  const dark = shadeContext.createRadialGradient(halfWidth, halfHeight, 0, halfWidth, halfHeight, Math.hypot(halfWidth, halfHeight));
+  for (const [offset, color] of blendStops(WARP_SHADE)) dark.addColorStop(offset, color);
+  shadeContext.fillStyle = dark;
+  shadeContext.fillRect(0, 0, shade.width, shade.height);
   const light = blendStops(WARP_LIGHT);
   const rim = bellGradient(context, radius, radius - 1.5 * 22 * vmax, "#000000", 0.48);
   const halo = bellGradient(context, radius, radius + 1.5 * 18 * vmax, "#45eee0", 0.2);
@@ -221,7 +232,7 @@ function createWarp(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D
     const progress = Math.min(1, seconds / duration);
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.globalAlpha = 1;
-    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(shade, 0, 0, canvas.width, canvas.height);
     context.setTransform(ratio, 0, 0, ratio, radius * ratio, radius * ratio);
     context.globalAlpha = level(progress);
     const disc = conicGradient(context, 0, angle(progress), light);
@@ -241,16 +252,9 @@ function createWarp(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D
   };
 }
 
-function surface(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.max(1, Math.ceil(width));
-  canvas.height = Math.max(1, Math.ceil(height));
-  return [canvas, canvas.getContext("2d")!];
-}
-
 /** The gradients are smooth, so a quarter of the size shows no difference. */
-function bakeWash({ palette: [, energy, deep] }: ChaosFieldLook, width: number, height: number): HTMLCanvasElement {
-  const [canvas, context] = surface(width / 4, height / 4);
+function bakeWash(bake: Bake, { palette: [, energy, deep] }: ChaosFieldLook, width: number, height: number): HTMLCanvasElement {
+  const [canvas, context] = bake(width / 4, height / 4);
   const [halfWidth, halfHeight] = [canvas.width / 2, canvas.height / 2];
   context.translate(halfWidth, halfHeight);
   context.save();
@@ -269,8 +273,8 @@ function bakeWash({ palette: [, energy, deep] }: ChaosFieldLook, width: number, 
   return canvas;
 }
 
-function bakeSweep(hot: string, energy: string): HTMLCanvasElement {
-  const [canvas, context] = surface(SWEEP_SIZE, SWEEP_SIZE);
+function bakeSweep(bake: Bake, hot: string, energy: string): HTMLCanvasElement {
+  const [canvas, context] = bake(SWEEP_SIZE, SWEEP_SIZE);
   const middle = SWEEP_SIZE / 2;
   const light = conicGradient(context, middle, 0, [
     [0, `${energy}00`], [0.09, `${energy}2b`], [0.18, `${energy}00`],
@@ -334,8 +338,8 @@ function bellGradient(context: CanvasRenderingContext2D, from: number, to: numbe
 
 const SPARK_MARGIN = 26;
 
-function bakeSpark(hot: string, energy: string, length: number, ratio: number): HTMLCanvasElement {
-  const [canvas, context] = surface((length + SPARK_MARGIN * 2) * ratio, (3 + SPARK_MARGIN * 2) * ratio);
+function bakeSpark(bake: Bake, hot: string, energy: string, length: number, ratio: number): HTMLCanvasElement {
+  const [canvas, context] = bake((length + SPARK_MARGIN * 2) * ratio, (3 + SPARK_MARGIN * 2) * ratio);
   const [left, top, wide, high] = [SPARK_MARGIN * ratio, SPARK_MARGIN * ratio, length * ratio, 3 * ratio];
   context.shadowColor = `${energy}99`;
   context.shadowBlur = 16 * ratio;
@@ -354,9 +358,9 @@ function bakeSpark(hot: string, energy: string, length: number, ratio: number): 
 }
 
 /** Faint scan lines: one pixel in eight, fading in from below. */
-function bakeLines(context: CanvasRenderingContext2D, hot: string, ratio: number): CanvasPattern {
+function bakeLines(bake: Bake, context: CanvasRenderingContext2D, hot: string, ratio: number): CanvasPattern {
   const period = Math.max(1, Math.round(8 * ratio));
-  const [canvas, tile] = surface(1, period);
+  const [canvas, tile] = bake(1, period);
   for (let row = 0; row < period; row += 1) {
     const level = ((period - row - 0.5) / period) * 8 - 7;
     if (level <= 0) continue;

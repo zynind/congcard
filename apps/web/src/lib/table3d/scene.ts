@@ -493,9 +493,9 @@ class TableScene3d implements Table3d {
   /**
    * Drawing with a shader that is still compiling blocks the page, for over a second on some
    * machines. The flat table stays until the driver is done. The probe changes every lit
-   * shader, so it has to be there first.
+   * shader, so it has to be there first. So does the table's shape: three.js gives a mesh without
+   * normals a flat shader and keeps it when they arrive, which put facets on the rim.
    */
-
   private prepare(): void {
     if (this.shaders !== "waiting" || !this.probeSettled || !this.box) return;
     this.shaders = "compiling";

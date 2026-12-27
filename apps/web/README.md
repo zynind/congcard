@@ -59,6 +59,8 @@ On the high graphics tier the board loads a three.js table after the first paint
 
 ## Performance
 
+What was tried to make the table smooth and use less memory, with measurements, is in [bench/RESULTS.md](bench/RESULTS.md).
+
 ```bash
 bunx playwright test -c playwright.perf.config.ts -g load    # first visit on a slow phone, landing page to lobby
 bunx playwright test -c playwright.perf.config.ts -g idle    # main-thread share while waiting for a turn

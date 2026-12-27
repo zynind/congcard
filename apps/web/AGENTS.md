@@ -28,6 +28,7 @@ This repository is the Next.js frontend for CongCard, a private-room real-time m
 - `src/lib/useNow.ts` — server-synced clock; prefer `useNowAt` and `useSecondsLeft` over a ticking `useNow`.
 - `src/lib/listSlide.ts` — slides list items to new places; `m` components have no `layout` prop.
 - `src/lib/table3d/` — three.js table behind the DOM board; loaded lazily by `TableScene`, never imported statically.
+- `bench/RESULTS.md` — what was tried for frame rate and graphics memory, and why. Read it before changing the table or the effects, and add new experiments.
 - `e2e/` — Playwright tests that play real rounds.
 - `test/` — Vitest/jsdom tests for UI helpers and components.
 

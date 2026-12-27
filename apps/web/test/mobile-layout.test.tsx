@@ -160,7 +160,6 @@ describe("mobile layout surfaces", () => {
     renderWithIntl(<GameEventOverlay />);
 
     expect(screen.getByTestId("chaos-energy-field")).toBeInTheDocument();
-    expect(screen.getByTestId("timeskip-overscan")).toHaveClass("absolute", "inset-0");
   });
 
   it("suppresses the turn banner during blocking Chaos phases", () => {
