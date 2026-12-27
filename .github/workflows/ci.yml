@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "perf/**"]
   pull_request:
 
 permissions:
@@ -24,3 +24,49 @@ jobs:
       - run: bun run test
       - run: bun run build
       - run: bun audit
+
+  server-rs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.5.0"
+      - run: rustup toolchain install stable --profile minimal --component rustfmt,clippy
+      - run: rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/server-rs
+      - run: bun install --frozen-lockfile
+      - run: cargo fmt --check
+        working-directory: apps/server-rs
+      - run: cargo clippy --locked -j 4 --all-targets --all-features -- -D warnings
+        working-directory: apps/server-rs
+      - run: bun run test:server:rs
+      - run: bun run build:server:rs
+      - run: bun run parity:server:rs
+        env:
+          FUZZ_ROOMS: 60
+      - run: bun run build:server
+      - run: bun test ./apps/server-rs/parity/wire.test.ts
+        env:
+          SERVER: rust
+      - run: bun test ./apps/server-rs/parity/wire.test.ts
+        env:
+          SERVER: ts
+
+  image-rs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t congcard-server apps/server-rs
+      - name: Start the image and read its memory
+        run: |
+          docker run -d --name server --memory 512m -p 2567:2567 congcard-server
+          for attempt in $(seq 20); do curl -fsS http://127.0.0.1:2567/healthz && break; sleep 0.5; done
+          curl -fsS http://127.0.0.1:2567/healthz
+          docker image inspect -f 'image size: {{.Size}} bytes' congcard-server
+          docker stats --no-stream
+          docker stop -t 5 server
+          docker logs server
+          test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
