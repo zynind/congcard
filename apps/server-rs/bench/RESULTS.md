@@ -10,7 +10,7 @@ Machine: MacBook Air M1, 8 GB, macOS 27.3. Bun 1.5.0, Rust stable, 27 December 2
 | Build the delta for watchers once per broadcast and send the same bytes to all of them | A move is encoded for the players it concerns and once for the rest | kept |
 | Compare encoded slots byte by byte instead of keeping a copy of the game | No second game state per room | kept |
 | Stop reading when a read does not fill the buffer | 37,790 to 36,760 instructions per message sent; one system call less per message received | kept |
-| Collect the answers to everything that arrived together into one write | Needed for fairness: 128 KB of tiny pings caused more than 20,000 writes. No change for normal play | kept |
+| Collect the answers to everything that arrived together into one write | Needed for fairness: 128 KB of tiny pings would cause more than 20,000 writes. No change for normal play | kept |
 | Fewer system calls per broadcast | Not possible with one TCP connection per client. The kernel takes 74 % of the CPU time at 100 rooms, and the same 1.3 s in both servers | limit |
 
 ## Limits of the comparison
@@ -22,7 +22,7 @@ Machine: MacBook Air M1, 8 GB, macOS 27.3. Bun 1.5.0, Rust stable, 27 December 2
 
 ## How sure is the parity
 
-- Engine: more than 550,000 steps of random games and 4 million compared snapshots without a difference.
+- Engine: 546,000 steps of random games and 320,000 random requests, the latter with 3.7 million compared snapshots, without a difference.
 - Wire: 30 tests that hold for both servers. Browser: all 21 end-to-end tests of the web client against the Rust server.
 - Sensitivity: of 30 random mistakes put into the engine and the snapshots, short runs of the parity tests (60 rooms each) found 23. The full-size run found one more of the two tried again, and the other cannot be reached. The remaining five are in rare branches and were not looked into further.
 
