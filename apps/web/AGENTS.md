@@ -23,6 +23,7 @@ This repository is the Next.js frontend for CongCard, a private-room real-time m
 - `src/lib/` — API helpers, Colyseus snapshot events, client-side UI rule hints, sound, store, server-synced clock.
 - `src/i18n/locale.ts` — the language, kept in a cookie. Pages are built in English; `LocaleProvider` puts the player's language in before the first paint.
 - `scripts/serve.ts` — serves the built site in production. `scripts/compress.ts` makes the compressed copies during the build.
+- `Dockerfile` — the production image, built from the repository root. It has no `node_modules`, so `scripts/serve.ts` may import only from Bun and Node.
 - `messages/en.json` and `messages/id.json` — user-facing translations; keep both in sync.
 - `../../packages/shared/src/protocol.ts` — shared protocol types, constants, and pure helpers.
 - `../../packages/shared/src/schemas.ts` — zod schemas; keep them out of client components so zod stays out of the bundle. `../../packages/shared/src/index.ts` re-exports both files.
