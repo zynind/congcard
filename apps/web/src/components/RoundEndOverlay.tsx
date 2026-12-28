@@ -124,7 +124,7 @@ function RoundEndDialog({ snapshot, send, onLeave, reactions }: RoundEndOverlayP
 
   return (
     <motion.div
-      className="fixed inset-0 z-50 grid place-items-center overflow-hidden bg-black/80 p-3 sm:p-4"
+      className="results-overlay fixed inset-0 z-[60] grid place-items-center overflow-hidden bg-black/80 p-3"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -137,152 +137,157 @@ function RoundEndDialog({ snapshot, send, onLeave, reactions }: RoundEndOverlayP
         animate={{ scale: 1, y: 0 }}
         exit={{ scale: 0.85, opacity: 0 }}
         transition={{ type: "spring", stiffness: 280, damping: 24 }}
-        className="mobile-modal modal-round-end panel relative grid gap-4 p-5 text-center sm:p-6"
+        className="mobile-modal modal-round-end panel relative grid text-center"
         role="dialog"
         aria-modal="true"
+        aria-labelledby="round-end-title"
       >
-        <div>
-          <p className="display text-sm font-black uppercase tracking-[0.2em] text-[var(--gold)]">
-            {snapshot.phase === "gameEnd" ? t("roundEnd.gameTitle") : t("roundEnd.roundTitle")}
-          </p>
-          {winningTeam !== undefined ? (
-            <>
-              <motion.div
-                className="mt-3 flex justify-center gap-3"
-                initial={{ scale: 0 }}
-                animate={{ scale: [0, 1.15, 1] }}
-                transition={{ delay: 0.2, duration: 0.5 }}
-              >
-                {winningPair.map((player) => (
-                  <Avatar key={player.id} avatarId={player.avatarId} size={68} className="ring-4 ring-[var(--gold)]" />
-                ))}
-              </motion.div>
-              <h2 className="display mt-2 text-3xl font-black">{t("roundEnd.teamWinner", { team: teamLetter(winningTeam) })}</h2>
-              <p className="mt-1 font-bold">
-                {winningPair.length === 2
-                  ? t("teams.members", { first: winningPair[0]!.nickname, second: winningPair[1]!.nickname })
-                  : winningPair[0]?.nickname}
+        <div className="round-end-content premium-scroll">
+          <div className="result-social">
+            <div className="result-winner">
+              <p id="round-end-title" className="text-sm font-black uppercase tracking-[0.16em] text-[var(--gold)]">
+                {snapshot.phase === "gameEnd" ? t("roundEnd.gameTitle") : t("roundEnd.roundTitle")}
               </p>
-            </>
-          ) : winner ? (
-            <>
-              <motion.div
-                className="mt-3 flex justify-center"
-                initial={{ scale: 0 }}
-                animate={{ scale: [0, 1.3, 1] }}
-                transition={{ delay: 0.2, duration: 0.5 }}
-              >
-                <Avatar
-                  avatarId={winner.avatarId}
-                  size={84}
-                  className="ring-4 ring-[var(--gold)] shadow-[0_0_36px_rgba(242,193,78,0.55)]"
-                />
-              </motion.div>
-              <h2 className="display mt-2 text-3xl font-black">{t("roundEnd.winner", { name: winner.nickname })}</h2>
-            </>
-          ) : null}
-        </div>
+              {winningTeam !== undefined ? (
+                <>
+                  <motion.div
+                    className="mt-3 flex justify-center gap-3"
+                    initial={{ scale: 0 }}
+                    animate={{ scale: [0, 1.15, 1] }}
+                    transition={{ delay: 0.2, duration: 0.5 }}
+                  >
+                    {winningPair.map((player) => (
+                      <Avatar key={player.id} avatarId={player.avatarId} size={68} className="ring-4 ring-[var(--gold)]" />
+                    ))}
+                  </motion.div>
+                  <h2 className="display mt-2 text-3xl font-black">{t("roundEnd.teamWinner", { team: teamLetter(winningTeam) })}</h2>
+                  <p className="mt-1 font-bold">
+                    {winningPair.length === 2
+                      ? t("teams.members", { first: winningPair[0]!.nickname, second: winningPair[1]!.nickname })
+                      : winningPair[0]?.nickname}
+                  </p>
+                </>
+              ) : winner ? (
+                <>
+                  <motion.div
+                    className="mt-3 flex justify-center"
+                    initial={{ scale: 0 }}
+                    animate={{ scale: [0, 1.3, 1] }}
+                    transition={{ delay: 0.2, duration: 0.5 }}
+                  >
+                    <Avatar
+                      avatarId={winner.avatarId}
+                      size={84}
+                      className="ring-4 ring-[var(--gold)] shadow-[0_0_36px_rgba(242,193,78,0.55)]"
+                    />
+                  </motion.div>
+                  <h2 className="display mt-2 text-3xl font-black">{t("roundEnd.winner", { name: winner.nickname })}</h2>
+                </>
+              ) : null}
+            </div>
 
-        {me && reactions ? (
-          <ReactionMenu disabled={reactions.coolingDown || me.away} onSend={reactions.sendReaction} className="is-row" />
-        ) : null}
-        <RoundChat players={snapshot.players} selfId={snapshot.self?.id} canSend={Boolean(me && !me.away)} send={send} />
-
-        <div className="rounded-xl bg-black/30 p-3">
-          <div className="mb-2 flex justify-between text-xs font-bold uppercase tracking-[0.14em] text-[var(--muted)]">
-            <span>{t("roundEnd.player")}</span>
-            <span>{showLastStand ? t("roundEnd.place") : t("roundEnd.score")}</span>
+            {me && reactions ? (
+              <ReactionMenu disabled={reactions.coolingDown || me.away} onSend={reactions.sendReaction} className="is-row" />
+            ) : null}
+            <RoundChat players={snapshot.players} selfId={snapshot.self?.id} canSend={Boolean(me && !me.away)} send={send} />
           </div>
-          <div className="grid gap-1.5">
-            {showLastStand
-              ? lastStandRows!.map(({ player, placement }, index) => (
-                  <StandingRow
-                    key={player.id}
-                    player={player}
-                    index={index}
-                    rowClass={
-                      player.id === winner?.id ? "bg-[var(--gold)]/20 font-black" : placement.isLoser ? "bg-red-950/45" : "bg-black/20"
-                    }
-                    marked={player.id === winner?.id}
-                    trailing={
-                      <span className={placement.isLoser ? "font-black text-red-200" : "tabular-nums"}>
-                        {placement.isLoser ? t("roundEnd.lost") : t("roundEnd.placement", { rank: placement.rank })}
-                      </span>
-                    }
-                  />
-                ))
-              : winningTeam !== undefined
-                ? teamGroups.map(({ team, players }, groupIndex) => (
-                    <section key={team} className={groupIndex > 0 ? "mt-2" : ""} aria-label={t("teams.name", { team: teamLetter(team) })}>
-                      <h3 className="mb-1.5 flex items-center gap-2 px-1 text-left text-sm font-black">
-                        <TeamBadge team={team} decorative />
-                        {t("teams.name", { team: teamLetter(team) })}
-                        {team === winningTeam ? <WinnerMark /> : null}
-                      </h3>
-                      <div className="grid gap-1.5">
-                        {players.map((player, index) => (
-                          <StandingRow
-                            key={player.id}
-                            player={player}
-                            index={groupIndex * 2 + index}
-                            rowClass={team === winningTeam ? "bg-[var(--gold)]/20 font-black" : "bg-black/20"}
-                            trailing={<span className="tabular-nums">{player.score}</span>}
-                          />
-                        ))}
-                      </div>
-                    </section>
-                  ))
-                : ranked.map((player, index) => (
+
+          <div className="result-standings">
+            <div className="mb-2 flex justify-between text-xs font-bold uppercase tracking-[0.14em] text-[var(--muted)]">
+              <span>{t("roundEnd.player")}</span>
+              <span>{showLastStand ? t("roundEnd.place") : t("roundEnd.score")}</span>
+            </div>
+            <div className="standing-list">
+              {showLastStand
+                ? lastStandRows!.map(({ player, placement }, index) => (
                     <StandingRow
                       key={player.id}
                       player={player}
                       index={index}
-                      rowClass={player.id === winner?.id ? "bg-[var(--gold)]/20 font-black" : "bg-black/20"}
+                      rowClass={
+                        player.id === winner?.id ? "bg-[var(--gold)]/20 font-black" : placement.isLoser ? "bg-red-950/45" : "bg-black/20"
+                      }
                       marked={player.id === winner?.id}
-                      trailing={<span className="tabular-nums">{player.score}</span>}
+                      trailing={
+                        <span className={placement.isLoser ? "font-black text-red-200" : "tabular-nums"}>
+                          {placement.isLoser ? t("roundEnd.lost") : t("roundEnd.placement", { rank: placement.rank })}
+                        </span>
+                      }
                     />
-                  ))}
-          </div>
-        </div>
-
-        {roundScore && !showLastStand ? (
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.45 }}
-            className="rounded-xl bg-black/30 p-3 text-left"
-          >
-            <p className="display text-center text-lg font-black text-[var(--gold)]">
-              {t("roundEnd.earnedThisRound", { points: roundScore.total })}
-            </p>
-            <p className="mb-2 mt-0.5 text-center text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--muted)]">
-              {t("roundEnd.fromOpponents")}
-            </p>
-            <div className="grid gap-1.5">
-              {scoredHands?.map((entry) => {
-                const player = playerById.get(entry.playerId);
-                if (!player) return null;
-                return (
-                  <div key={entry.playerId} className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-3 py-1.5">
-                    <span className="flex min-w-0 items-center gap-2 truncate">
-                      <Avatar avatarId={player.avatarId} size={20} />
-                      <span className="truncate">{player.nickname}</span>
-                    </span>
-                    <span className="flex shrink-0 items-center gap-2 text-xs">
-                      <span className="text-[var(--muted)]">{t("roundEnd.cardsLeft", { count: entry.cardCount })}</span>
-                      <span className="tabular-nums font-black text-[var(--gold)]">+{entry.handValue}</span>
-                    </span>
-                  </div>
-                );
-              })}
+                  ))
+                : winningTeam !== undefined
+                  ? teamGroups.map(({ team, players }, groupIndex) => (
+                      <section key={team} className={groupIndex > 0 ? "mt-2" : ""} aria-label={t("teams.name", { team: teamLetter(team) })}>
+                        <h3 className="mb-1.5 flex items-center gap-2 px-1 text-left text-sm font-black">
+                          <TeamBadge team={team} decorative />
+                          {t("teams.name", { team: teamLetter(team) })}
+                          {team === winningTeam ? <WinnerMark /> : null}
+                        </h3>
+                        <div className="grid gap-1.5">
+                          {players.map((player, index) => (
+                            <StandingRow
+                              key={player.id}
+                              player={player}
+                              index={groupIndex * 2 + index}
+                              rowClass={team === winningTeam ? "bg-[var(--gold)]/20 font-black" : "bg-black/20"}
+                              trailing={<span className="tabular-nums">{player.score}</span>}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    ))
+                  : ranked.map((player, index) => (
+                      <StandingRow
+                        key={player.id}
+                        player={player}
+                        index={index}
+                        rowClass={player.id === winner?.id ? "bg-[var(--gold)]/20 font-black" : "bg-black/20"}
+                        marked={player.id === winner?.id}
+                        trailing={<span className="tabular-nums">{player.score}</span>}
+                      />
+                    ))}
             </div>
-            <p className="mt-2.5 text-center text-[11px] leading-relaxed text-[var(--muted)]">
-              {t(scoringRuleKey)}
-              <br />
-              {t(winningTeam !== undefined ? "roundEnd.scoringRuleNoteTeams" : "roundEnd.scoringRuleNote")}
-            </p>
-          </motion.div>
-        ) : null}
+          </div>
+
+          {roundScore && !showLastStand ? (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.45 }}
+              className="result-breakdown text-left"
+            >
+              <p className="display text-center text-lg font-black text-[var(--gold)]">
+                {t("roundEnd.earnedThisRound", { points: roundScore.total })}
+              </p>
+              <p className="mb-2 mt-0.5 text-center text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--muted)]">
+                {t("roundEnd.fromOpponents")}
+              </p>
+              <div className="grid gap-1.5">
+                {scoredHands?.map((entry) => {
+                  const player = playerById.get(entry.playerId);
+                  if (!player) return null;
+                  return (
+                    <div key={entry.playerId} className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-3 py-1.5">
+                      <span className="flex min-w-0 items-center gap-2 truncate">
+                        <Avatar avatarId={player.avatarId} size={20} />
+                        <span className="truncate">{player.nickname}</span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-2 text-xs">
+                        <span className="text-[var(--muted)]">{t("roundEnd.cardsLeft", { count: entry.cardCount })}</span>
+                        <span className="tabular-nums font-black text-[var(--gold)]">+{entry.handValue}</span>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="mt-2.5 text-center text-[11px] leading-relaxed text-[var(--muted)]">
+                {t(scoringRuleKey)}
+                <br />
+                {t(winningTeam !== undefined ? "roundEnd.scoringRuleNoteTeams" : "roundEnd.scoringRuleNote")}
+              </p>
+            </motion.div>
+          ) : null}
+        </div>
 
         <div className="round-end-actions">
           {snapshot.phase === "roundEnd" ? (
@@ -339,7 +344,7 @@ function StandingRow({
       initial={{ opacity: 0, x: -16 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ delay: 0.25 + index * 0.08 }}
-      className={`flex items-center justify-between rounded-lg px-3 py-2 ${rowClass}`}
+      className={`standing-row flex items-center justify-between rounded-lg ${rowClass}`}
     >
       <span className="flex items-center gap-2 truncate">
         <Avatar avatarId={player.avatarId} size={24} className={player.chaosBusted ? "busted-avatar" : ""} />

@@ -33,6 +33,12 @@ Pemilik ruang dapat memilih kartu mode atau menekan **Acak mode**. Setiap pemain
 
 Meja 3D menggunakan Three.js, material PBR, dan pencahayaan HDRI. Sorotan pada lis kuningan mengikuti arah giliran. Meja Standard berwarna hijau, 0–7 berwarna biru, dan Chaos berwarna merah. Meja Flip berubah mengikuti sisi kartu. Pada perangkat tanpa WebGL, permainan beralih ke tampilan 2D. Pemain juga dapat memilih kualitas grafis rendah.
 
+## Ikuti ronde sampai selesai
+
+Di layar lebar, [panel di samping meja](docs/meja-penonton.jpg) menampilkan skor dan kartu yang sedang diambil. Dalam Last Stand, panel mengurutkan pemain yang sudah selesai berdasarkan peringkat dan menampilkan jumlah kartu pemain yang masih bermain.
+
+Pada [layar hasil ronde](docs/hasil-ronde.jpg), pemain dapat mengobrol sambil melihat peringkat. Di ponsel, tombol piala membuka papan skor selama permainan.
+
 ## Jalankan di komputer Anda
 
 Server Rust memakai API Unix. Di Windows, jalankan server melalui WSL dengan distribusi Linux. Gunakan Bun 1.5.0 atau lebih baru, Node.js 24.17.0 atau lebih baru, dan [Rust versi stabil](https://rustup.rs). Jalankan perintah berikut dari direktori utama proyek.

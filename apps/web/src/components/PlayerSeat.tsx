@@ -145,16 +145,16 @@ export const PlayerSeat = memo(function PlayerSeat({
         {player.connected ? <PingBadge ping={player.ping} playerId={player.id} /> : null}
       </div>
 
-      <div className="seat-score mt-0.5 flex flex-wrap items-center justify-center gap-x-1.5">
-        <CardCountChip count={player.cardCount} label={t("board.cards", { count: player.cardCount })} oppositeHand={player.oppositeHand} />
-        <span className="whitespace-nowrap text-[10px] font-bold text-[var(--muted)]">{t("board.points", { score: player.score })}</span>
-      </div>
-
       {finished ? (
-        <div className={`mt-0.5 text-center text-[10px] font-black ${busted ? "text-orange-300" : "text-green-200"}`}>
+        <div className={`seat-result mt-0.5 text-center text-[10px] font-black ${busted ? "text-orange-300" : "text-green-200"}`}>
           {busted ? t("board.chaosBusted") : t("board.finishedRank", { rank: finishedRank ?? "" })}
         </div>
-      ) : null}
+      ) : (
+        <div className="seat-score mt-0.5 flex flex-wrap items-center justify-center gap-x-1.5">
+          <CardCountChip count={player.cardCount} label={t("board.cards", { count: player.cardCount })} oppositeHand={player.oppositeHand} />
+          <span className="whitespace-nowrap text-[10px] font-bold text-[var(--muted)]">{t("board.points", { score: player.score })}</span>
+        </div>
+      )}
       {!player.connected ? <div className="mt-0.5 text-center text-[10px] font-bold text-red-300">{t("lobby.offline")}</div> : null}
       {player.connected && player.away ? <div className="mt-0.5 text-center text-[10px] font-bold text-[var(--gold)]">{t("lobby.away")}</div> : null}
     </div>

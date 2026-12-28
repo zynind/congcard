@@ -124,3 +124,9 @@ Bantalan kulit memakai satu mesh tambahan. Sorotan giliran menggeser tekstur kec
 Pada 28 Desember 2026, pengujian lanjutan menggunakan Chromium dengan WebGL 2, kualitas Tinggi, dan sembilan bot dalam mode Chaos. Sebelum jarak antartumpukan dan ukuran kartu disesuaikan, tinggi halaman melebihi layar sebesar 41 piksel pada 568 × 320 dan satu piksel pada 640 × 360 serta 740 × 360. Setelah penyesuaian, lebar dan tinggi halaman permainan sesuai dengan layar pada ketiga ukuran tersebut serta pada 320 × 568, 390 × 844, 844 × 390, 768 × 1024, dan 1440 × 900.
 
 Uji unit memeriksa bahwa `TableMesh.dispose()` melepaskan geometri dan material keempat permukaan meja, termasuk bantalan kulit. Pengujian ini memeriksa pemanggilan `dispose()` tanpa mengukur pemakaian memori GPU.
+
+## Tampilan penonton dan hasil ronde
+
+Pada 28 Desember 2026, Playwright memuat build produksi dengan data simulasi sepuluh pemain. Pada 1280 × 736, tampilan pemain yang telah selesai dalam Last Stand semula melebihi tinggi layar sebesar 373 piksel. Delapan kotak pemain beririsan dengan kotak lain. Setelah papan skor dipindahkan ke samping, ukuran meja berubah dari 681 × 324 menjadi 849 × 581 piksel. Semua kotak pemain terpisah dan halaman tidak perlu digulir.
+
+Chromium dan WebKit menampilkan kesepuluh peringkat Last Stand tanpa menggulir dialog pada 1280 × 736, 1100 × 600, dan 390 × 844. Pada 390 × 844, rincian perhitungan poin untuk sepuluh pemain masih memerlukan pengguliran di dalam dialog. Tombol tindakan tetap berada di luar area gulir.

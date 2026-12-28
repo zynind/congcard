@@ -1138,6 +1138,14 @@ export function Board({
   const [batchSelecting, setBatchSelecting] = useState(false);
   const [batchShortcutCommand, setBatchShortcutCommand] = useState<BatchShortcutCommand | null>(null);
   const [utilityPanel, setUtilityPanel] = useState<UtilityPanel | null>(null);
+  const [docked, setDocked] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1100px) and (min-height: 600px)");
+    const update = () => setDocked(query.matches);
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
   const reactions = useReactionSender(send);
   const [seenSwapId, setSeenSwapId] = useState(snapshot.pendingHandSwap?.id);
   const [handGeneration, setHandGeneration] = useState(0);
@@ -1389,113 +1397,122 @@ export function Board({
   const handleDraw = useCallback(() => send("game.drawCard"), [send]);
   const handlePassDrawn = useCallback(() => send("game.playDrawn", { play: false }), [send]);
 
+  const watching = !isPlayer || finished;
+  const viewerStatus = watching ? <ViewerStatus role={selfRole} finishedRank={me?.finishedRank} /> : null;
+
   return (
     <>
-      <GameUtilityDock
-        snapshot={snapshot}
-        panel={utilityPanel}
-        onSelect={(next) => setUtilityPanel((current) => current === next ? null : next)}
-        onClose={() => setUtilityPanel(null)}
-        reactions={reactions}
-      />
-      <ReactionAnnouncer players={snapshot.players} />
+      <div className={`play-layout${docked ? " is-docked" : ""}${watching ? " is-watching" : ""}`}>
+        <GameUtilityDock
+          snapshot={snapshot}
+          docked={docked}
+          viewerStatus={docked ? viewerStatus : null}
+          panel={utilityPanel ?? (docked ? "scores" : null)}
+          onSelect={(next) => setUtilityPanel((current) => current === next ? null : next)}
+          onClose={() => setUtilityPanel(null)}
+          reactions={reactions}
+        />
+        <ReactionAnnouncer players={snapshot.players} />
 
-      <section data-table-mode={snapshot.settings.modeId} className={`board${selfColorDraw ? " board--color-draw" : ""}`}>
-        <TableScene snapshot={snapshot} />
-        <div className="board-zone relative">
-          <Suspense fallback={null}><RoundTable snapshot={snapshot} isMyTurn={isMyTurn} canDraw={canDraw} onDraw={handleDraw} /></Suspense>
-          {snapshot.pendingDraw ? <DrawProgress snapshot={snapshot} /> : null}
-          {snapshot.pendingChaos ? <ChaosChoicePanel snapshot={snapshot} send={send} /> : null}
-          <HandSwapPanel snapshot={snapshot} send={send} />
-          {paused ? <PauseBanner /> : null}
-        </div>
+        <section data-table-mode={snapshot.settings.modeId} className={`board${selfColorDraw ? " board--color-draw" : ""}`}>
+          <TableScene snapshot={snapshot} />
+          <div className="board-zone relative">
+            <Suspense fallback={null}><RoundTable snapshot={snapshot} isMyTurn={isMyTurn} canDraw={canDraw} onDraw={handleDraw} /></Suspense>
+            {!docked && snapshot.pendingDraw ? <DrawProgress snapshot={snapshot} /> : null}
+            {snapshot.pendingChaos ? <ChaosChoicePanel snapshot={snapshot} send={send} /> : null}
+            <HandSwapPanel snapshot={snapshot} send={send} />
+            {paused ? <PauseBanner /> : null}
+          </div>
 
-        <div className="board-zone relative">
-          <div className="contextual-action-rail">
-            <UnoButton
-              canCallOne={Boolean(canCallOne)}
-              callWindow={
-                canCallOne && snapshot.oneWindow
-                  ? {
-                      opensAt: snapshot.oneWindow.opensAt,
-                      deadline: snapshot.oneWindow.deadline,
-                      callPending: snapshot.oneWindow.callPending,
-                      callResolvesAt: snapshot.oneWindow.callResolvesAt
-                    }
-                  : undefined
-              }
-              onCallOne={() => send("game.callOne")}
-              catchTarget={
-                oneTarget && snapshot.oneWindow
-                  ? {
-                      id: oneTarget.id,
-                      nickname: oneTarget.nickname,
-                      opensAt: snapshot.oneWindow.opensAt,
-                      deadline: snapshot.oneWindow.deadline,
-                      callPending: snapshot.oneWindow.callPending,
-                      callResolvesAt: snapshot.oneWindow.callResolvesAt
-                    }
-                  : undefined
-              }
-              onCatch={(targetId) => send("game.catchOne", { targetId })}
-              showKeys={snapshot.settings.keyboardShortcutsEnabled}
-            />
-            {isPlayer && !finished && !playerAway && !paused ? (
-              <ChallengeModal
-                snapshot={snapshot}
-                send={send}
-                actionLocked={eventLocked || batchSelecting || batchResolving || effectBlocking || playerAway || paused || Boolean(selectedCard)}
-                canBatchStack={canBatchChallengeStack}
-                onBatchStack={() => setBatchShortcutCommand((current) => ({ id: (current?.id ?? 0) + 1, type: "toggle" }))}
+          <div className="board-zone relative">
+            <div className="contextual-action-rail">
+              <UnoButton
+                canCallOne={Boolean(canCallOne)}
+                callWindow={
+                  canCallOne && snapshot.oneWindow
+                    ? {
+                        opensAt: snapshot.oneWindow.opensAt,
+                        deadline: snapshot.oneWindow.deadline,
+                        callPending: snapshot.oneWindow.callPending,
+                        callResolvesAt: snapshot.oneWindow.callResolvesAt
+                      }
+                    : undefined
+                }
+                onCallOne={() => send("game.callOne")}
+                catchTarget={
+                  oneTarget && snapshot.oneWindow
+                    ? {
+                        id: oneTarget.id,
+                        nickname: oneTarget.nickname,
+                        opensAt: snapshot.oneWindow.opensAt,
+                        deadline: snapshot.oneWindow.deadline,
+                        callPending: snapshot.oneWindow.callPending,
+                        callResolvesAt: snapshot.oneWindow.callResolvesAt
+                      }
+                    : undefined
+                }
+                onCatch={(targetId) => send("game.catchOne", { targetId })}
+                showKeys={snapshot.settings.keyboardShortcutsEnabled}
               />
-            ) : null}
+              {isPlayer && !finished && !playerAway && !paused ? (
+                <ChallengeModal
+                  snapshot={snapshot}
+                  send={send}
+                  actionLocked={eventLocked || batchSelecting || batchResolving || effectBlocking || playerAway || paused || Boolean(selectedCard)}
+                  canBatchStack={canBatchChallengeStack}
+                  onBatchStack={() => setBatchShortcutCommand((current) => ({ id: (current?.id ?? 0) + 1, type: "toggle" }))}
+                />
+              ) : null}
+            </div>
+            <div className="own-reaction">
+              <ReactionBubble playerId={me?.id} />
+            </div>
+            <div
+              ref={anchorRef("hand")}
+              className={`hand-panel hand-reveal panel p-3 transition-shadow duration-300 ${isMyTurn ? "my-turn-glow" : ""}`}
+            >
+              <TurnBanner />
+              {isPlayer && !finished ? (
+                <>
+                  {playerAway ? <AwayHint onReturn={() => send("room.setAway", { away: false })} /> : null}
+                  <div className="mb-1 flex flex-wrap items-center justify-between gap-2 px-1">
+                    <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-[var(--muted)]">
+                      {!docked ? (
+                        <>
+                          <img src={asset(`/table/mode-${snapshot.settings.modeId}.webp`)} alt="" width="22" height="22" />
+                          <span className="text-[var(--gold)]">{t(`lobby.${modeTitle[snapshot.settings.modeId]}`)}</span>
+                        </>
+                      ) : null}
+                      <span className="max-sm:sr-only">{t("board.yourHand")}</span>
+                      {me?.team !== undefined ? <TeamBadge team={me.team} /> : null}
+                    </span>
+                    <span className="text-xs font-bold text-[var(--muted)]">
+                      {t("board.cards", { count: snapshot.self?.hand.length ?? 0 })} · {t("board.points", { score: me?.score ?? 0 })}
+                    </span>
+                  </div>
+                  {pendingDraw?.playerId === snapshot.self?.id && pendingDraw?.reason === "colorHunt" ? (
+                    <ColorDrawControls snapshot={snapshot} send={send} />
+                  ) : null}
+                  <Suspense fallback={null}>
+                    <Hand
+                      key={handGeneration}
+                      snapshot={snapshot}
+                      isMyTurn={isMyTurn}
+                      actionLocked={actionLocked}
+                      batchShortcutCommand={batchShortcutCommand}
+                      sentCardId={sentCardId}
+                      onPlay={play}
+                      onPlayBatch={playBatch}
+                      onBatchSelectionChange={setBatchSelecting}
+                      onPassDrawn={handlePassDrawn}
+                    />
+                  </Suspense>
+                </>
+              ) : docked ? null : viewerStatus}
+            </div>
           </div>
-          <div className="own-reaction">
-            <ReactionBubble playerId={me?.id} />
-          </div>
-          <div
-            ref={anchorRef("hand")}
-            className={`hand-panel hand-reveal panel p-3 transition-shadow duration-300 ${isMyTurn ? "my-turn-glow" : ""}`}
-          >
-            <TurnBanner />
-            {isPlayer && !finished ? (
-              <>
-                {playerAway ? <AwayHint onReturn={() => send("room.setAway", { away: false })} /> : null}
-                <div className="mb-1 flex flex-wrap items-center justify-between gap-2 px-1">
-                  <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.16em] text-[var(--muted)]">
-                    <img src={asset(`/table/mode-${snapshot.settings.modeId}.webp`)} alt="" width="22" height="22" />
-                    <span className="text-[var(--gold)]">{t(`lobby.${modeTitle[snapshot.settings.modeId]}`)}</span>
-                    <span className="max-sm:sr-only">{t("board.yourHand")}</span>
-                    {me?.team !== undefined ? <TeamBadge team={me.team} /> : null}
-                  </span>
-                  <span className="text-xs font-bold text-[var(--muted)]">
-                {t("board.cards", { count: snapshot.self?.hand.length ?? 0 })} · {t("board.points", { score: me?.score ?? 0 })}
-                  </span>
-                </div>
-                {pendingDraw?.playerId === snapshot.self?.id && pendingDraw?.reason === "colorHunt" ? (
-                  <ColorDrawControls snapshot={snapshot} send={send} />
-                ) : null}
-                <Suspense fallback={null}>
-                  <Hand
-                    key={handGeneration}
-                    snapshot={snapshot}
-                    isMyTurn={isMyTurn}
-                    actionLocked={actionLocked}
-                    batchShortcutCommand={batchShortcutCommand}
-                    sentCardId={sentCardId}
-                    onPlay={play}
-                    onPlayBatch={playBatch}
-                    onBatchSelectionChange={setBatchSelecting}
-                    onPassDrawn={handlePassDrawn}
-                  />
-                </Suspense>
-              </>
-            ) : (
-              <ViewerStatus snapshot={snapshot} role={finished ? "spectator" : selfRole} finishedRank={me?.finishedRank} />
-            )}
-          </div>
-        </div>
-      </section>
+        </section>
+      </div>
 
       <Suspense fallback={null}><FlightLayer /></Suspense>
       <TurnAlertLayer isMyTurn={isMyTurn} isAway={playerAway} roomCode={snapshot.code} />
@@ -1623,7 +1640,7 @@ function DrawProgress({ snapshot }: { snapshot: GameSnapshot }) {
   const visibleCardCount = completedCards.length + (pending.reveal ? 1 : 0);
 
   return (
-    <div className="pointer-events-none absolute right-2 top-2 z-30 flex max-w-[calc(100%-16px)] justify-end">
+    <div className="draw-progress pointer-events-none absolute right-2 top-2 z-30 flex max-w-[calc(100%-16px)] justify-end">
       <div className="draw-progress-panel" role="status" aria-live="polite">
         <div className="draw-progress-header">
           <div className="display truncate text-sm font-black">{t("board.drawingFor", { name: recipient?.nickname ?? t("board.waiting") })}</div>
@@ -1693,64 +1710,14 @@ function ColorDrawControls({ snapshot, send }: { snapshot: GameSnapshot; send: (
   );
 }
 
-function ViewerStatus({ snapshot, role, finishedRank }: { snapshot: GameSnapshot; role: ParticipantRole; finishedRank?: number }) {
+function ViewerStatus({ role, finishedRank }: { role: ParticipantRole; finishedRank?: number }) {
   const t = useTranslations();
   const statusKey = finishedRank ? "board.finishedRound" : role === "waiting" ? "board.waitingNextRound" : "board.spectatingOnly";
-  const viewers = snapshot.viewers ?? [];
-
   return (
-    <div className="grid gap-3 p-2">
-      <div className="rounded-xl border border-[var(--gold)]/35 bg-[var(--gold)]/10 p-4 text-center">
-        <p className="display text-lg font-black text-[var(--gold)]">
-          {finishedRank ? t(statusKey, { rank: finishedRank }) : t(statusKey)}
-        </p>
-        <p className="mt-1 text-sm text-[var(--muted)]">{t("board.readOnlyView")}</p>
-      </div>
-
-      <div className="rounded-xl bg-black/25 p-3">
-        <div className="mb-2 flex items-center justify-between text-xs font-bold uppercase tracking-[0.14em] text-[var(--muted)]">
-          <span>{t("board.scoreboard")}</span>
-          <span>{t("board.viewersCount", { count: viewers.length })}</span>
-        </div>
-        <div className="grid gap-1.5">
-          {[...snapshot.players].sort((a, b) => b.score - a.score).map((player) => (
-            <div key={player.id} className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-3 py-2 text-sm">
-              <span className="flex min-w-0 items-center gap-2">
-                <Avatar avatarId={player.avatarId} size={24} />
-                {player.team !== undefined ? <TeamBadge team={player.team} /> : null}
-                <span className="truncate font-bold">{player.nickname}</span>
-                {!player.connected ? <span className="text-xs text-red-300">{t("lobby.offline")}</span> : null}
-                {player.connected && player.away ? <span className="text-xs text-[var(--gold)]">{t("lobby.away")}</span> : null}
-                {player.autoPlay ? (
-                  <span className="text-xs text-[var(--gold)]">
-                    {t(snapshot.settings.absentPlayerAction === "autoplay" ? "board.autoPlay" : "board.autoDraw")}
-                  </span>
-                ) : null}
-                  </span>
-              <span className="tabular-nums text-[var(--muted)]">{player.score}</span>
-                </div>
-          ))}
-        </div>
-      </div>
-
-      {viewers.length > 0 ? (
-        <div className="rounded-xl bg-black/25 p-3">
-          <div className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-[var(--muted)]">{t("board.viewers")}</div>
-          <div className="grid gap-1.5">
-            {viewers.map((viewer) => (
-              <div key={viewer.id} className="flex items-center justify-between gap-2 rounded-lg bg-black/20 px-3 py-2 text-sm">
-                <span className="flex min-w-0 items-center gap-2">
-                  <Avatar avatarId={viewer.avatarId} size={22} />
-                  <span className="truncate font-bold">{viewer.nickname}</span>
-                </span>
-                <span className={viewer.role === "waiting" ? "text-[var(--gold)]" : "text-[var(--muted)]"}>
-                  {t(`board.roles.${viewer.role}`)}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+    <div className="viewer-status" role="status">
+      {finishedRank ? <Trophy size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+      {finishedRank ? t(statusKey, { rank: finishedRank }) : t(statusKey)}
+      <span className="sr-only">{t("board.readOnlyView")}</span>
     </div>
   );
 }
@@ -1766,12 +1733,16 @@ const UTILITY_PANEL_TITLES: Record<UtilityPanel, string> = {
 
 function GameUtilityDock({
   snapshot,
+  docked,
+  viewerStatus,
   panel,
   onSelect,
   onClose,
   reactions
 }: {
   snapshot: GameSnapshot;
+  docked: boolean;
+  viewerStatus: ReactNode;
   panel: UtilityPanel | null;
   onSelect: (panel: UtilityPanel) => void;
   onClose: () => void;
@@ -1801,20 +1772,42 @@ function GameUtilityDock({
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [reactionsOpen]);
   const entries = snapshot.actionLog.slice(-12).reverse();
-  const sortedPlayers = [...snapshot.players].sort((a, b) => b.score - a.score || a.seat - b.seat);
+  const lastStand = snapshot.settings.scoreTarget === "lastStand";
+  const sortedPlayers = [...snapshot.players].sort((a, b) =>
+    lastStand
+      ? (a.finishedRank ?? snapshot.players.length + 1) - (b.finishedRank ?? snapshot.players.length + 1) || a.seat - b.seat
+      : b.score - a.score || a.seat - b.seat
+  );
 
   return (
     <div className="game-utility-root">
+      {docked ? (
+        <div className="table-mode">
+          <img src={asset(`/table/mode-${snapshot.settings.modeId}.webp`)} alt="" width="52" height="52" />
+          <div>
+            <strong>{t(`lobby.${modeTitle[snapshot.settings.modeId]}`)}</strong>
+            <span>{lastStand ? t("lobby.lastStand") : t("board.viewersCount", { count: snapshot.viewers.length })}</span>
+          </div>
+        </div>
+      ) : null}
+      {viewerStatus}
       <nav className="game-utility-nav" aria-label={t("board.tableTools")}>
-        <button type="button" className={panel === "log" ? "is-active" : ""} onClick={() => onSelect("log")} title={t("board.log")}>
+        <button type="button" className={panel === "log" ? "is-active" : ""} aria-pressed={panel === "log"} onClick={() => onSelect("log")} title={t("board.log")}>
           <List size={18} aria-hidden="true" />
           <span>{t("board.log")}</span>
         </button>
-        <button type="button" className={panel === "scores" ? "is-active" : ""} onClick={() => onSelect("scores")} title={t("board.scoreboard")}>
+        <button type="button" className={panel === "scores" ? "is-active" : ""} aria-pressed={panel === "scores"} onClick={() => onSelect("scores")} title={t("board.scoreboard")}>
           <Trophy size={18} aria-hidden="true" />
           <span>{t("board.scoreboard")}</span>
         </button>
-        <button type="button" className={panel === "viewers" ? "is-active" : ""} onClick={() => onSelect("viewers")} title={t("board.viewers")}>
+        <button
+          type="button"
+          className={panel === "viewers" ? "is-active" : ""}
+          aria-pressed={panel === "viewers"}
+          aria-label={t("board.viewers")}
+          title={t("board.viewers")}
+          onClick={() => onSelect("viewers")}
+        >
           <Eye size={18} aria-hidden="true" />
           <span>{snapshot.viewers.length}</span>
         </button>
@@ -1836,46 +1829,70 @@ function GameUtilityDock({
         {panel ? (
           <motion.aside
             className="game-utility-panel surface premium-scroll"
-            initial={{ opacity: 0, x: 14, scale: 0.97 }}
+            initial={docked ? false : { opacity: 0, x: 14, scale: 0.97 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
             exit={{ opacity: 0, x: 12, scale: 0.98 }}
             transition={{ duration: 0.18 }}
           >
             <header>
               <div>
-                <p className="section-label">{t("common.appName")}</p>
+                {!docked ? <p className="section-label">{t("common.appName")}</p> : null}
                 <h2 className="display mt-1 text-lg font-black">{t(UTILITY_PANEL_TITLES[panel])}</h2>
               </div>
-              <button type="button" className="icon-control" onClick={close} aria-label={t("common.close")}>
-                <X size={18} aria-hidden="true" />
-              </button>
+              {docked && panel === "scores" ? (
+                <span className="score-count">{sortedPlayers.length}</span>
+              ) : (
+                <button type="button" className="icon-control" onClick={close} aria-label={t("common.close")}>
+                  <X size={18} aria-hidden="true" />
+                </button>
+              )}
             </header>
-            {panel === "log" ? <div className="game-utility-list">
-        {entries.map((entry, index) => (
-          <div
-            key={entry.seq}
-            className="flex items-start gap-1.5"
-            style={{ opacity: 0.45 + 0.55 * ((entries.length - index) / entries.length) }}
-          >
-            <span aria-hidden="true">{LOG_ICON[entry.type] ?? "•"}</span>
-            <span className="min-w-0 flex-1">{translateLog(entry.message, t as Translate)}</span>
-          </div>
-        ))}
-      </div> : null}
+            {panel === "log" ? (
+              <div className="game-utility-list">
+                {entries.map((entry, index) => (
+                  <div
+                    key={entry.seq}
+                    className="flex items-start gap-1.5"
+                    style={{ opacity: 0.45 + 0.55 * ((entries.length - index) / entries.length) }}
+                  >
+                    <span aria-hidden="true">{LOG_ICON[entry.type] ?? "•"}</span>
+                    <span className="min-w-0 flex-1">{translateLog(entry.message, t as Translate)}</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
 
             {reactionsOpen ? <ReactionMenu disabled={reactions.coolingDown || away} onSend={reactions.sendReaction} /> : null}
 
             {panel === "scores" ? (
-              <div className="game-utility-list">
+              <div className="game-utility-list viewer-scores">
                 {sortedPlayers.map((player, index) => (
-                  <div key={player.id} className="game-score-row">
-                    <span className="game-score-rank">{index + 1}</span>
+                  <div key={player.id} className="game-score-row" data-self={player.id === snapshot.self?.id || undefined}>
+                    {!lastStand ? <span className="game-score-rank">{index + 1}</span> : null}
                     <Avatar avatarId={player.avatarId} size={30} />
                     {player.team !== undefined ? <TeamBadge team={player.team} /> : null}
                     <span className="min-w-0 flex-1 truncate font-black">{player.nickname}</span>
-                    <strong className="tabular-nums text-[var(--gold)]">{player.score}</strong>
+                    {!player.connected ? <span className="text-red-300">{t("lobby.offline")}</span> :
+                      player.away ? <span>{t("lobby.away")}</span> :
+                      player.autoPlay ? <span>{t(snapshot.settings.absentPlayerAction === "autoplay" ? "board.autoPlay" : "board.autoDraw")}</span> : null}
+                    <strong className="score-value">
+                      {lastStand
+                        ? player.finishedRank ? t("roundEnd.placement", { rank: player.finishedRank }) : t("board.cards", { count: player.cardCount })
+                        : player.score}
+                    </strong>
                   </div>
                 ))}
+              </div>
+            ) : null}
+
+            {docked && panel === "scores" && sortedPlayers.length <= 6 && entries.length > 0 ? (
+              <div className="recent-plays">
+                <h3>{t("board.log")}</h3>
+                <ol>
+                  {entries.slice(0, 3).map((entry) => (
+                    <li key={entry.seq}>{translateLog(entry.message, t as Translate)}</li>
+                  ))}
+                </ol>
               </div>
             ) : null}
 
@@ -1895,6 +1912,7 @@ function GameUtilityDock({
           </motion.aside>
         ) : null}
       </AnimatePresence>
+      {docked && snapshot.pendingDraw ? <DrawProgress snapshot={snapshot} /> : null}
     </div>
   );
 }
