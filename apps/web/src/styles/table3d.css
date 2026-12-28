@@ -539,7 +539,7 @@
     position: fixed;
     left: auto;
     right: 6px;
-    top: 42%;
+    top: max(148px, 42%);
     transform: translateY(-50%);
   }
 
@@ -570,6 +570,10 @@
     min-height: calc(100dvh - 52px);
   }
 
+  .table-strip .pile-slot {
+    row-gap: 7px;
+  }
+
   .hand-panel .hand-stack {
     padding-block: 5px 9px;
   }
@@ -577,6 +581,34 @@
   .hand-panel > .flex img {
     height: 16px;
     width: 16px;
+  }
+}
+
+@media (min-width: 530px) and (max-height: 355px) {
+  .board {
+    grid-template-rows: minmax(154px, 1fr) auto;
+  }
+
+  .table-strip .table-rim {
+    padding: 5px;
+    margin-block: 2px 9px;
+  }
+
+  .table-strip .table-center {
+    --face-width: 44px;
+    gap: 5px;
+  }
+
+  .table-strip .pile-slot {
+    row-gap: 4px;
+  }
+
+  .hand-panel .hand-row .card-normal {
+    --card-size: 44px;
+  }
+
+  .hand-panel.panel {
+    padding-block: 3px;
   }
 }
 

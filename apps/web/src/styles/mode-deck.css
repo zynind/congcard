@@ -263,6 +263,35 @@
   }
 }
 
+@container (max-width: 348px) {
+  .mode-heading .lobby-title {
+    font-size: 1.15rem;
+  }
+
+  .mode-random {
+    padding-inline: 7px;
+    gap: 4px;
+    font-size: .75rem;
+  }
+
+  .mode-slot {
+    min-height: 164px;
+  }
+
+  .mode-back {
+    padding: 8px;
+    line-height: 1.23;
+  }
+
+  .mode-back strong {
+    font-size: 1rem;
+  }
+
+  .mode-front {
+    padding-block: 8px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mode-sides, .mode-front img, .mode-slot { transition: none !important; }
 }

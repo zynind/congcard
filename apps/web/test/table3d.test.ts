@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PerspectiveCamera, Vector3 } from "three";
+import { PerspectiveCamera, Scene, Vector3 } from "three";
 import { AVATARS } from "@congcard/shared";
 import { avatarUri } from "../src/components/Avatar";
 import { AtlasCells, atlasLayout, cellOrigin } from "../src/lib/table3d/atlasCells";
@@ -12,6 +12,7 @@ import { PARTICLE_CAPACITY, PARTICLE_STRIDE, penaltyBurstCount, seedBurst } from
 import { DISCARD_VISIBLE, DRAW_PILE_LAYERS, DiscardPile, drawPileLayers, pileOffset } from "../src/lib/table3d/piles";
 import { createView, frustumPlanes, heightLimit, pixelToPlane, projectToPixel, raiseToHeight, sizeAtHeight } from "../src/lib/table3d/projection";
 import { tableStateFromSnapshot } from "../src/lib/table3d/state";
+import { TableMesh } from "../src/lib/table3d/tableMesh";
 import type { CardFace, TableState } from "../src/lib/table3d/types";
 import { card, gameSnapshot } from "./snapshot-fixtures";
 
@@ -175,6 +176,26 @@ describe("table state", () => {
 
 describe("table mesh", () => {
   const box: TableBox = { cx: 10, cy: -5, halfWidth: 400, halfHeight: 200, radiusX: 400, radiusY: 200 };
+
+  it("removes every surface and releases its geometry and material on teardown", () => {
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    try {
+      const scene = new Scene();
+      const table = new TableMesh(scene, false);
+      table.rebuild(box, "base", 1);
+      expect(scene.children).toHaveLength(4);
+      const released = vi.fn();
+      for (const { geometry, material } of table.meshes) {
+        geometry.addEventListener("dispose", released);
+        material.addEventListener("dispose", released);
+      }
+      table.dispose();
+      expect(scene.children).toHaveLength(0);
+      expect(released).toHaveBeenCalledTimes(table.meshes.length * 2);
+    } finally {
+      context.mockRestore();
+    }
+  });
 
   it("reads computed border radii", () => {
     expect(resolveRadius("50%", 800, 400)).toEqual({ x: 400, y: 200 });

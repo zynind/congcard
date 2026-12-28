@@ -43,7 +43,7 @@ export class TableMesh {
   private readonly feltCanvas = document.createElement("canvas");
   private feltMap: CanvasTexture | null = null;
   private geometryKey = "";
-  readonly meshes: readonly Mesh[];
+  readonly meshes: readonly Mesh<BufferGeometry, MeshStandardMaterial>[];
   readonly rim: Mesh<BufferGeometry, MeshPhysicalMaterial>;
   private readonly inlay: Mesh<BufferGeometry, MeshPhysicalMaterial>;
   private readonly felt: Mesh<BufferGeometry, MeshStandardMaterial>;
@@ -127,7 +127,7 @@ export class TableMesh {
   }
 
   dispose(): void {
-    for (const mesh of [this.rim, this.inlay, this.felt]) {
+    for (const mesh of this.meshes) {
       this.scene.remove(mesh);
       mesh.geometry.dispose();
       mesh.material.dispose();

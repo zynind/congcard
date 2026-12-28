@@ -120,3 +120,7 @@ GPU process in MB, for one steal effect on the table:
 Pada 27 Desember 2026, Chromium dengan WebGL 2 dan setelan Tinggi menjalankan mode Standard dengan satu pemain dan lima bot pada 1440 × 900. Dalam satu pengamatan, selang waktu sejak papan muncul hingga penanda 3D aktif adalah 696 ms. Jeda terpanjang antara dua panggilan `requestAnimationFrame` selama pemuatan adalah 289 ms. Angka ini berasal dari komputer dan prosedur yang berbeda dari pengukuran Mac di atas.
 
 Bantalan kulit memakai satu mesh tambahan. Sorotan giliran menggeser tekstur kecil pada lis kuningan selama 540 ms. Uji Playwright memeriksa bahwa jumlah panggilan gambar WebGL tidak bertambah selama lima detik saat meja diam. Pada 320 × 568, setiap kartu di tangan masih berada di dalam layar setelah baris pemain dipadatkan. Pada 640 × 360, halaman masih dapat bergulir vertikal sebesar satu piksel.
+
+Pada 28 Desember 2026, pengujian lanjutan menggunakan Chromium dengan WebGL 2, kualitas Tinggi, dan sembilan bot dalam mode Chaos. Sebelum jarak antartumpukan dan ukuran kartu disesuaikan, tinggi halaman melebihi layar sebesar 41 piksel pada 568 × 320 dan satu piksel pada 640 × 360 serta 740 × 360. Setelah penyesuaian, lebar dan tinggi halaman permainan sesuai dengan layar pada ketiga ukuran tersebut serta pada 320 × 568, 390 × 844, 844 × 390, 768 × 1024, dan 1440 × 900.
+
+Uji unit memeriksa bahwa `TableMesh.dispose()` melepaskan geometri dan material keempat permukaan meja, termasuk bantalan kulit. Pengujian ini memeriksa pemanggilan `dispose()` tanpa mengukur pemakaian memori GPU.
