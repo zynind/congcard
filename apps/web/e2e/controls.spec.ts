@@ -53,6 +53,10 @@ test("lobby settings, teams and reactions work by hand", async ({ browser, reque
     await expect(phone.getByRole("button", { name: "0-7", exact: true })).toBeDisabled();
     await phone.getByRole("button", { name: "Show Flip rules" }).tap();
     await expect(phone.getByRole("button", { name: "Show Flip front" })).toHaveAttribute("aria-expanded", "true");
+    // The picture of the front must not lie over the rules.
+    await expect(phone.locator('[data-mode="flip"] .mode-front img')).toBeHidden();
+    await expect(phone.locator("#mode-rule-flip")).toBeVisible();
+    await expect(phone.locator('[data-mode="chaos"] .mode-front img')).toBeVisible();
     await expect(zeroSeven).toHaveAttribute("aria-pressed", "true");
 
     // Each page hears the server on its own, so every step waits for the page it clicks on.

@@ -110,6 +110,8 @@
   place-items: center;
   text-align: center;
   backface-visibility: hidden;
+  /* Safari paints the picture of the far side anyway, so that side is hidden when the card stands on edge. */
+  transition: visibility 0s .08s;
   border-radius: calc(var(--radius) - 2px) calc(var(--radius) - 2px) 0 0;
   box-shadow: inset 0 1px 0 #fff4;
   background: radial-gradient(ellipse at 50% 40%, var(--wash), var(--ink) 52%, #031414 120%);
@@ -199,6 +201,10 @@
 
 .mode-slot[data-flipped="true"] .mode-sides {
   transform: rotateY(180deg);
+}
+
+.mode-slot[data-flipped="false"] .mode-back, .mode-slot[data-flipped="true"] .mode-front {
+  visibility: hidden;
 }
 
 .mode-flip {
@@ -293,9 +299,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mode-sides, .mode-front img, .mode-slot { transition: none !important; }
+  .mode-sides, .mode-face, .mode-front img, .mode-slot { transition: none !important; }
 }
 
-.low-graphics .mode-sides {
+.low-graphics .mode-sides, .low-graphics .mode-face {
   transition: none;
 }
