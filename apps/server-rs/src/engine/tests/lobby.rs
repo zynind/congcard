@@ -78,6 +78,38 @@ fn the_room_is_handed_over_once_the_host_is_gone() {
 }
 
 #[test]
+fn only_the_first_waiting_player_can_restart_an_abandoned_bot_table() {
+    let mut t = lobby(1, "");
+    t.ok("a adds; a adds; a starts");
+    t.phase = Phase::RoundEnd;
+    t.ok("a drops");
+    assert_eq!(t.join("b"), Role::Waiting);
+    assert_eq!(t.join("c"), Role::Waiting);
+    t.no("b starts", "not_host");
+    assert!(t.hand_over_host(Id::new("a")));
+    t.sync();
+    t.sees("b", "viewers.0: canStartNextRound=true");
+    t.no("c starts", "not_host");
+    t.ok("b starts");
+    assert_eq!(t.hosts(), "b");
+    t.sees("b", "self: role=player");
+}
+
+#[test]
+fn a_returning_seat_takes_precedence_over_the_waiting_queue() {
+    let mut t = table("g1 | g2", "");
+    t.ok("a drops; b drops");
+    assert!(t.hand_over_host(Id::new("a")));
+    t.phase = Phase::RoundEnd;
+    t.join("c");
+    t.join("d");
+    assert_eq!(t.waiting_starter(), Some(Id::new("c")));
+    t.resume("a", "a2");
+    assert_eq!(t.hosts(), "a2");
+    t.no("c starts", "not_host");
+}
+
+#[test]
 fn a_seat_is_taken_back_with_its_token() {
     let mut t = table("wild4 g1 g2 | b1 b2", "");
     t.ok("a plays wild4 blue");

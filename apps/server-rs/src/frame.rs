@@ -559,6 +559,7 @@ fn put_history<'a>(e: &mut Enc, key: &str, entries: impl ExactSizeIterator<Item 
 }
 
 fn put_viewers(e: &mut Enc, game: &Game) {
+    let starter = game.waiting_starter();
     let mut viewers: Vec<_> = game.viewers.iter().collect();
     if viewers.len() > 1 {
         viewers.sort_by(|a, b| compare_names(&a.nickname, &b.nickname));
@@ -570,6 +571,9 @@ fn put_viewers(e: &mut Enc, game: &Game) {
             e.field("avatarId", &viewer.avatar);
             e.field("connected", &viewer.connected);
             e.field("role", &viewer.role);
+            if starter == Some(viewer.id) {
+                e.field("canStartNextRound", &true);
+            }
         });
     });
 }

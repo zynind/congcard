@@ -533,6 +533,8 @@
     "title": "Pilih warna"
   },
   "roundEnd": {
+    "startAsHost": "Mulai ronde sebagai host baru",
+    "hostOffline": "Koneksi host terputus. Server menunggu host tersambung kembali.",
     "roundTitle": "Ronde selesai!",
     "gameTitle": "Permainan selesai!",
     "winner": "{name} menang!",

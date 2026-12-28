@@ -89,6 +89,10 @@ function RoundEndDialog({ snapshot, send, onLeave, reactions }: RoundEndOverlayP
   const isPlayer = snapshot.self?.role === "player";
   const playerById = new Map(snapshot.players.map((player) => [player.id, player]));
   const me = isPlayer && snapshot.self?.id ? playerById.get(snapshot.self.id) : undefined;
+  const successor = snapshot.self?.role === "waiting" && snapshot.viewers.some(
+    (viewer) => viewer.id === snapshot.self?.id && viewer.connected && viewer.canStartNextRound
+  );
+  const hostOffline = snapshot.players.some((player) => player.isHost && !player.connected);
   const winnerId = snapshot.gameWinnerId ?? snapshot.roundWinnerId;
   const winner = winnerId ? playerById.get(winnerId) : undefined;
   const lastStandRows = snapshot.lastStandPlacements
@@ -291,11 +295,7 @@ function RoundEndDialog({ snapshot, send, onLeave, reactions }: RoundEndOverlayP
 
         <div className="round-end-actions">
           {snapshot.phase === "roundEnd" ? (
-            !isPlayer ? (
-              <p className="text-sm text-[var(--muted)]">
-                {snapshot.self?.role === "waiting" ? t("roundEnd.waitingPlayer") : t("roundEnd.spectatorOnly")}
-              </p>
-            ) : me?.isHost ? (
+            me?.isHost || successor ? (
               <button
                 className="button !min-h-12"
                 onClick={() => {
@@ -303,10 +303,13 @@ function RoundEndDialog({ snapshot, send, onLeave, reactions }: RoundEndOverlayP
                   send("game.start");
                 }}
               >
-                {t(pairMissing ? "roundEnd.nextRoundWithoutTeams" : "roundEnd.nextRound")}
+                {t(pairMissing ? "roundEnd.nextRoundWithoutTeams" : successor ? "roundEnd.startAsHost" : "roundEnd.nextRound")}
               </button>
             ) : (
-              <p className="text-sm text-[var(--muted)]">{t("roundEnd.waitingHost")}</p>
+              <p className="text-sm text-[var(--muted)]">
+                {hostOffline ? t("roundEnd.hostOffline") : isPlayer ? t("roundEnd.waitingHost") :
+                  snapshot.self?.role === "waiting" ? t("roundEnd.waitingPlayer") : t("roundEnd.spectatorOnly")}
+              </p>
             )
           ) : null}
 

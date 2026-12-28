@@ -342,6 +342,8 @@ export interface PrivatePlayerState {
 }
 
 export interface PublicViewer {
+  /** Only the server can designate the first waiting player after host expiry. */
+  canStartNextRound?: boolean;
   id: string;
   nickname: string;
   avatarId: string;

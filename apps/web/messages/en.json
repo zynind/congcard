@@ -533,6 +533,8 @@
     "title": "Choose a color"
   },
   "roundEnd": {
+    "startAsHost": "Start round as new host",
+    "hostOffline": "The host disconnected. The server is waiting for them to reconnect.",
     "roundTitle": "Round finished!",
     "gameTitle": "Game finished!",
     "winner": "{name} wins!",

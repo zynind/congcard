@@ -82,7 +82,7 @@ fn hunt_mode(body: &Value) -> Res<bool> {
 }
 
 fn start(game: &mut Game, id: Id) -> Res {
-    if game.find(id).is_none_or(|player| !game.players[player].is_host) {
+    if game.find(id).is_none_or(|player| !game.players[player].is_host) && game.waiting_starter() != Some(id) {
         return fail("not_host", "Only the host can start the game.");
     }
     game.start_round()

@@ -129,6 +129,7 @@ impl Game {
         player.away = false;
         player.missed_turns = 0;
         player.auto_play = false;
+        self.assign_host();
         self.sync_pause()?;
         self.sync_dealer();
         if !was_connected {
@@ -219,10 +220,12 @@ impl Game {
     }
 
     pub fn update_settings(&mut self, id: Id, input: Input) -> Res {
-        self.ensure_host(id, "Only the host can change room settings.")?;
         let before = &self.settings;
         let leaves_teams =
             self.phase == Phase::RoundEnd && before.teams && input.teams == Some(false) && input.given() == 1;
+        if !leaves_teams || self.waiting_starter() != Some(id) {
+            self.ensure_host(id, "Only the host can change room settings.")?;
+        }
         if self.phase != Phase::Lobby && !leaves_teams {
             return fail("settings_locked", "Room settings are locked after the game starts.");
         }
@@ -393,7 +396,7 @@ impl Game {
         while let Some(index) = self.viewers.iter().position(|viewer| viewer.role == Role::Waiting && viewer.connected)
         {
             if self.is_full() && !self.drop_last_bot() {
-                return;
+                break;
             }
             let viewer = self.viewers.remove(index);
             let message = format!("{} joined the next round.", viewer.nickname);
@@ -560,10 +563,29 @@ impl Game {
         if self.players[host].id != leaving || self.players[host].connected {
             return false;
         }
-        let Some(heir) = self.heir() else { return false };
+        let heir = self.heir();
+        if heir.is_none() && matches!(self.phase, Phase::Lobby | Phase::GameEnd) {
+            return false;
+        }
         self.players[host].is_host = false;
-        self.make_host(heir);
+        if let Some(index) = heir {
+            self.make_host(index);
+        }
         true
+    }
+
+    /// After the last human host's grace expires, the first eligible newcomer
+    /// may start a fresh round. No previous hand, identity or score is claimed.
+    pub fn waiting_starter(&self) -> Option<Id> {
+        if self.phase != Phase::RoundEnd
+            || !self.settings.mid_game_join
+            || self.players.iter().any(|p| p.is_host || (p.connected && !p.is_bot))
+        {
+            return None;
+        }
+        let mut queue = self.viewers.iter().filter(|v| v.connected && v.role == Role::Waiting);
+        let first = queue.next()?;
+        (self.players.iter().any(|p| p.connected) || queue.next().is_some()).then_some(first.id)
     }
 
     // ----- Rounds -----
