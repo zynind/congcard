@@ -43,9 +43,11 @@ body {
   min-height: 100vh;
   min-height: 100dvh;
   overflow-x: hidden;
+  /* The lines are one 9 by 17 px tile that holds four whole periods. Drawn across the page they are 1700 color stops,
+     which Safari converts again with each paint: that alone took 83% of its graphics process, against 7% for the tile. */
   background:
     radial-gradient(ellipse at 50% 34%, #21433b, transparent 72%),
-    repeating-linear-gradient(118deg, #ffffff02 0 1px, transparent 1px 4px),
+    repeating-linear-gradient(117.9deg, #ffffff02 0 1px, transparent 1px 3.977px) 0 0 / 9px 17px,
     var(--bg);
   color: var(--text);
   font-family: var(--font-body, "Nunito"), Arial, Helvetica, sans-serif;

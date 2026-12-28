@@ -35,18 +35,28 @@ const THEME = {
 
 export const AVATAR_FILE_IDS = [...Object.keys(THEME), ...Object.keys(CUSTOM_AVATARS)];
 
+/**
+ * DiceBear cuts its shapes with masks. Safari paints a mask by waiting for its graphics process, which froze the
+ * table for seconds. Every one of these masks is a plain white shape, and a clip path cuts the same outline without the wait.
+ */
+export function masksToClips(svg) {
+  return svg
+    .replace(/<mask id="([^"]+)"[^>]*>(<(?:rect|path)[^>]*\/>)<\/mask>/g, '<clipPath id="$1">$2</clipPath>')
+    .replace(/ mask="url\((#[^)]+)\)"/g, ' clip-path="url($1)"');
+}
+
 export function avatarSvg(id) {
   if (id in CUSTOM_AVATARS) {
     return CUSTOM_AVATARS[id];
   }
   const theme = THEME[id];
-  return createAvatar(theme.style, {
+  return masksToClips(createAvatar(theme.style, {
     seed: theme.seed,
     backgroundColor: theme.bg,
     backgroundType: ["gradientLinear"],
     backgroundRotation: [25],
     radius: 50
-  }).toString();
+  }).toString());
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

@@ -42,6 +42,7 @@ The protocol changed. Release the backend and the frontend together.
 - Peek hid most of the cards it reveals behind its picture. It now shows every hand at once and runs 2 animations instead of 136 or more.
 - In Safari, the picture of a mode card covered its rules after the card was turned.
 - The rim of the 3D table could show facets instead of a smooth curve, depending on the order in which files loaded.
+- The table could freeze for seconds at a time in Safari. The page background is now a small tile, the avatars no longer use masks, and the timer ring is painted apart from its seat.
 - One and Catch could sit under the table tools or wait for an animation, which cost Safari players the penalty.
 - The 3D table no longer turns flat at a steady 30 frames per second, the cap of Safari in Low Power Mode.
 - Garbled trophy symbol in the Last Stand results.

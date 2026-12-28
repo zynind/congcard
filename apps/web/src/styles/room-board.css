@@ -280,6 +280,11 @@
   50% { opacity: var(--nuke-op-hi, 0.5); transform: scale(var(--nuke-scale-hi, 1.3)); }
 }
 
+/* On its own layer: the ring moves with every frame, and the seat with its avatar must not be painted again with it. */
+.timer-ring {
+  will-change: transform;
+}
+
 .timer-ring-progress {
   animation: timer-ring-drain var(--timer-dur, 30000ms) linear forwards;
 }

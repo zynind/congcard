@@ -170,7 +170,7 @@ function TimerRing({ deadline, totalSec }: { deadline: number; totalSec: number 
   const urgent = remaining < 5_000;
 
   return (
-    <svg className="absolute inset-0 h-14 w-14 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
+    <svg className="timer-ring absolute inset-0 h-14 w-14 -rotate-90" viewBox="0 0 56 56" aria-hidden="true">
       <circle cx="28" cy="28" r={TIMER_RADIUS} fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="3" />
       <circle
         key={deadline}

@@ -410,6 +410,8 @@ describe("static avatars", () => {
         const svg = readFileSync(file, "utf8");
         expect(svg.startsWith("<svg")).toBe(true);
         expect(svg).not.toMatch(/<script|\son\w+=|(?:href|src)="https?:|url\(\s*["']?https?:/i);
+        // Safari waits for its graphics process at every mask, and a seat is painted again with each tick of its timer.
+        expect(svg, `${id} uses a mask; see masksToClips in scripts/build-avatars.mjs`).not.toMatch(/<mask|mask=/);
       }
     }
     expect(avatarUri("unknown")).toBe("/avatars/fallback.svg");
