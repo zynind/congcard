@@ -13,7 +13,7 @@
 [![Enam pemain mengelilingi meja 3D CongCard. Klik gambar untuk melihat video permainan.](docs/congcard.jpg)](docs/congcard.mp4)
 
 <p align="center">
-  <a href="docs/congcard.mp4"><strong>Tonton cuplikan versi sebelumnya (16 detik)</strong></a> ·
+  <a href="docs/congcard.mp4"><strong>Tonton keempat mode permainan (24 detik)</strong></a> ·
   <a href="#jalankan-di-komputer-anda">Jalankan secara lokal</a> ·
   <a href="DEPLOYMENT.md">Panduan deployment</a>
 </p>

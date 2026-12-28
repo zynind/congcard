@@ -75,10 +75,10 @@ NEXT_PUBLIC_GAME_SERVER_URL=ws://localhost:2567
 - `NewReleaseNotice` belongs on the landing page and in the lobby only. Never ask players to reload during a game.
 - The backend is authoritative. Client rule helpers may disable buttons or show hints, but final validation belongs to the server.
 - Never introduce UI that reveals hidden state: other players' cards, deck order, or private backend data must not be inferred or displayed.
-- Consume game data from backend snapshots. Actions should flow through the Colyseus room send path in `RoomClient` and match schemas in `shared/src/index.ts`.
+- Consume game data from backend snapshots. Actions should flow through the Colyseus room send path in `RoomClient` and match schemas in `../../packages/shared/src/schemas.ts`.
 - Timers and One/Catch windows must use the server-synced clock (`snapshot.serverNow` via `useNow`) instead of raw local `Date.now()` comparisons.
 - Keep action buttons synchronized with backend state; do not optimistically finalize gameplay actions that the server can reject.
-- When changing protocol types, message payloads, error codes, snapshots, or shared schemas, update the backend companion repo as well. In this workspace it is usually at `../congcard-be`; its matching shared package is `../congcard-be/shared/src/`, and both copies must stay identical.
+- When changing protocol types, message payloads, error codes, snapshots, or shared schemas, update `../../packages/shared` and the Rust server in `../server-rs` in the same commit. The monorepo has one copy of `@congcard/shared`.
 - Keep English and Indonesian translation files in sync for every new or changed user-facing string.
 - Preserve mobile usability. Test narrow widths mentally or in browser when changing board layout, fixed controls, modals, or card sizing.
 
