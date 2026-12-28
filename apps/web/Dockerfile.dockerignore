@@ -1,0 +1,10 @@
+*
+!package.json
+!bun.lock
+!apps/server-rs/package.json
+!apps/web
+!packages/shared
+**/node_modules
+**/.next
+**/out
+**/.env*

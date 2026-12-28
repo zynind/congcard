@@ -75,22 +75,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      # The production host builds the site with Railpack and these commands, and stops it above 256 MiB.
       - name: Build the image
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/railpack.tar.gz" https://github.com/railwayapp/railpack/releases/download/v0.46.2/railpack-v0.46.2-x86_64-unknown-linux-musl.tar.gz
-          echo "95342c705a29a0bed31108d03726dbdfb9d4e128464926e13430ce2cf3ebca6c  $RUNNER_TEMP/railpack.tar.gz" | sha256sum -c
-          tar -xzf "$RUNNER_TEMP/railpack.tar.gz" -C "$RUNNER_TEMP"
-          docker run --rm --privileged -d --name buildkit moby/buildkit
-          BUILDKIT_HOST=docker-container://buildkit "$RUNNER_TEMP/railpack" build . --name congcard-web --progress plain \
-            --env "RAILPACK_INSTALL_CMD=bun install --frozen-lockfile" \
-            --build-cmd "bun run build:web" \
-            --start-cmd "bun --cwd apps/web run start -- -H 0.0.0.0 -p 3000" \
-            --env NEXT_PUBLIC_API_BASE_URL=https://game.example \
-            --env NEXT_PUBLIC_GAME_SERVER_URL=wss://game.example
+          docker build -f apps/web/Dockerfile -t congcard-web \
+            --build-arg NEXT_PUBLIC_API_BASE_URL=https://game.example \
+            --build-arg NEXT_PUBLIC_GAME_SERVER_URL=wss://game.example .
+      # The limits and the start command of the production host.
       - name: Start the image, load pages and read its memory
         run: |
-          docker run -d --name web --memory 256m --cpus 0.25 -p 3000:3000 congcard-web
+          docker run -d --name web --memory 256m --cpus 0.25 --pids-limit 96 --user 10001 --read-only --tmpfs /tmp:size=32m,noexec \
+            -p 3000:3000 congcard-web bun --cwd apps/web run start -- -H 0.0.0.0 -p 3000
           for attempt in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:3000/ && break; sleep 0.5; done
           docker logs web
           curl -fsS http://127.0.0.1:3000/room/ABC234 | grep -o 'rel="preconnect" href="https://game.example"'
@@ -100,6 +94,17 @@ jobs:
           docker stats --no-stream
           docker stop -t 10 web
           test "$(docker inspect -f '{{.State.OOMKilled}}' web)" = false
+      - name: Start the image with its own command
+        run: |
+          docker run -d --name web-default -p 3001:3000 congcard-web
+          for attempt in $(seq 60); do curl -fsS -o /dev/null http://127.0.0.1:3001/ && break; sleep 0.5; done
+          curl -fsS -o /dev/null http://127.0.0.1:3001/room/ABC234
+      # Unpacked, as the host counts it. `docker image inspect` gives the compressed size.
+      - name: Keep build tools out of the image
+        run: |
+          size=$(docker export web | wc -c)
+          echo "image size: $((size / 1000000)) MB"
+          test "$size" -lt 200000000
 
   browser:
     runs-on: ubuntu-latest

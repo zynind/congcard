@@ -52,6 +52,19 @@ bun run build:web
 bun run start:web
 ```
 
+### With Docker
+
+`apps/web/Dockerfile` builds the site and keeps only Bun, `serve.ts`, and `out` in the image. The build context is the repository root, and the build stops if one of the two addresses is missing.
+
+```bash
+docker build -f apps/web/Dockerfile -t congcard-web \
+  --build-arg NEXT_PUBLIC_API_BASE_URL=https://your-railway-domain.up.railway.app \
+  --build-arg NEXT_PUBLIC_GAME_SERVER_URL=wss://your-railway-domain.up.railway.app .
+docker run -p 3000:3000 congcard-web
+```
+
+On a host that builds from the repository, leave the root directory empty, set the Dockerfile path to `apps/web/Dockerfile`, and set the two addresses as build arguments. Do not build with Railpack: it keeps every development package, and the image grows from less than 200 MB to 1.4 GB.
+
 ### With another host for static files, such as Vercel
 
 One page serves every room. Without the two rewrites below, a player who reloads a room gets a 404. For Vercel, set Root Directory to `apps/web` and add this `apps/web/vercel.json`. This setup is not tested.
