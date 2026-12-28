@@ -61,6 +61,7 @@ export function TableScene({ snapshot }: { snapshot: GameSnapshot }) {
       host,
       onReady: () => setActiveTable(table),
       onFail: (reason) => {
+        console.warn("[table3d] falling back to flat table:", reason);
         if (getActiveTable() === table) setActiveTable(null);
         tableRef.current = null;
         if (reason === "slow") blockTable3d();
@@ -91,7 +92,7 @@ export function TableScene({ snapshot }: { snapshot: GameSnapshot }) {
     } else {
       cancelStart = afterFirstPaint(() => {
         // A failed download or a refused context leaves the flat table in place.
-        start().catch(() => undefined);
+        start().catch((error) => console.warn("[table3d] startup failed:", error));
       });
     }
 

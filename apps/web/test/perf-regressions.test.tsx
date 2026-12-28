@@ -326,6 +326,96 @@ describe("CSS architecture regressions", () => {
     expect(globals).not.toMatch(/\.card-face\s*\{\s*--card-width:\s*\d/);
     expect(globals).not.toMatch(/landing\.css|lobby\.css|gameplay-shell\.css|room-board\.css|table3d\.css/);
   });
+
+  it("disables live backdrop-filter on .game-utility-panel without trailing -webkit prefix and avoids expensive animated filters", () => {
+    const playLayout = readFileSync(join(srcRoot, "styles", "play-layout.css"), "utf8");
+    const gameplayShell = readFileSync(join(srcRoot, "styles", "gameplay-shell.css"), "utf8");
+    const roomBoard = readFileSync(join(srcRoot, "styles", "room-board.css"), "utf8");
+    const globals = readFileSync(join(srcRoot, "app", "globals.css"), "utf8");
+    const chaosField = readFileSync(join(srcRoot, "components", "ChaosEnergyField.tsx"), "utf8");
+
+    expect(playLayout).toMatch(/\.is-docked\s+\.game-utility-panel\.surface[\s\S]*?backdrop-filter:\s*none;/);
+    expect(gameplayShell).toMatch(/\.game-utility-panel\.surface[\s\S]*?backdrop-filter:\s*none;/);
+    // Trailing -webkit-backdrop-filter causes LightningCSS to strip standard backdrop-filter: none.
+    expect(playLayout).not.toContain("-webkit-backdrop-filter");
+    expect(gameplayShell).not.toContain("-webkit-backdrop-filter");
+    expect(roomBoard).not.toMatch(/hue-rotate\(/);
+    expect(globals).not.toMatch(/@keyframes\s+rainbow-glow/);
+    expect(chaosField).not.toMatch(/createConicGradient|shadowBlur/);
+  });
+});
+
+describe("table3d paperImpact audio allocation hygiene", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("uses StereoPannerNode instead of HRTF PannerNode and disconnects after playback", async () => {
+    vi.useFakeTimers();
+    const createPanner = vi.fn();
+    const pannerDisconnect = vi.fn();
+    const createStereoPanner = vi.fn(() => ({
+      pan: { value: 0 },
+      connect: vi.fn(),
+      disconnect: pannerDisconnect
+    }));
+    const sourceNode = () => ({
+      buffer: null,
+      connect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+      disconnect: vi.fn()
+    });
+    class FakeAudioContext {
+      currentTime = 1;
+      sampleRate = 44100;
+      state = "running";
+      destination = {};
+      createPanner = createPanner;
+      createStereoPanner = createStereoPanner;
+      createGain = vi.fn(() => ({
+        gain: { value: 1, setValueAtTime: vi.fn(), exponentialRampToValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+        connect: vi.fn(),
+        disconnect: vi.fn()
+      }));
+      createBiquadFilter = vi.fn(() => ({
+        type: "highpass",
+        frequency: { value: 400 },
+        Q: { value: 1 },
+        connect: vi.fn(),
+        disconnect: vi.fn()
+      }));
+      createDynamicsCompressor = vi.fn(() => ({
+        threshold: { value: 0 },
+        knee: { value: 0 },
+        ratio: { value: 0 },
+        attack: { value: 0 },
+        release: { value: 0 },
+        connect: vi.fn()
+      }));
+      createBuffer = vi.fn(() => ({
+        duration: 1,
+        getChannelData: () => new Float32Array(256)
+      }));
+      createBufferSource = vi.fn(sourceNode);
+    }
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+    Object.defineProperty(window, "AudioContext", { configurable: true, value: FakeAudioContext });
+
+    const { paperImpact } = await import("../src/lib/table3d/impact");
+    paperImpact(0.4, 0.2, false);
+    expect(createPanner).not.toHaveBeenCalled();
+    expect(createStereoPanner).toHaveBeenCalledTimes(1);
+    expect(pannerDisconnect).not.toHaveBeenCalled();
+
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(pannerDisconnect).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("table3d ParticleMesh instanceCount bounds", () => {

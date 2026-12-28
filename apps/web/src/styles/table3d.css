@@ -294,7 +294,7 @@
 }
 
 .hand-panel .hand-row .card-face {
-  transition: transform .24s cubic-bezier(.18,.92,.31,1.32), filter .18s, box-shadow .18s;
+  transition: transform .24s cubic-bezier(.18,.92,.31,1.32);
 }
 
 .hand-row .card-face.playable:hover, .hand-row .card-face.playable:focus-visible {

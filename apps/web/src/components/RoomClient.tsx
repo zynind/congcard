@@ -25,6 +25,8 @@ import {
   List,
   Loader2,
   Monitor,
+  PanelRightClose,
+  PanelRightOpen,
   Settings2,
   SmilePlus,
   Sparkles,
@@ -367,10 +369,12 @@ export function RoomClient({ code }: RoomClientProps) {
 
   const selfPlayer = snapshot?.players.find((player) => player.id === snapshot.self?.id);
 
+  const inFlipGame = snapshot?.settings.modeId === "flip" && snapshot.phase !== "lobby";
+
   return (
-    <main className={`app-shell py-3 md:py-5 ${snapshot?.settings.modeId === "flip" ? `flip-${snapshot.flipSide ?? "light"}` : ""}`}>
+    <main className={`app-shell py-3 md:py-5 ${inFlipGame ? `flip-${snapshot.flipSide ?? "light"}` : ""}`}>
       <MusicLayer snapshot={snapshot} />
-      {snapshot?.settings.modeId === "flip" ? (
+      {inFlipGame ? (
         <Suspense fallback={null}><FlipTransitionLayer snapshot={snapshot} /></Suspense>
       ) : null}
       <header className={`room-header mb-3 ${snapshot && snapshot.phase !== "lobby" ? "is-playing" : ""}`}>
@@ -1138,14 +1142,27 @@ export function Board({
   const [batchSelecting, setBatchSelecting] = useState(false);
   const [batchShortcutCommand, setBatchShortcutCommand] = useState<BatchShortcutCommand | null>(null);
   const [utilityPanel, setUtilityPanel] = useState<UtilityPanel | null>(null);
-  const [docked, setDocked] = useState(false);
+  const [canDock, setCanDock] = useState(false);
+  const [sidebarHidden, setSidebarHidden] = useState(false);
   useEffect(() => {
+    setSidebarHidden(safeGet("congcard:sidebar-hidden") === "1");
     const query = window.matchMedia("(min-width: 1100px) and (min-height: 600px)");
-    const update = () => setDocked(query.matches);
+    const update = () => setCanDock(query.matches);
     update();
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
+  const docked = canDock && !sidebarHidden;
+  const toggleSidebar = useCallback(() => {
+    const next = !sidebarHidden;
+    setSidebarHidden(next);
+    if (next) {
+      safeSet("congcard:sidebar-hidden", "1");
+      setUtilityPanel(null);
+    } else {
+      safeRemove("congcard:sidebar-hidden");
+    }
+  }, [sidebarHidden]);
   const reactions = useReactionSender(send);
   const [seenSwapId, setSeenSwapId] = useState(snapshot.pendingHandSwap?.id);
   const [handGeneration, setHandGeneration] = useState(0);
@@ -1406,6 +1423,8 @@ export function Board({
         <GameUtilityDock
           snapshot={snapshot}
           docked={docked}
+          canDock={canDock}
+          onToggleSidebar={toggleSidebar}
           viewerStatus={docked ? viewerStatus : null}
           panel={utilityPanel ?? (docked ? "scores" : null)}
           onSelect={(next) => setUtilityPanel((current) => current === next ? null : next)}
@@ -1734,6 +1753,8 @@ const UTILITY_PANEL_TITLES: Record<UtilityPanel, string> = {
 function GameUtilityDock({
   snapshot,
   docked,
+  canDock,
+  onToggleSidebar,
   viewerStatus,
   panel,
   onSelect,
@@ -1742,6 +1763,8 @@ function GameUtilityDock({
 }: {
   snapshot: GameSnapshot;
   docked: boolean;
+  canDock: boolean;
+  onToggleSidebar: () => void;
   viewerStatus: ReactNode;
   panel: UtilityPanel | null;
   onSelect: (panel: UtilityPanel) => void;
@@ -1784,14 +1807,34 @@ function GameUtilityDock({
       {docked ? (
         <div className="table-mode">
           <img src={asset(`/table/mode-${snapshot.settings.modeId}.webp`)} alt="" width="52" height="52" />
-          <div>
+          <div className="min-w-0 flex-1">
             <strong>{t(`lobby.${modeTitle[snapshot.settings.modeId]}`)}</strong>
             <span>{lastStand ? t("lobby.lastStand") : t("board.viewersCount", { count: snapshot.viewers.length })}</span>
           </div>
+          <button
+            type="button"
+            className="icon-control"
+            onClick={onToggleSidebar}
+            aria-label={t("board.hideSidebar")}
+            title={t("board.hideSidebar")}
+          >
+            <PanelRightClose size={18} aria-hidden="true" />
+          </button>
         </div>
       ) : null}
       {viewerStatus}
       <nav className="game-utility-nav" aria-label={t("board.tableTools")}>
+        {canDock && !docked ? (
+          <button
+            type="button"
+            onClick={onToggleSidebar}
+            aria-label={t("board.showSidebar")}
+            title={t("board.showSidebar")}
+          >
+            <PanelRightOpen size={18} aria-hidden="true" />
+            <span>{t("board.showSidebar")}</span>
+          </button>
+        ) : null}
         <button type="button" className={panel === "log" ? "is-active" : ""} aria-pressed={panel === "log"} onClick={() => onSelect("log")} title={t("board.log")}>
           <List size={18} aria-hidden="true" />
           <span>{t("board.log")}</span>
@@ -1825,21 +1868,14 @@ function GameUtilityDock({
           </button>
         ) : null}
       </nav>
-      <AnimatePresence>
-        {panel ? (
-          <motion.aside
-            className="game-utility-panel surface premium-scroll"
-            initial={docked ? false : { opacity: 0, x: 14, scale: 0.97 }}
-            animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 12, scale: 0.98 }}
-            transition={{ duration: 0.18 }}
-          >
+      {docked ? (
+        panel ? (
+          <aside className="game-utility-panel surface premium-scroll">
             <header>
               <div>
-                {!docked ? <p className="section-label">{t("common.appName")}</p> : null}
                 <h2 className="display mt-1 text-lg font-black">{t(UTILITY_PANEL_TITLES[panel])}</h2>
               </div>
-              {docked && panel === "scores" ? (
+              {panel === "scores" ? (
                 <span className="score-count">{sortedPlayers.length}</span>
               ) : (
                 <button type="button" className="icon-control" onClick={close} aria-label={t("common.close")}>
@@ -1847,72 +1883,140 @@ function GameUtilityDock({
                 </button>
               )}
             </header>
-            {panel === "log" ? (
-              <div className="game-utility-list">
-                {entries.map((entry, index) => (
-                  <div
-                    key={entry.seq}
-                    className="flex items-start gap-1.5"
-                    style={{ opacity: 0.45 + 0.55 * ((entries.length - index) / entries.length) }}
-                  >
-                    <span aria-hidden="true">{LOG_ICON[entry.type] ?? "•"}</span>
-                    <span className="min-w-0 flex-1">{translateLog(entry.message, t as Translate)}</span>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-
-            {reactionsOpen ? <ReactionMenu disabled={reactions.coolingDown || away} onSend={reactions.sendReaction} /> : null}
-
-            {panel === "scores" ? (
-              <div className="game-utility-list viewer-scores">
-                {sortedPlayers.map((player, index) => (
-                  <div key={player.id} className="game-score-row" data-self={player.id === snapshot.self?.id || undefined}>
-                    {!lastStand ? <span className="game-score-rank">{index + 1}</span> : null}
-                    <Avatar avatarId={player.avatarId} size={30} />
-                    {player.team !== undefined ? <TeamBadge team={player.team} /> : null}
-                    <span className="min-w-0 flex-1 truncate font-black">{player.nickname}</span>
-                    {!player.connected ? <span className="text-red-300">{t("lobby.offline")}</span> :
-                      player.away ? <span>{t("lobby.away")}</span> :
-                      player.autoPlay ? <span>{t(snapshot.settings.absentPlayerAction === "autoplay" ? "board.autoPlay" : "board.autoDraw")}</span> : null}
-                    <strong className="score-value">
-                      {lastStand
-                        ? player.finishedRank ? t("roundEnd.placement", { rank: player.finishedRank }) : t("board.cards", { count: player.cardCount })
-                        : player.score}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-
-            {docked && panel === "scores" && sortedPlayers.length <= 6 && entries.length > 0 ? (
-              <div className="recent-plays">
-                <h3>{t("board.log")}</h3>
-                <ol>
-                  {entries.slice(0, 3).map((entry) => (
-                    <li key={entry.seq}>{translateLog(entry.message, t as Translate)}</li>
-                  ))}
-                </ol>
-              </div>
-            ) : null}
-
-            {panel === "viewers" ? (
-              <div className="game-utility-list">
-                {snapshot.viewers.length === 0 ? (
-                  <p className="py-8 text-center text-sm text-[var(--muted)]">{t("board.noViewers")}</p>
-                ) : snapshot.viewers.map((viewer) => (
-                  <div key={viewer.id} className="game-score-row">
-                    <Avatar avatarId={viewer.avatarId} size={30} />
-                    <span className="min-w-0 flex-1 truncate font-black">{viewer.nickname}</span>
-                    <span className="text-xs font-bold text-[var(--muted)]">{t(`board.roles.${viewer.role}`)}</span>
-                  </div>
-                ))}
-              </div>
-            ) : null}
-          </motion.aside>
-        ) : null}
-      </AnimatePresence>
+            <UtilityPanelBody
+              panel={panel}
+              entries={entries}
+              sortedPlayers={sortedPlayers}
+              lastStand={lastStand}
+              docked={true}
+              away={away}
+              reactions={reactions}
+              snapshot={snapshot}
+            />
+          </aside>
+        ) : null
+      ) : (
+        <AnimatePresence>
+          {panel ? (
+            <motion.aside
+              className="game-utility-panel surface premium-scroll"
+              initial={{ opacity: 0, x: 14, scale: 0.97 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: 12, scale: 0.98 }}
+              transition={{ duration: 0.18 }}
+            >
+              <header>
+                <div>
+                  <p className="section-label">{t("common.appName")}</p>
+                  <h2 className="display mt-1 text-lg font-black">{t(UTILITY_PANEL_TITLES[panel])}</h2>
+                </div>
+                <button type="button" className="icon-control" onClick={close} aria-label={t("common.close")}>
+                  <X size={18} aria-hidden="true" />
+                </button>
+              </header>
+              <UtilityPanelBody
+                panel={panel}
+                entries={entries}
+                sortedPlayers={sortedPlayers}
+                lastStand={lastStand}
+                docked={false}
+                away={away}
+                reactions={reactions}
+                snapshot={snapshot}
+              />
+            </motion.aside>
+          ) : null}
+        </AnimatePresence>
+      )}
       {docked && snapshot.pendingDraw ? <DrawProgress snapshot={snapshot} /> : null}
     </div>
+  );
+}
+
+function UtilityPanelBody({
+  panel,
+  entries,
+  sortedPlayers,
+  lastStand,
+  docked,
+  away,
+  reactions,
+  snapshot
+}: {
+  panel: UtilityPanel;
+  entries: GameSnapshot["actionLog"];
+  sortedPlayers: GameSnapshot["players"];
+  lastStand: boolean;
+  docked: boolean;
+  away: boolean;
+  reactions: ReactionSender;
+  snapshot: GameSnapshot;
+}) {
+  const t = useTranslations();
+  return (
+    <>
+      {panel === "log" ? (
+        <div className="game-utility-list">
+          {entries.map((entry, index) => (
+            <div
+              key={entry.seq}
+              className="flex items-start gap-1.5"
+              style={{ opacity: 0.45 + 0.55 * ((entries.length - index) / entries.length) }}
+            >
+              <span aria-hidden="true">{LOG_ICON[entry.type] ?? "•"}</span>
+              <span className="min-w-0 flex-1">{translateLog(entry.message, t as Translate)}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {panel === "reactions" ? <ReactionMenu disabled={reactions.coolingDown || away} onSend={reactions.sendReaction} /> : null}
+
+      {panel === "scores" ? (
+        <div className="game-utility-list viewer-scores">
+          {sortedPlayers.map((player, index) => (
+            <div key={player.id} className="game-score-row" data-self={player.id === snapshot.self?.id || undefined}>
+              {!lastStand ? <span className="game-score-rank">{index + 1}</span> : null}
+              <Avatar avatarId={player.avatarId} size={30} />
+              {player.team !== undefined ? <TeamBadge team={player.team} /> : null}
+              <span className="min-w-0 flex-1 truncate font-black">{player.nickname}</span>
+              {!player.connected ? <span className="text-red-300">{t("lobby.offline")}</span> :
+                player.away ? <span>{t("lobby.away")}</span> :
+                player.autoPlay ? <span>{t(snapshot.settings.absentPlayerAction === "autoplay" ? "board.autoPlay" : "board.autoDraw")}</span> : null}
+              <strong className="score-value">
+                {lastStand
+                  ? player.finishedRank ? t("roundEnd.placement", { rank: player.finishedRank }) : t("board.cards", { count: player.cardCount })
+                  : player.score}
+              </strong>
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {docked && panel === "scores" && sortedPlayers.length <= 6 && entries.length > 0 ? (
+        <div className="recent-plays">
+          <h3>{t("board.log")}</h3>
+          <ol>
+            {entries.slice(0, 3).map((entry) => (
+              <li key={entry.seq}>{translateLog(entry.message, t as Translate)}</li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+
+      {panel === "viewers" ? (
+        <div className="game-utility-list">
+          {snapshot.viewers.length === 0 ? (
+            <p className="py-8 text-center text-sm text-[var(--muted)]">{t("board.noViewers")}</p>
+          ) : snapshot.viewers.map((viewer) => (
+            <div key={viewer.id} className="game-score-row">
+              <Avatar avatarId={viewer.avatarId} size={30} />
+              <span className="min-w-0 flex-1 truncate font-black">{viewer.nickname}</span>
+              <span className="text-xs font-bold text-[var(--muted)]">{t(`board.roles.${viewer.role}`)}</span>
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </>
   );
 }

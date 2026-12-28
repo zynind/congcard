@@ -9,6 +9,10 @@ export class FrameBudget {
   private readonly samples: number[] = [];
   private reduced = false;
 
+  reset(): void {
+    this.samples.length = 0;
+  }
+
   record(deltaMs: number): FrameVerdict {
     this.samples.push(deltaMs);
     if (this.samples.length < FRAME_WINDOW) return "ok";

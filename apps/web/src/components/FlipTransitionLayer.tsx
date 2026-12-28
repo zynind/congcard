@@ -13,25 +13,27 @@ export function FlipTransitionLayer({ snapshot }: { snapshot: GameSnapshot }) {
   const pendingRef = useRef(snapshot.pendingFlip);
   const clockOffsetRef = useRef(clockOffset);
   const cardFlipTimer = useRef<number | undefined>(undefined);
+  const cardFlipFrame = useRef<number | undefined>(undefined);
   const reduceMotion = useReducedMotion();
   const [visualSide, setVisualSide] = useState<FlipSide>(snapshot.flipSide ?? "light");
   const pending = snapshot.pendingFlip;
+  const activeInGame = snapshot.settings.modeId === "flip" && snapshot.phase !== "lobby";
   pendingRef.current = pending;
   clockOffsetRef.current = clockOffset;
 
   useEffect(() => {
-    if (snapshot.settings.modeId !== "flip") {
+    if (!activeInGame) {
       document.body.classList.remove("flip-light", "flip-dark", "flip-card-animating");
       return;
     }
     if (!pending) setVisualSide(snapshot.flipSide ?? "light");
-  }, [pending, snapshot.flipSide, snapshot.settings.modeId]);
+  }, [activeInGame, pending, snapshot.flipSide]);
 
   useEffect(() => {
-    if (snapshot.settings.modeId !== "flip") return;
+    if (!activeInGame) return;
     document.body.classList.toggle("flip-dark", visualSide === "dark");
     document.body.classList.toggle("flip-light", visualSide === "light");
-  }, [snapshot.settings.modeId, visualSide]);
+  }, [activeInGame, visualSide]);
 
   useEffect(() => {
     const event = pendingRef.current;
@@ -59,14 +61,25 @@ export function FlipTransitionLayer({ snapshot }: { snapshot: GameSnapshot }) {
         side = side === "light" ? "dark" : "light";
         setVisualSide(side);
         if (!reduceMotion) {
-          document.body.classList.remove("flip-card-animating");
-          void document.body.offsetWidth;
-          document.body.classList.add("flip-card-animating");
           if (cardFlipTimer.current) window.clearTimeout(cardFlipTimer.current);
-          cardFlipTimer.current = window.setTimeout(() => {
+          if (cardFlipFrame.current) window.cancelAnimationFrame(cardFlipFrame.current);
+          const restart = () => {
+            document.body.classList.add("flip-card-animating");
+            cardFlipTimer.current = window.setTimeout(() => {
+              document.body.classList.remove("flip-card-animating");
+              cardFlipTimer.current = undefined;
+            }, 600);
+          };
+          // Avoid synchronous document.body.offsetWidth reflow when starting a fresh flip.
+          if (document.body.classList.contains("flip-card-animating")) {
             document.body.classList.remove("flip-card-animating");
-            cardFlipTimer.current = undefined;
-          }, 600);
+            cardFlipFrame.current = window.requestAnimationFrame(() => {
+              cardFlipFrame.current = undefined;
+              restart();
+            });
+          } else {
+            restart();
+          }
         }
         playSound("flipImpact", level);
         playSound(side === "dark" ? "flipDark" : "flipLight", level);
@@ -76,7 +89,9 @@ export function FlipTransitionLayer({ snapshot }: { snapshot: GameSnapshot }) {
     return () => {
       timers.forEach((timer) => window.clearTimeout(timer));
       if (cardFlipTimer.current) window.clearTimeout(cardFlipTimer.current);
+      if (cardFlipFrame.current) window.cancelAnimationFrame(cardFlipFrame.current);
       cardFlipTimer.current = undefined;
+      cardFlipFrame.current = undefined;
       document.body.classList.remove("flip-card-animating");
     };
   }, [pending?.id, reduceMotion]);

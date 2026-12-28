@@ -191,6 +191,7 @@ export class CardMesh {
     });
     this.mesh = new InstancedMesh(geometry, material, CARD_CAPACITY);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
     this.mesh.castShadow = true;
     this.mesh.renderOrder = 2;
   }
@@ -230,7 +231,6 @@ export class CardMesh {
     this.mesh.count = this.used;
     this.mesh.visible = this.used > 0;
     if (this.used === 0) return;
-    this.mesh.computeBoundingSphere();
     this.mesh.instanceMatrix.clearUpdateRanges();
     this.mesh.instanceMatrix.addUpdateRange(0, this.used * 16);
     this.mesh.instanceMatrix.needsUpdate = true;

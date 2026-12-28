@@ -142,23 +142,21 @@ export function GameEventOverlay() {
           reduceMotion={Boolean(reduceMotion)}
         />
       ) : null}
-      <AnimatePresence>
-        {activeCinematic?.type === "chaos" ? (
-          <ChaosCinematic
-            key={activeCinematic.id}
-            event={activeCinematic}
-            onDone={() => dismissEvent(activeCinematic.id)}
-            preset={preset}
-          />
-        ) : activeCinematic ? (
-          <EventToast
-            key={activeCinematic.id}
-            event={activeCinematic as NoticeUiEvent}
-            onDone={() => dismissEvent(activeCinematic.id)}
-            preset={preset}
-          />
-        ) : null}
-      </AnimatePresence>
+      {activeCinematic?.type === "chaos" ? (
+        <ChaosCinematic
+          key={activeCinematic.id}
+          event={activeCinematic}
+          onDone={() => dismissEvent(activeCinematic.id)}
+          preset={preset}
+        />
+      ) : activeCinematic ? (
+        <EventToast
+          key={activeCinematic.id}
+          event={activeCinematic as NoticeUiEvent}
+          onDone={() => dismissEvent(activeCinematic.id)}
+          preset={preset}
+        />
+      ) : null}
       <AnimatePresence>
         {activeNotice ? (
           <EventToast key={activeNotice.id} event={activeNotice} onDone={() => dismissEvent(activeNotice.id)} preset={preset} />
@@ -513,15 +511,20 @@ function ExpandingRings({
 }) {
   return (
     <>
-      {Array.from({ length: count }, (_, index) => (
-        <motion.div
-          key={index}
-          className={`absolute rounded-full ${className}`}
-          initial={{ width: startSize, height: startSize, opacity: 0 }}
-          animate={{ width: baseSize + index * sizeStep, height: baseSize + index * sizeStep, opacity: [0, peakOpacity, 0] }}
-          transition={{ duration, delay: delayBase + index * delayStep, ease: "easeOut" }}
-        />
-      ))}
+      {Array.from({ length: count }, (_, index) => {
+        const finalSize = baseSize + index * sizeStep;
+        const startScale = Math.max(0.05, startSize / Math.max(1, finalSize));
+        return (
+          <motion.div
+            key={index}
+            className={`absolute rounded-full ${className}`}
+            style={{ width: finalSize, height: finalSize }}
+            initial={{ scale: startScale, opacity: 0 }}
+            animate={{ scale: 1, opacity: [0, peakOpacity, 0] }}
+            transition={{ duration, delay: delayBase + index * delayStep, ease: "easeOut" }}
+          />
+        );
+      })}
     </>
   );
 }
@@ -796,7 +799,7 @@ function NukeCountdownPulse({ startsAt, endsAt, reduceMotion }: { startsAt: numb
       ))}
       {dangerStage >= 2 ? (
         <div
-          className="nuke-pulse absolute inset-0 bg-[linear-gradient(180deg,rgba(255,28,18,0.12),transparent_24%,transparent_76%,rgba(255,28,18,0.14))] mix-blend-screen"
+          className="nuke-pulse absolute inset-0 bg-[linear-gradient(180deg,rgba(255,28,18,0.16),transparent_24%,transparent_76%,rgba(255,28,18,0.18))]"
           style={pulseStyle(0.08, 0.2 + progress * 0.32)}
         />
       ) : null}
@@ -855,7 +858,7 @@ function FlashbangCardGhost({ playerId, index }: { playerId: string; index: numb
 
   return (
     <motion.div
-      className="absolute z-[3] h-16 w-11 rounded-md border-2 border-cyan-50/65 bg-gradient-to-br from-fuchsia-500/75 via-white/45 to-cyan-400/75 shadow-[0_0_24px_rgba(255,255,255,0.72)]"
+      className="absolute z-[3] h-16 w-11 rounded-md border-2 border-cyan-50/65 bg-gradient-to-br from-fuchsia-500/80 via-white/50 to-cyan-400/80"
       style={{ left: startX - 22, top: startY - 32 }}
       initial={{ opacity: 0, scale: 0.4, rotate: -18 + index * 7 }}
       animate={{
@@ -871,10 +874,12 @@ function FlashbangCardGhost({ playerId, index }: { playerId: string; index: numb
   );
 }
 
+// Box-shadows on clip-path polygons are clipped away after costly offscreen blur passes;
+// a single radial glow behind the starbursts renders the halo without raster stalls.
 const BUST_STARBURSTS = [
   {
     key: "outer",
-    className: "absolute bg-gradient-to-br from-red-500 via-orange-600 to-red-950 shadow-[0_0_54px_rgba(255,71,30,0.62)]",
+    className: "absolute bg-gradient-to-br from-red-500 via-orange-600 to-red-950",
     size: "clamp(340px, 58vw, 680px)",
     initial: { scale: 0.05, opacity: 0, rotate: -7 },
     animate: { scale: [0.05, 1.16, 0.98, 1.08], opacity: [0, 1, 0.88, 0], rotate: [-7, 5, -2, 9] },
@@ -882,7 +887,7 @@ const BUST_STARBURSTS = [
   },
   {
     key: "mid",
-    className: "absolute bg-gradient-to-br from-yellow-100 via-yellow-300 to-orange-500 shadow-[0_0_46px_rgba(255,224,105,0.72)]",
+    className: "absolute bg-gradient-to-br from-yellow-100 via-yellow-300 to-orange-500",
     size: "clamp(280px, 48vw, 560px)",
     initial: { scale: 0.04, opacity: 0, rotate: 12 },
     animate: { scale: [0.04, 1.12, 0.92, 1.02], opacity: [0, 1, 0.82, 0], rotate: [12, -7, 3, -10] },
@@ -890,7 +895,7 @@ const BUST_STARBURSTS = [
   },
   {
     key: "core",
-    className: "absolute bg-white shadow-[0_0_38px_rgba(255,255,255,0.92)]",
+    className: "absolute bg-white",
     size: "clamp(180px, 31vw, 360px)",
     initial: { scale: 0.03, opacity: 0, rotate: -10 },
     animate: { scale: [0.03, 1.08, 0.72], opacity: [0, 1, 0], rotate: [-10, 4, 14] },
@@ -898,7 +903,7 @@ const BUST_STARBURSTS = [
   },
   {
     key: "aftershock",
-    className: "absolute bg-gradient-to-br from-yellow-100 via-orange-400 to-red-700 shadow-[0_0_42px_rgba(255,117,38,0.58)]",
+    className: "absolute bg-gradient-to-br from-yellow-100 via-orange-400 to-red-700",
     size: "clamp(300px, 52vw, 610px)",
     initial: { scale: 0.16, opacity: 0, rotate: -18 },
     animate: { scale: [0.16, 1.04, 1.34], opacity: [0, 0.58, 0], rotate: [-18, 8, 20] },
@@ -929,7 +934,7 @@ function ChaosBustVfx({
             transition={{ duration: CHAOS_BUST_VFX_MS / 1000, times: [0, 0.12, 0.22, 0.76, 1], ease: "easeInOut" }}
           />
           <motion.div
-            className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,42,16,0.42),transparent_42%),repeating-radial-gradient(circle_at_center,transparent_0_34px,rgba(255,89,22,0.1)_36px_40px)] mix-blend-screen"
+            className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(255,42,16,0.44),transparent_42%),repeating-radial-gradient(circle_at_center,transparent_0_34px,rgba(255,89,22,0.12)_36px_40px)]"
             initial={{ opacity: 0, scale: 1.35 }}
             animate={{ opacity: [0, 0.18, 0.72, 0], scale: [1.35, 1.08, 0.94, 1.8] }}
             transition={{ duration: 1.62, times: [0, 0.38, 0.66, 1], ease: "easeIn" }}
@@ -961,7 +966,7 @@ function ChaosBustVfx({
             {[0, 1, 2, 3].map((index) => (
               <motion.div
                 key={`overcharge-ring-${index}`}
-                className="absolute rounded-full border-[5px] border-yellow-100/70 shadow-[0_0_32px_rgba(255,125,34,0.68)]"
+                className="absolute rounded-full border-[5px] border-yellow-100/70"
                 style={centeredBox("clamp(190px, 28vw, 330px)")}
                 initial={{ scale: 2.6 + index * 0.35, opacity: 0, rotate: index * 24 }}
                 animate={{ scale: [2.6 + index * 0.35, 0.82, 0.18], opacity: [0, 0.82, 1], rotate: index % 2 === 0 ? 150 : -150 }}
@@ -971,7 +976,7 @@ function ChaosBustVfx({
             {BUST_RAYS.map((rotate, index) => (
               <motion.div
                 key={rotate}
-                className="absolute left-0 top-0 h-1 w-[clamp(130px,24vw,300px)] origin-left bg-gradient-to-r from-white via-yellow-200 to-transparent shadow-[0_0_18px_rgba(255,177,57,0.82)]"
+                className="absolute left-0 top-0 h-1 w-[clamp(130px,24vw,300px)] origin-left bg-gradient-to-r from-white via-yellow-200 to-transparent"
                 style={{ rotate: `${rotate + index * 11}deg` }}
                 initial={{ opacity: 0, scaleX: 0.08 }}
                 animate={{ opacity: [0, 0.84, 0], scaleX: [0.08, 1.35, 0.04] }}
@@ -979,14 +984,21 @@ function ChaosBustVfx({
               />
             ))}
             <motion.div
-              className="absolute rounded-full border-4 border-yellow-100/70 bg-orange-300/12 shadow-[0_0_34px_rgba(255,224,118,0.72)]"
+              className="absolute rounded-full border-4 border-yellow-100/70 bg-orange-300/12"
               style={centeredBox("clamp(120px, 18vw, 180px)")}
               initial={{ scale: 1.28, opacity: 0 }}
               animate={{ scale: [1.28, 0.72, 0.04], opacity: [0, 0.62, 1] }}
               transition={{ duration: 1.04, ease: "easeIn" }}
             />
             <motion.div
-              className="absolute -left-6 -top-6 h-12 w-12 rounded-full bg-white shadow-[0_0_38px_18px_rgba(255,230,118,0.75)]"
+              className="absolute rounded-full bg-[radial-gradient(circle,rgba(255,244,196,0.92)_0%,rgba(255,140,42,0.52)_42%,transparent_72%)]"
+              style={centeredBox("clamp(360px, 60vw, 720px)")}
+              initial={{ scale: 0.12, opacity: 0 }}
+              animate={{ scale: [0.12, 1.12, 1.32], opacity: [0, 0.9, 0] }}
+              transition={{ delay: 1.04, duration: 1.68, times: [0, 0.14, 1], ease: "easeOut" }}
+            />
+            <motion.div
+              className="absolute -left-6 -top-6 h-12 w-12 rounded-full bg-white"
               initial={{ scale: 0.15, opacity: 0 }}
               animate={{ scale: [0.15, 1.16, 0.28, 3.2], opacity: [0, 0.84, 1, 0] }}
               transition={{ duration: 1.48, times: [0, 0.62, 0.72, 1], ease: "easeOut" }}
@@ -1004,7 +1016,7 @@ function ChaosBustVfx({
             {[1.08, 1.2, 1.66].map((delay, index) => (
               <motion.div
                 key={delay}
-                className="absolute rounded-full border-4 border-yellow-100/70 shadow-[0_0_24px_rgba(255,182,66,0.35)]"
+                className="absolute rounded-full border-4 border-yellow-100/70"
                 style={centeredBox("clamp(210px, 35vw, 410px)")}
                 initial={{ scale: 0.18, opacity: 0 }}
                 animate={{ scale: [0.18, 1.12, 1.72], opacity: [0, 0.78, 0] }}
@@ -1018,8 +1030,8 @@ function ChaosBustVfx({
                   key={index}
                   className={
                     starFragment
-                      ? "absolute -left-4 -top-4 h-8 w-8 bg-gradient-to-br from-white via-yellow-200 to-orange-500 shadow-[0_0_16px_rgba(255,222,92,0.78)]"
-                      : "absolute -left-4 -top-6 h-12 w-8 rounded-md border-2 border-white/55 bg-gradient-to-b from-yellow-100 via-orange-400 to-red-600 shadow-[0_0_18px_rgba(255,92,73,0.62)]"
+                      ? "absolute -left-4 -top-4 h-8 w-8 bg-gradient-to-br from-white via-yellow-200 to-orange-500"
+                      : "absolute -left-4 -top-6 h-12 w-8 rounded-md border-2 border-white/55 bg-gradient-to-b from-yellow-100 via-orange-400 to-red-600"
                   }
                   style={starFragment ? { clipPath: STARBURST_CLIP } : undefined}
                   initial={{ x: 0, y: 0, rotate: 0, opacity: 0, scale: 0.2 }}
@@ -1031,7 +1043,7 @@ function ChaosBustVfx({
             {BUST_SMOKE.slice(0, Math.min(BUST_SMOKE.length, Math.ceil(particleCount / 2) + 1)).map(([x, y], index) => (
               <motion.div
                 key={`smoke-${index}`}
-                className="absolute -left-12 -top-12 h-24 w-24 rounded-full bg-gradient-to-br from-zinc-300/48 via-zinc-700/52 to-black/30 blur-[2px]"
+                className="absolute -left-12 -top-12 h-24 w-24 rounded-full bg-[radial-gradient(circle,rgba(190,190,196,0.45)_0%,rgba(63,63,70,0.46)_48%,transparent_76%)]"
                 initial={{ x: 0, y: 0, scale: 0.2, opacity: 0 }}
                 animate={{ x, y, scale: [0.2, 1.34, 1.92], opacity: [0, 0.72, 0.36, 0] }}
                 transition={{ duration: 2.92, delay: 1.48 + index * 0.065, times: [0, 0.18, 0.72, 1], ease: "easeOut" }}
@@ -1040,7 +1052,7 @@ function ChaosBustVfx({
             {BUST_CONFETTI.slice(0, Math.min(6, particleCount)).map(([x, y], index) => (
               <motion.div
                 key={`ember-${index}`}
-                className="absolute -left-1 -top-1 h-2 w-7 rounded-full bg-yellow-100 shadow-[0_0_14px_rgba(255,204,72,0.86)]"
+                className="absolute -left-1 -top-1 h-2 w-7 rounded-full bg-yellow-100"
                 initial={{ x: 0, y: 0, rotate: 0, scaleX: 0.2, opacity: 0 }}
                 animate={{ x: x * 0.82, y: y * 0.82, rotate: Math.atan2(y, x) * (180 / Math.PI), scaleX: [0.2, 1.3, 0.4], opacity: [0, 0.9, 0] }}
                 transition={{ duration: 1.65, delay: 1.14 + index * 0.024, ease: "easeOut" }}
@@ -1076,7 +1088,7 @@ function MemeCutout({ kind, className = "", delay = 0, rotate = 0 }: { kind: Cha
   return (
     <div className="absolute inset-0 z-[2] grid place-items-center pb-[8dvh]" aria-hidden="true">
       <motion.div
-        className="absolute h-[clamp(230px,42vw,520px)] w-[clamp(230px,42vw,520px)] rounded-full border-4 border-white/24 bg-white/8 shadow-[0_0_88px_rgba(255,255,255,0.28)]"
+        className="absolute h-[clamp(230px,42vw,520px)] w-[clamp(230px,42vw,520px)] rounded-full border-4 border-white/24 bg-[radial-gradient(circle,rgba(255,255,255,0.22),rgba(0,0,0,0.45)_52%,transparent_74%)]"
         initial={{ scale: 0.08, opacity: 0, rotate: -18 }}
         animate={{ scale: [0.08, 1.18, 0.92, 1.08], opacity: [0, 0.76, 0.28, 0], rotate: [-18, 16, -8, 22] }}
         transition={{ duration: 1.48, delay: Math.max(0, delay - 0.08), ease: "easeOut" }}
@@ -1084,7 +1096,7 @@ function MemeCutout({ kind, className = "", delay = 0, rotate = 0 }: { kind: Cha
       <motion.img
         src={src}
         alt=""
-        className={`relative max-h-[48vh] w-[clamp(190px,34vw,450px)] object-contain drop-shadow-[0_28px_42px_rgba(0,0,0,0.72)] ${className}`}
+        className={`relative max-h-[48vh] w-[clamp(190px,34vw,450px)] object-contain ${className}`}
         initial={{ scale: 0.12, opacity: 0, rotate: rotate - 18, y: 42 }}
         animate={{ scale: [0.12, 1.28, 0.94, 1.04], opacity: [0, 1, 0.94, 0.9], rotate: [rotate - 18, rotate + 9, rotate - 3, rotate], y: [42, -18, 5, 0] }}
         transition={{ duration: 1.24, delay, ease: [0.16, 1, 0.3, 1] }}
@@ -1149,7 +1161,7 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
         {event.kind === "flashbang" ? <div className="absolute inset-0 z-[2] bg-white/28" aria-hidden="true" /> : null}
         {event.kind === "nuke" && event.phase === "detonating" ? (
           <div className="absolute z-[2] h-0 w-0" style={anchoredCenterStyle(event.targetIds?.[0] ? `seat:${event.targetIds[0]}` : "discard")} aria-hidden="true">
-            <div className="absolute -left-28 -top-28 h-56 w-56 bg-orange-400/85 shadow-[0_0_48px_rgba(255,94,30,0.62)]" style={{ clipPath: STARBURST_CLIP }} />
+            <div className="absolute -left-28 -top-28 h-56 w-56 bg-orange-400/85" style={{ clipPath: STARBURST_CLIP }} />
           </div>
         ) : null}
       </>
@@ -1170,15 +1182,19 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
           transition={{ duration: FLASHBANG_TOTAL_VFX_MS / 1000, times: [0, 0.08, 0.78, 1], ease: "easeInOut" }}
         />
         <MemeCutout kind="flashbang" delay={0.08} />
-        {[0, 1, 2].map((index) => (
-          <motion.div
-            key={index}
-            className="absolute z-[3] rounded-full border-2 border-amber-100/65 shadow-[0_0_28px_rgba(255,235,164,0.7)]"
-            initial={{ width: 90, height: 90, opacity: 0, rotate: index * 36, scale: 1.7 }}
-            animate={{ width: 210 + index * 72, height: 210 + index * 72, opacity: [0, 0.86, 0], rotate: index * 36 + 120, scale: [1.7, 0.72, 0.54] }}
-            transition={{ duration: 0.34, delay: index * 0.035, ease: "easeIn" }}
-          />
-        ))}
+        {[0, 1, 2].map((index) => {
+          const finalSize = 210 + index * 72;
+          return (
+            <motion.div
+              key={index}
+              className="absolute z-[3] rounded-full border-2 border-amber-100/65"
+              style={{ width: finalSize, height: finalSize }}
+              initial={{ opacity: 0, rotate: index * 36, scale: (90 * 1.7) / finalSize }}
+              animate={{ opacity: [0, 0.86, 0], rotate: index * 36 + 120, scale: [(90 * 1.7) / finalSize, 0.72, 0.54] }}
+              transition={{ duration: 0.34, delay: index * 0.035, ease: "easeIn" }}
+            />
+          );
+        })}
         {event.targetIds?.slice(0, 10).map((playerId, index) => (
           <FlashbangCardGhost key={playerId} playerId={playerId} index={index} />
         ))}
@@ -1189,21 +1205,21 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
           transition={{ delay: flashDelay, duration: flashDuration, times: [0, 0.035, 0.11, 0.34, 0.68, 1], ease: "easeOut" }}
         />
         <motion.div
-          className="absolute inset-0 z-[7] bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.98),rgba(255,246,198,0.62)_24%,rgba(120,229,255,0.18)_52%,rgba(255,255,255,0)_74%)] mix-blend-screen"
+          className="absolute inset-0 z-[7] bg-[radial-gradient(circle_at_center,rgba(255,255,255,0.92),rgba(255,246,198,0.55)_24%,rgba(120,229,255,0.18)_52%,rgba(255,255,255,0)_74%)]"
           initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: [0, 0.98, 0.5, 0], scale: [0.9, 1.02, 1.14, 1.28] }}
+          animate={{ opacity: [0, 0.92, 0.45, 0], scale: [0.9, 1.02, 1.14, 1.28] }}
           transition={{ delay: flashDelay, duration: flashDuration, times: [0, 0.05, 0.5, 1], ease: "easeOut" }}
         />
         <motion.div
-          className="absolute inset-0 z-[7] opacity-45 mix-blend-screen"
-          style={{ background: "linear-gradient(90deg, rgba(255,36,196,0.18), transparent 34%, transparent 66%, rgba(38,231,255,0.2))" }}
+          className="absolute inset-0 z-[7]"
+          style={{ background: "linear-gradient(90deg, rgba(255,36,196,0.2), transparent 34%, transparent 66%, rgba(38,231,255,0.22))" }}
           initial={{ x: 0, opacity: 0 }}
-          animate={{ x: [-12, 10, -6, 0], opacity: [0, 0.62, 0.2, 0] }}
+          animate={{ x: [-12, 10, -6, 0], opacity: [0, 0.45, 0.16, 0] }}
           transition={{ delay: flashDelay + 0.14, duration: 3.1, ease: "easeOut" }}
         />
         <ExpandingRings
           count={Math.min(4, preset.particleCount)}
-          className="z-[8] border-4 border-white/65 shadow-[0_0_24px_rgba(255,255,255,0.78)]"
+          className="z-[8] border-4 border-white/70"
           startSize={80}
           baseSize={360}
           sizeStep={110}
@@ -1465,6 +1481,12 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
         />
         {targetId ? <SeatPulse playerId={targetId} index={0} label="HIT" delay={0.08} /> : null}
         <div className="absolute h-0 w-0" style={anchoredCenterStyle(targetId ? `seat:${targetId}` : "discard")}>
+          <motion.div
+            className="absolute -left-[220px] -top-[220px] h-[440px] w-[440px] rounded-full bg-[radial-gradient(circle,rgba(255,148,48,0.62)_0%,rgba(255,74,20,0.28)_45%,transparent_72%)]"
+            initial={{ scale: 0.1, opacity: 0 }}
+            animate={{ scale: [0.1, 1.25, 1.4], opacity: [0, 0.95, 0] }}
+            transition={{ duration: 1.28, delay: 0.06, ease: "easeOut" }}
+          />
           {(
             [
               ["#fff8c9", 190, 0],
@@ -1481,8 +1503,7 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
                 width: size,
                 height: size,
                 background: fill,
-                clipPath: STARBURST_CLIP,
-                filter: "drop-shadow(0 0 28px rgba(255,92,27,0.72))"
+                clipPath: STARBURST_CLIP
               }}
               initial={{ scale: 0.04, opacity: 0, rotate }}
               animate={{ scale: [0.04, 1.18, 0.82], opacity: [0, 1, 0], rotate: rotate + (index % 2 === 0 ? 95 : -88) }}
@@ -1501,7 +1522,7 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
           {[-70, -30, 10, 50, 86].map((x, index) => (
             <motion.div
               key={x}
-              className="absolute h-24 w-24 rounded-full bg-gradient-to-b from-orange-100 via-orange-500 to-stone-900/85 shadow-[0_0_28px_rgba(255,113,35,0.62)]"
+              className="absolute h-24 w-24 rounded-full bg-gradient-to-b from-orange-100 via-orange-500 to-stone-900/85"
               style={{ left: x - 48, top: -20 }}
               initial={{ scale: 0.18, opacity: 0 }}
               animate={{ y: [0, -90 - index * 16, -132], x: [0, (index - 2) * 16], scale: [0.18, 1.08, 0.72], opacity: [0, 0.94, 0] }}
@@ -1521,7 +1542,7 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
           duration={1.8}
           delayBase={0.28}
           rotateExtra={(index) => index * 92}
-          className="h-14 w-9 rounded-md border border-orange-50/55 bg-gradient-to-br from-yellow-200 via-red-500 to-black shadow-[0_0_18px_rgba(255,100,32,0.65)]"
+          className="h-14 w-9 rounded-md border border-orange-50/55 bg-gradient-to-br from-yellow-200 via-red-500 to-black"
         />
       </div>
     );

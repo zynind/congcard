@@ -1,13 +1,15 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PerspectiveCamera, Scene, Vector3 } from "three";
+import { MeshPhysicalMaterial, MeshStandardMaterial, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from "three";
 import { AVATARS } from "@congcard/shared";
 import { avatarUri } from "../src/components/Avatar";
 import { AtlasCells, atlasLayout, cellOrigin } from "../src/lib/table3d/atlasCells";
+import { CardAtlas } from "../src/lib/table3d/cardAtlas";
 import { FRAME_WINDOW, FrameBudget, SLOW_FRAME_MS, pixelRatioFor } from "../src/lib/table3d/frameBudget";
 import { SETTLE_MS, createPose, edgeClearance, flightPose, landingPitch, turnDelta, type FlightPath } from "../src/lib/table3d/motion";
 import { buildOutline, fillOutline, resolveRadius, rimProfile, sweep, type TableBox } from "../src/lib/table3d/outline";
+import { TABLE_THEMES } from "../src/lib/table3d/palette";
 import { PARTICLE_CAPACITY, PARTICLE_STRIDE, penaltyBurstCount, seedBurst } from "../src/lib/table3d/particles";
 import { DISCARD_VISIBLE, DRAW_PILE_LAYERS, DiscardPile, drawPileLayers, pileOffset } from "../src/lib/table3d/piles";
 import { createView, frustumPlanes, heightLimit, pixelToPlane, projectToPixel, raiseToHeight, sizeAtHeight } from "../src/lib/table3d/projection";
@@ -85,9 +87,13 @@ describe("flights", () => {
     expect(pose.lift).toBeGreaterThan(39);
   });
 
-  it("come to rest after landing", () => {
+  it("come to rest after landing and keep spin monotonic without sideways wobble", () => {
     expect(landingPitch(0)).not.toBe(0);
     expect(landingPitch(SETTLE_MS)).toBe(0);
+    const straight: FlightPath = { ...path, fromSpin: 0, toSpin: 0 };
+    for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+      expect(flightPose(straight, t, 80, createPose()).spin).toBeCloseTo(0, 10);
+    }
   });
 });
 
@@ -197,6 +203,45 @@ describe("table mesh", () => {
     }
   });
 
+  it("keeps the 27 December felt weave, wood finish, and Standard cloth material", () => {
+    const gradient = { addColorStop: vi.fn() };
+    const stubCtx = {
+      setTransform: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
+      scale: vi.fn(),
+      rotate: vi.fn(),
+      beginPath: vi.fn(),
+      ellipse: vi.fn(),
+      roundRect: vi.fn(),
+      stroke: vi.fn(),
+      fillRect: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      createRadialGradient: vi.fn(() => gradient),
+      createPattern: vi.fn(() => null)
+    } as unknown as CanvasRenderingContext2D;
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(stubCtx);
+    try {
+      const scene = new Scene();
+      const table = new TableMesh(scene, false);
+      table.rebuild(box, "base", 1);
+      const feltMat = table.meshes[3]!.material;
+      expect(feltMat).toBeInstanceOf(MeshStandardMaterial);
+      expect(feltMat).not.toBeInstanceOf(MeshPhysicalMaterial);
+      expect(feltMat.normalScale.x).toBeCloseTo(0.85, 6);
+      expect(feltMat.normalMap!.repeat.x).toBeCloseTo((box.halfWidth * 2) / 103, 6);
+      expect(table.rim.material.roughness).toBeCloseTo(0.48, 6);
+      expect(table.rim.material.clearcoat).toBeCloseTo(0.75, 6);
+      expect(table.rim.material.clearcoatRoughness).toBeCloseTo(0.2, 6);
+      expect(TABLE_THEMES.base.wood).toBe("#834526");
+      table.dispose();
+    } finally {
+      context.mockRestore();
+    }
+  });
+
   it("reads computed border radii", () => {
     expect(resolveRadius("50%", 800, 400)).toEqual({ x: 400, y: 200 });
     expect(resolveRadius("22px 18px", 800, 400)).toEqual({ x: 22, y: 18 });
@@ -256,15 +301,80 @@ describe("resource limits", () => {
     for (let frame = 0; frame < FRAME_WINDOW * 5; frame += 1) expect(budget.record(1_000 / 30)).toBe("ok");
   });
 
-  it("first lowers the resolution, then gives up on slow frames", () => {
+  it("first lowers the resolution, then gives up on slow frames, and reset clears prior spikes", () => {
     const run = (budget: FrameBudget, ms: number) => Array.from({ length: FRAME_WINDOW }, () => budget.record(ms)).at(-1);
     const slow = new FrameBudget();
     expect(run(slow, SLOW_FRAME_MS + 10)).toBe("reduce");
     expect(run(slow, SLOW_FRAME_MS + 10)).toBe("give-up");
+
+    const interrupted = new FrameBudget();
+    for (let i = 0; i < FRAME_WINDOW - 1; i += 1) expect(interrupted.record(SLOW_FRAME_MS + 30)).toBe("ok");
+    interrupted.reset();
+    for (let i = 0; i < FRAME_WINDOW; i += 1) expect(interrupted.record(16)).toBe("ok");
+
     const fast = new FrameBudget();
     expect(run(fast, 16)).toBe("ok");
     expect(run(fast, 16)).toBe("ok");
     expect([pixelRatioFor(3, true), pixelRatioFor(3, false), pixelRatioFor(0.5, false)]).toEqual([1.5, 2, 1]);
+  });
+
+  it("coalesces CardAtlas uploads into one mipmap generation per flush and defers unused dark-side repaints", () => {
+    const mipFlags: boolean[] = [];
+    const renderer = {
+      initTexture: vi.fn(),
+      copyTextureToTexture: vi.fn((_src, dst: { mipmapsAutoUpdate: boolean }) => {
+        mipFlags.push(dst.mipmapsAutoUpdate);
+      })
+    } as unknown as WebGLRenderer;
+    const gradient = { addColorStop: vi.fn() };
+    const stubCtx = new Proxy(
+      {
+        createLinearGradient: vi.fn(() => gradient),
+        createRadialGradient: vi.fn(() => gradient),
+        createPattern: vi.fn(() => null),
+        measureText: vi.fn(() => ({ width: 10 })),
+        getImageData: vi.fn((_x: number, _y: number, w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }))
+      } as Record<string, unknown>,
+      {
+        get(target, prop: string) {
+          if (prop in target) return target[prop];
+          return () => undefined;
+        }
+      }
+    ) as unknown as CanvasRenderingContext2D;
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(stubCtx);
+    const activeKeys = new Set<string>(["back"]);
+    try {
+      const atlas = new CardAtlas(renderer, "sans-serif", true, (key) => activeKeys.has(key), () => {});
+      expect(getContext).toHaveBeenCalledWith("2d", { willReadFrequently: true });
+
+      const kBack = atlas.ensure(null);
+      const kRed = atlas.ensure(red(5));
+      const kWild = atlas.ensure({ color: null, value: "wild", side: undefined });
+      expect(mipFlags).toEqual([]);
+
+      atlas.flush();
+      // 3 dirty cells uploaded; mipmaps generated only on the last cell.
+      expect(mipFlags).toEqual([false, false, true]);
+
+      // Flip to dark: only active non-colored face ("back") repaints immediately; off-table wild stays lazy.
+      mipFlags.length = 0;
+      atlas.setDark(true);
+      atlas.flush();
+      expect(mipFlags).toEqual([true]);
+
+      // Re-using the stale wild face triggers a single lazy upload on the next flush.
+      mipFlags.length = 0;
+      expect(atlas.ensure({ color: null, value: "wild", side: undefined })).toBe(kWild);
+      expect(atlas.cellOf(kBack)).toBeTypeOf("number");
+      expect(atlas.cellOf(kRed)).toBeTypeOf("number");
+      atlas.flush();
+      expect(mipFlags).toEqual([true]);
+
+      atlas.dispose();
+    } finally {
+      getContext.mockRestore();
+    }
   });
 });
 

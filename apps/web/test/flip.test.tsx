@@ -99,6 +99,22 @@ describe("Flip presentation", () => {
     expect(scheduleFlipMusicTransition).toHaveBeenCalledWith("flipDark", 240, 500, 500);
   });
 
+  it("does not apply body flip theme classes in the lobby", () => {
+    const lobby = flipSnapshot();
+    lobby.phase = "lobby";
+    delete lobby.pendingFlip;
+    const { rerender } = render(<FlipTransitionLayer snapshot={lobby} />);
+    expect(document.body).not.toHaveClass("flip-light");
+    expect(document.body).not.toHaveClass("flip-dark");
+
+    rerender(<FlipTransitionLayer snapshot={{ ...lobby, phase: "playing", flipSide: "light" }} />);
+    expect(document.body).toHaveClass("flip-light");
+
+    rerender(<FlipTransitionLayer snapshot={{ ...lobby, phase: "lobby", flipSide: "light" }} />);
+    expect(document.body).not.toHaveClass("flip-light");
+    expect(document.body).not.toHaveClass("flip-dark");
+  });
+
   it("clears the global card flip class after snapshot refreshes for the same transition", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-06-21T00:00:00Z"));

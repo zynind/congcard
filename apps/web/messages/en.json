@@ -165,6 +165,8 @@
   },
   "board": {
     "tableTools": "Table tools",
+    "hideSidebar": "Hide sidebar",
+    "showSidebar": "Show sidebar",
     "noViewers": "No viewers at the table.",
     "colorHuntPenalty": "Find {count} {color}",
     "turnLabel": "Turn",

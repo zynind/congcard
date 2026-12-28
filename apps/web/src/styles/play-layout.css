@@ -203,7 +203,8 @@
     color: var(--gold-strong);
   }
 
-  .is-docked .game-utility-panel {
+  .is-docked .game-utility-panel,
+  .is-docked .game-utility-panel.surface {
     position: relative;
     flex: 1;
     inset: auto;
@@ -214,12 +215,14 @@
     border-radius: 0;
     background: none;
     box-shadow: none;
+    backdrop-filter: none;
     overscroll-behavior: contain;
     scrollbar-width: thin;
   }
 
   .is-docked .game-utility-panel > header {
     background: #102723;
+    backdrop-filter: none;
     padding: 6px;
     margin-bottom: 5px;
     border-radius: 8px 8px 0 0;

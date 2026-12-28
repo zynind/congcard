@@ -90,7 +90,7 @@ export function flightPose(path: FlightPath, t: number, cardWidth: number, out: 
   out.y = lerp(path.fromY, path.toY, eased) + dirX * bend;
   out.baseZ = lerp(path.fromZ, path.toZ, eased);
   out.size = lerp(path.fromSize, path.toSize, eased);
-  out.spin = lerp(path.fromSpin, path.toSpin, eased) + 0.56 * eased * (1 - eased) * dirX;
+  out.spin = lerp(path.fromSpin, path.toSpin, eased);
   out.pitch = TOSS_PITCH * Math.sin(1.5 * Math.PI * progress);
   out.dirX = dirX;
   out.dirY = dirY;

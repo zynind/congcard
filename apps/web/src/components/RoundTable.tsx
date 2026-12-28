@@ -193,19 +193,25 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
             className="discard-stack"
             style={{ "--active-ink": colorVar } as CSSProperties}
           >
-            <AnimatePresence mode="popLayout" initial={false}>
-              <motion.div
-                key={snapshot.discardTop?.id ?? "empty"}
-                initial={{ scale: 1.18, rotate: -8, opacity: 0 }}
-                animate={{ scale: 1, rotate: 0, opacity: 1 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                transition={{ type: "spring", stiffness: 360, damping: 26 }}
-              >
-                <div className="pile-card">
-                  <CardView card={snapshot.discardTop} />
-                </div>
-              </motion.div>
-            </AnimatePresence>
+            {table3d ? (
+              <div className="pile-card">
+                <CardView card={snapshot.discardTop} />
+              </div>
+            ) : (
+              <AnimatePresence mode="popLayout" initial={false}>
+                <motion.div
+                  key={snapshot.discardTop?.id ?? "empty"}
+                  initial={{ scale: 1.18, rotate: -8, opacity: 0 }}
+                  animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                  exit={{ opacity: 0, scale: 0.9 }}
+                  transition={{ type: "spring", stiffness: 360, damping: 26 }}
+                >
+                  <div className="pile-card">
+                    <CardView card={snapshot.discardTop} />
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            )}
           </div>
           {snapshot.activeColor ? (
             <span className="color-label" style={{ "--active-ink": colorVar } as CSSProperties}>

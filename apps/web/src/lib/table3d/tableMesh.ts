@@ -51,7 +51,7 @@ export class TableMesh {
   constructor(private readonly scene: Scene, private readonly compact: boolean) {
     this.rim = new Mesh(new BufferGeometry(), new MeshPhysicalMaterial({
       map: this.wood, roughnessMap: this.wood, bumpMap: this.wood, bumpScale: 0.34,
-      roughness: 0.56, clearcoat: 0.66, clearcoatRoughness: 0.26
+      roughness: 0.48, clearcoat: 0.75, clearcoatRoughness: 0.2
     }));
     this.cushion = new Mesh(new BufferGeometry(), new MeshStandardMaterial({
       color: "#371e19", normalMap: this.leather, roughness: 0.58
@@ -61,12 +61,10 @@ export class TableMesh {
       roughness: 0.31, metalness: 0.9, anisotropy: compact ? 0 : 0.53,
       emissiveMap: this.glint
     }));
-    const fabric = compact
-      ? new MeshStandardMaterial()
-      : new MeshPhysicalMaterial({ sheen: 0.23, sheenColor: "#bed7c9", sheenRoughness: 0.86 });
-    fabric.normalMap = this.weave;
-    fabric.roughness = 0.94;
-    fabric.normalScale.setScalar(0.48);
+    // MeshStandardMaterial keeps the crisp cloth weave across every mode without
+    // paying a full-screen physical sheen BRDF pass per pixel.
+    const fabric = new MeshStandardMaterial({ normalMap: this.weave, roughness: 0.94 });
+    fabric.normalScale.setScalar(0.85);
     this.felt = new Mesh(new BufferGeometry(), fabric);
     this.rim.castShadow = true;
     this.felt.receiveShadow = true;
@@ -182,7 +180,7 @@ export class TableMesh {
     } else {
       this.feltMap.needsUpdate = true;
     }
-    this.weave.repeat.set(width / 83, height / 83);
+    this.weave.repeat.set(width / 103, height / 103);
   }
 }
 

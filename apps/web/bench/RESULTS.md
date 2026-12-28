@@ -147,3 +147,47 @@ Pada 28 Desember 2026, Chromium di Windows dengan setelan Tinggi memutar tayanga
 Tampilan lama menganimasikan setiap kartu, dan jumlah animasinya bertambah pada setiap tayangan. Tampilan baru hanya menganimasikan bilah waktu. Dengan 1 sampai 25 kartu per pemain, semua kartu terlihat pada 1280 × 736, 390 × 844, dan 568 × 320. Tata letaknya juga diperiksa di WebKit.
 
 Pengukuran ini tidak mencakup Safari di Mac, iPhone, atau efek Chaos selain Peek.
+
+## Optimasi meja 3D, WebKit/Safari, efek Chaos, dan Flip (28 Desember 2026)
+
+Mesin: MacBook Air M1, 8 GB RAM, macOS, AC Power (`lowpowermode 0`), jendela 1440 × 900 pada rasio piksel 2, kualitas Tinggi, sepuluh pemain, build produksi statis (`apps/web/out`). "Sebelum" adalah commit `1fc32a8`.
+
+Pengukuran deterministik menjalankan delapan skenario identik terhadap Chrome (ANGLE Metal Apple M1) dan Playwright WebKit (Apple GPU):
+
+### Chrome (ANGLE Metal, Apple M1)
+
+| Skenario (10 pemain, Tinggi) | FPS sebelum → sesudah | p95 / p99 (ms) sebelum → sesudah | Bingkai terpanjang (ms) sebelum → sesudah | Bingkai > 50 ms sebelum → sesudah |
+| --- | --- | --- | --- | --- |
+| Mengambil, memainkan, dan penalti (`draw_play_penalty`) | 56,5 → 60,2 | 33,3 / 33,4 → 16,8 / 16,8 | 50,1 → 16,8 | 1 → 0 |
+| Time Skip + kartu baru (`timeskip_plus_cards`) | 33,9 → 59,7 | 50,0 / 83,3 → 16,8 / 16,8 | 83,4 → 33,4 | 6 → 0 |
+| Flashbang berlapis (`flashbang`) | 60,0 → 60,0 | 16,7 / 16,7 → 16,7 / 16,8 | 16,8 → 16,8 | 0 → 0 |
+| Nuke tahap 4 + detonasi (`nuke_detonate`) | 59,9 → 60,0 | 16,7 / 16,7 → 16,7 / 16,8 | 16,8 → 33,4 | 0 → 0 |
+| Chaos Bust (`chaos_bust`) | 38,8 → 59,7 | 33,4 / 49,9 → 16,8 / 16,8 | 883,2 → 33,4 | 1 → 0 |
+| Pergantian sisi Flip (`flip_transition`) | 58,1 → 60,2 | 16,8 / 33,4 → 16,7 / 16,8 | 33,4 → 16,8 | 0 → 0 |
+| Sepuluh kartu spesial di tangan (`special_hand_10`) | 60,0 → 59,5 | 16,7 / 16,7 → 16,7 / 16,8 | 16,8 → 33,4 | 0 → 0 |
+
+Pada permainan Chaos 10 pemain sungguhan selama 20 detik dengan jejak DevTools (CDP), bingkai terpanjang turun dari 583,3–836,2 ms menjadi 16,8 ms (0 bingkai > 25 ms dari 1.330 bingkai), dan waktu maksimum `RasterDecoderImpl::DoEndRasterCHROMIUM::Flush` turun dari 836,2 ms menjadi 11,5 ms (0 peristiwa > 30 ms). `getBoundingClientRect` selama `draw_play_penalty` turun dari 426 menjadi 47, dan `getComputedStyle` dari 371 menjadi 1.
+
+### WebKit (Apple GPU, mesin Safari)
+
+| Skenario (10 pemain, Tinggi) | FPS sebelum → sesudah | Median / p95 (ms) sebelum → sesudah | Bingkai terpanjang (ms) sebelum → sesudah | Waktu `texSubImage2D` (ms) sebelum → sesudah |
+| --- | --- | --- | --- | --- |
+| Mengambil, memainkan, dan penalti (`draw_play_penalty`) | 11,3 → 32,1 | 34 / 238 → 17 / 92 | 261 → 109 | 120 → 22 |
+| Time Skip + kartu baru (`timeskip_plus_cards`) | 11,8 → 46,8 | 38 / 289 → 17 / 76 | 361 → 114 | 128 → 7 |
+| Flashbang berlapis (`flashbang`) | 25,4 → 52,2 | 33 / 93 → 17 / 19 | 185 → 189 | 38 → 12 |
+| Nuke tahap 4 + detonasi (`nuke_detonate`) | 25,7 → 53,1 | 33 / 90 → 17 / 20 | 208 → 138 | 51 → 13 |
+| Chaos Bust (`chaos_bust`) | 20,8 → 53,4 | 33 / 101 → 17 / 43 | 352 → 144 | — → 0 |
+| Pergantian sisi Flip (`flip_transition`) | 0,1 → 45,9 | 3.152 / 3.152 → 17 / 86 | 3.152 → 110 | 2.096 → 28 |
+| Sepuluh kartu spesial di tangan (`special_hand_10`) | 0,2 → 51,5 | 7.177 / 7.177 → 17 / 19 | 7.177 → 193 | 120 → 13 |
+
+Pada permainan Chaos 10 pemain sungguhan di WebKit, laju bingkai naik dari 4,7 FPS (p95 194 ms, p99 3.136 ms, `texSubImage2D` 5.448 ms) menjadi 27,0 FPS (median 17 ms, p95 19 ms, p99 140 ms) dengan `data-table3d="on"` tetap aktif hingga akhir ronde.
+
+### Perubahan yang dipertahankan dan eksperimen yang ditolak
+
+- **Dipertahankan**: Unggah atlas kartu melalui kanvas 2D perangkat lunak (`willReadFrequently: true`) + `DataTexture`, coalescing mipmap sekali per bingkai via `CardAtlas.flush()`, dan penundaan lukis ulang sisi gelap (`setDark`) untuk kartu di luar meja. Menghilangkan macet `texSubImage2D` 2–3 detik di WebKit.
+- **Dipertahankan**: Mengembalikan kain `MeshStandardMaterial` (serat `normalScale` 0,85, anyaman `width / 103`, kayu `#834526`, `roughness` 0,48 / `clearcoat` 0,75 / `clearcoatRoughness` 0,2) serta perhitungan posisi kipas lawan dari batas tumpukan dan chip giliran aktual (5/5 kipas pada 1280 × 736, 9/9 pada 1680 × 925 dan 1440 × 900).
+- **Dipertahankan**: Mematikan `backdrop-filter: blur(18px)` pada `.game-utility-panel.surface` (termasuk memperbaiki stripping LightningCSS akibat `-webkit-backdrop-filter` ganda), menghapus animasi `filter: hue-rotate()` dan `box-shadow` dari `.card-special`, mengganti animasi `width`/`height` pada `ExpandingRings` dan Flashbang dengan `scale`, serta rasterisasi CPU (`ImageData`) sekali jalan di `ChaosEnergyField` tanpa `createConicGradient` maupun `shadowBlur`.
+- **Dipertahankan**: Melewati `requestMeasure()` pada tiap giliran di `TableScene3d.sync()`, mengabaikan jeda overlay pada `FrameBudget`, dan mengganti HRTF `PannerNode` di `impact.ts` dengan `StereoPannerNode` yang dilepas otomatis.
+- **Ditolak**: Menghapus `generateMipmap` pada atlas kartu di WebKit — uji A/B menunjukkan selisih 0 ms terhadap jeda idle rAF WebKit headless, sehingga mipmap sekali per bingkai dipertahankan agar kualitas kartu tetap tajam.
+
+Batasan: Pengukuran WebKit dilakukan pada Playwright WebKit (Apple GPU) di MacBook Air M1; verifikasi tambahan di aplikasi Safari macOS dan iPhone tetap disarankan.

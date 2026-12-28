@@ -165,6 +165,8 @@
   },
   "board": {
     "tableTools": "Peralatan meja",
+    "hideSidebar": "Sembunyikan sidebar",
+    "showSidebar": "Tampilkan sidebar",
     "noViewers": "Belum ada penonton di meja.",
     "colorHuntPenalty": "Cari {count} {color}",
     "turnLabel": "Giliran",

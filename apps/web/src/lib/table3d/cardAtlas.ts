@@ -1,5 +1,4 @@
 import {
-  CanvasTexture,
   DataTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -26,10 +25,12 @@ export class CardAtlas {
   readonly texture: DataTexture;
   private readonly cells: AtlasCells;
   private readonly entries = new Map<string, FaceEntry & { cell: number }>();
+  private readonly stale = new Set<string>();
+  private readonly dirty = new Set<string>();
   private readonly assets = new FaceAssetLoader();
   private readonly canvas: HTMLCanvasElement;
   private readonly context: CanvasRenderingContext2D;
-  private readonly cellTexture: CanvasTexture;
+  private readonly cellTexture: DataTexture;
   private readonly target = new Vector2();
   private dark = false;
   private disposed = false;
@@ -43,14 +44,18 @@ export class CardAtlas {
   ) {
     this.layout = compact ? atlasLayout(1_024, 128) : atlasLayout(2_048, 200);
     this.cells = new AtlasCells(this.layout.capacity);
+    const cellW = this.layout.cellWidth + this.layout.gutter * 2;
+    const cellH = this.layout.cellHeight + this.layout.gutter * 2;
     this.canvas = document.createElement("canvas");
-    this.canvas.width = this.layout.cellWidth + this.layout.gutter * 2;
-    this.canvas.height = this.layout.cellHeight + this.layout.gutter * 2;
-    const context = this.canvas.getContext("2d");
+    this.canvas.width = cellW;
+    this.canvas.height = cellH;
+    // Software-backed 2D canvas keeps card painting off WebKit's GPU-process 2D queue,
+    // avoiding multi-second texSubImage2D stalls when full-screen effects are active.
+    const context = this.canvas.getContext("2d", { willReadFrequently: true });
     if (!context) throw new Error("No 2D canvas for the card atlas");
     this.context = context;
 
-    this.cellTexture = new CanvasTexture(this.canvas);
+    this.cellTexture = new DataTexture(new Uint8Array(cellW * cellH * 4), cellW, cellH, RGBAFormat, UnsignedByteType);
     this.cellTexture.flipY = false;
 
     this.texture = new DataTexture(null, this.layout.size, this.layout.size, RGBAFormat, UnsignedByteType);
@@ -58,6 +63,7 @@ export class CardAtlas {
     this.texture.magFilter = LinearFilter;
     this.texture.minFilter = LinearMipmapLinearFilter;
     this.texture.generateMipmaps = true;
+    this.texture.mipmapsAutoUpdate = false;
     this.texture.anisotropy = 4;
     // Storage only: the cells arrive through copyTextureToTexture.
     this.texture.source.dataReady = false;
@@ -72,17 +78,24 @@ export class CardAtlas {
     if (!claim) return faceKey(null);
     if (claim.fresh) {
       for (const [other, entry] of this.entries) {
-        if (entry.cell === claim.cell) this.entries.delete(other);
+        if (entry.cell === claim.cell) {
+          this.entries.delete(other);
+          this.stale.delete(other);
+          this.dirty.delete(other);
+        }
       }
       this.entries.set(key, { face, badge, cell: claim.cell });
-      this.paint(key);
+      this.stale.delete(key);
+      this.dirty.add(key);
       if (!this.assets.isReady(face)) {
         void this.assets.load(face).then(() => {
-          if (this.disposed) return;
-          this.paint(key);
+          if (this.disposed || !this.entries.has(key)) return;
+          this.dirty.add(key);
           this.onRepaint();
         });
       }
+    } else if (this.stale.delete(key)) {
+      this.dirty.add(key);
     }
     return key;
   }
@@ -93,6 +106,7 @@ export class CardAtlas {
   }
 
   cellOf(key: string): number {
+    if (this.stale.delete(key)) this.dirty.add(key);
     return this.entries.get(key)?.cell ?? this.entries.get("back")?.cell ?? 0;
   }
 
@@ -100,7 +114,25 @@ export class CardAtlas {
     if (dark === this.dark) return;
     this.dark = dark;
     for (const [key, entry] of this.entries) {
-      if (!entry.face?.color) this.paint(key);
+      if (entry.face?.color) continue;
+      if (this.isInUse(key)) {
+        this.stale.delete(key);
+        this.dirty.add(key);
+      } else {
+        this.stale.add(key);
+        this.dirty.delete(key);
+      }
+    }
+  }
+
+  /** Uploads every pending cell and regenerates mipmaps once before a frame renders. */
+  flush(): void {
+    if (this.disposed || this.dirty.size === 0) return;
+    const keys = [...this.dirty];
+    this.dirty.clear();
+    const last = keys.length - 1;
+    for (let i = 0; i <= last; i += 1) {
+      this.upload(keys[i]!, i === last);
     }
   }
 
@@ -109,9 +141,11 @@ export class CardAtlas {
     this.texture.dispose();
     this.cellTexture.dispose();
     this.entries.clear();
+    this.stale.clear();
+    this.dirty.clear();
   }
 
-  private paint(key: string): void {
+  private upload(key: string, updateMipmaps: boolean): void {
     const entry = this.entries.get(key);
     if (!entry) return;
     const { cellWidth, cellHeight, gutter } = this.layout;
@@ -131,9 +165,13 @@ export class CardAtlas {
     ctx.restore();
     this.bleedEdges();
 
+    const pixels = ctx.getImageData(0, 0, this.canvas.width, this.canvas.height).data;
+    this.cellTexture.image.data = new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength);
     const origin = cellOrigin(this.layout, entry.cell);
     this.target.set(origin.x - gutter, origin.y - gutter);
+    this.texture.mipmapsAutoUpdate = updateMipmaps;
     this.renderer.copyTextureToTexture(this.cellTexture, this.texture, null, this.target);
+    this.texture.mipmapsAutoUpdate = false;
   }
 
   /** Repeats the outermost texels into the gutter. */

@@ -1,7 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FlightLayer } from "../src/components/FlightLayer";
-import { anchorRef } from "../src/lib/anchors";
+import { anchorRef, rememberCardRect } from "../src/lib/anchors";
 import { useRoomStore } from "../src/lib/store";
 import { card, gameSnapshot } from "./snapshot-fixtures";
 
@@ -92,5 +92,72 @@ describe("flat card flights", () => {
     act(() => flight.animation.onfinish!());
     expect(container.querySelector(".flight-card-shell")).toBeNull();
     expect(flight.animation.cancel).toHaveBeenCalled();
+  });
+
+  it("launches a Jump-In card from the cardPlayed actor seat rather than the previous turn holder", () => {
+    anchor("seat:Citra", 600, 100);
+    try {
+      render(<FlightLayer />);
+      act(() => {
+        useRoomStore.setState({
+          snapshot: gameSnapshot({
+            currentPlayerId: "Me",
+            discardTop: card("jump-1", "red", 9),
+            presentationEvents: [
+              { id: 7, seq: 7, kind: "cardPlayed", actorId: "Citra", startsAt: 1_000, resolvesAt: 1_400 }
+            ]
+          })
+        });
+      });
+      const flight = started.find((item) => item.element.classList.contains("flight-card-shell"))!;
+      expect(flight.keyframes[0]?.transform).toBe("translate(650px, 150px) rotate(0deg) scale(0.72)");
+    } finally {
+      anchorRef("seat:Citra")(null);
+    }
+  });
+
+  it("launches a played hand card from its recorded clicked position instead of the hand center", () => {
+    useRoomStore.setState({ snapshot: gameSnapshot({ currentPlayerId: "Me" }) });
+    render(<FlightLayer />);
+    rememberCardRect("own-9", { left: 120, top: 680, width: 80, height: 112 } as DOMRect);
+    act(() => {
+      useRoomStore.setState({
+        snapshot: gameSnapshot({
+          currentPlayerId: "Budi",
+          discardTop: card("own-9", "red", 9),
+          presentationEvents: [
+            { id: 8, seq: 8, kind: "cardPlayed", actorId: "Me", startsAt: 1_000, resolvesAt: 1_400 }
+          ]
+        })
+      });
+    });
+    const flight = started.find((item) => item.element.classList.contains("flight-card-shell"))!;
+    expect(flight.keyframes[0]?.transform).toBe("translate(160px, 736px) rotate(0deg) scale(0.72)");
+  });
+
+  it("syncs drawReveal flight timing to the server 260ms reveal window", () => {
+    anchor("draw", 100, 300);
+    try {
+      render(<FlightLayer />);
+      act(() => {
+        useRoomStore.setState({
+          snapshot: gameSnapshot({
+            pendingDraw: {
+              playerId: "Budi",
+              reason: "penalty",
+              mode: "auto",
+              drawnCount: 0,
+              totalCount: 2,
+              reveal: { id: 55, index: 1, startsAt: Date.now(), revealsAt: Date.now() + 260, resolvesAt: Date.now() + 300 }
+            }
+          })
+        });
+      });
+      const flight = started.find((item) => item.element.classList.contains("flight-card-shell"))!;
+      // 130ms + 130ms travel + 50ms fade = 310ms.
+      expect(flight.options.duration).toBeCloseTo(310, 6);
+    } finally {
+      anchorRef("draw")(null);
+    }
   });
 });

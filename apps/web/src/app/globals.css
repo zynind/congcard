@@ -249,10 +249,7 @@ button:disabled {
     0 14px 28px rgba(0, 0, 0, 0.45)
   );
   transform-style: preserve-3d;
-  transition:
-    transform 180ms cubic-bezier(.2, .8, .2, 1),
-    box-shadow 180ms ease,
-    filter 180ms ease;
+  transition: transform 180ms cubic-bezier(.2, .8, .2, 1);
 }
 
 button.card-face:not(:disabled) {
@@ -260,7 +257,6 @@ button.card-face:not(:disabled) {
 }
 
 .card-face.playable {
-  will-change: transform;
   transform: translateY(-12px);
   box-shadow:
     0 0 0 3px rgba(242, 193, 78, 0.95),

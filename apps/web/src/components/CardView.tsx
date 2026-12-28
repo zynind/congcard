@@ -1,5 +1,6 @@
 import { memo } from "react";
 import type { Card, CardValue, Color, FlipSide, VisibleCardFace } from "@congcard/shared/protocol";
+import { rememberCardRect } from "@/lib/anchors";
 import { asset } from "@/lib/asset";
 import { MEME_ART_SRC } from "@/lib/cardMeta";
 import { cardText, isMemeValue, isSpecialValue } from "@/lib/rules";
@@ -135,7 +136,13 @@ export const CardView = memo(function CardView({
     <button
       className={className}
       disabled={disabled}
-      onClick={onClick ?? (() => onPlayCard?.(card as Card))}
+      onClick={(event) => {
+        if (onPlayCard && "id" in card) {
+          rememberCardRect(card.id, event.currentTarget.getBoundingClientRect());
+        }
+        if (onClick) onClick();
+        else onPlayCard?.(card as Card);
+      }}
       aria-label={`Play ${card.color ?? "wild"} ${label}`}
     >
       {content}

@@ -2,77 +2,26 @@
 
 Diperbarui 28 Desember 2026. Hapus berkas ini setelah semua sisa selesai.
 
-## Sudah selesai dan berada di `main` (`4146c66`)
+## Sudah selesai
 
-- Kartu Peek menampilkan semua tangan tanpa animasi berat.
-- Pemain pertama dalam antrean dapat memulai ronde ketika host hilang dan hanya bot yang tersisa.
-- Ikon kartu mode tidak lagi menutupi aturan di Safari.
+- Kartu Peek menampilkan semua tangan tanpa animasi berat (`4146c66`).
+- Pemain pertama dalam antrean dapat memulai ronde ketika host hilang dan hanya bot yang tersisa (`4146c66`).
+- Ikon kartu mode tidak lagi menutupi aturan di Safari (`4146c66`).
+- **Meja 3D di WebKit/Safari**: Akar penyebab macet 2–7 detik ditemukan dan diperbaiki (`CardAtlas` memakai kanvas 2D `willReadFrequently: true` + `DataTexture` dengan `flush()` mipmap sekali per bingkai, kain kembali ke `MeshStandardMaterial`, `FrameBudget` mereset saat jeda/overlay dan mencatat alasan kegagalan lewat `console.warn`). `data-table3d="on"` tetap menyala di Chromium maupun WebKit Apple GPU setelah ronde Chaos 10 pemain penuh.
+- **Tampilan meja 27 Desember**: `normalScale` 0,85, `weave.repeat` `lebar / 103`, kain `MeshStandardMaterial`, kayu `#834526` (`0,48 / 0,75 / 0,2`), serta `measureFans()` menggunakan batas tumpukan dan chip giliran aktual (5/5 kipas pada 1280 × 736 enam pemain; 9/9 pada 1680 × 925 dan 1440 × 900 sepuluh pemain).
+- **Animasi mengambil dan mengeluarkan kartu**: `bow` hanya aktif saat bertukar tangan, putaran ekstra `0.56 * eased * (1 - eased) * dirX` dihapus dari `flightPose()`, fokus tumpukan ambil kembali ke `smoothstep` 190 ms, durasi terbang `drawReveal` diselaraskan ke 260 ms (`REVEAL_MS`), kartu dari tangan sendiri berangkat dari posisi kartu yang diklik (`rememberCardRect`), Jump-In berangkat dari kursi `cardPlayed.actorId`, dan `impact.ts` memakai `StereoPannerNode` yang dilepas otomatis.
+- **Gradien lobi saat mode Flip dipilih**: `FlipTransitionLayer` hanya dipasang dan menerapkan `body.flip-light` / `body.flip-dark` ketika `phase !== "lobby"`.
+- **Efek kartu lain & framedrop**: `backdrop-filter` dimatikan pada `.game-utility-panel.surface`, animasi `hue-rotate`/`box-shadow` pada `.card-special` diganti shimmer komposit, `ExpandingRings` & Flashbang menganimasikan `scale`, dan `ChaosEnergyField` merasterisasi sprite lewat CPU `ImageData` tanpa `createConicGradient` maupun `shadowBlur`. Hasil pengukuran Chromium dan WebKit tercatat di [bench/RESULTS.md](../apps/web/bench/RESULTS.md).
 
-Rincian ada di [temuan-ui.md](temuan-ui.md).
+Rincian temuan lama ada di [temuan-ui.md](temuan-ui.md).
 
-## Sisa pekerjaan, sesuai urutan
+## Sisa pekerjaan
 
-Belum ada kode yang diubah untuk butir 1 sampai 5.
+### 1. Verifikasi manual Safari macOS & iPhone
 
-### 1. Meja 3D mati di Safari
+Playwright WebKit (Apple GPU di MacBook Air M1) sudah terukur dan stabil, namun pemeriksaan manual di aplikasi Safari macOS serta iPhone tetap disarankan sebelum merilis.
 
-Di MacBook, Chrome menampilkan meja 3D, tetapi Safari menampilkan meja datar cadangan. Tangkapan layar Safari pada 28 Desember pukul 11.34 menunjukkan tepi meja datar. Pada 27 Desember pukul 22.51, Safari yang sama masih menampilkan meja 3D. Serat kain dan animasi kartu 3D hilang bersama meja itu.
-
-Penyebabnya belum terbukti. WebKit dari Playwright di Windows menyalakan meja 3D pada versi lama maupun baru, tetapi hanya menggambar sekitar dua bingkai per detik, sehingga tidak dapat dipakai untuk mengukur kelancaran.
-
-Langkah pertama di Safari, saat meja datar terlihat, adalah menjalankan perintah ini di Console:
-
-```js
-sessionStorage.getItem("congcard:table3d-off")
-```
-
-- Hasil `"1"` berarti `FrameBudget` menganggap meja lambat, lalu `blockTable3d()` mematikannya selama tab terbuka. Median 40 bingkai di atas 40 ms menurunkan resolusi, dan kejadian kedua mematikan meja. Efek Chaos yang berat ikut terhitung, walaupun bukan meja penyebabnya.
-- Hasil `null` berarti ada penyebab lain, misalnya galat shader atau konteks WebGL yang hilang. `catch` di `onFrame` (`scene.ts`) menelan galat dan `onFail` di `TableScene.tsx` tidak mencatat alasannya. Catat keduanya terlebih dahulu.
-
-Commit yang dicurigai adalah `edc69b0`, karena menambahkan `MeshPhysicalMaterial` dengan `sheen` pada kain, bantalan kulit, dan sorotan giliran. Meja juga menjadi lebih besar pada `facc4d9`.
-
-### 2. Kembalikan tampilan meja 27 Desember
-
-![Atas: 27 Desember. Bawah: 28 Desember.](meja-27-vs-28-desember.jpg)
-
-Penurunan ini juga terlihat di Chrome. Semuanya berasal dari `edc69b0`, kecuali disebutkan lain.
-
-| Bagian | 27 Desember (`217525d`) | Sekarang |
-|---|---|---|
-| Kekuatan serat, `normalScale` | 0,85 | 0,48 |
-| Ukuran anyaman, `weave.repeat` | lebar / 103 | lebar / 83 |
-| Bahan kain | `MeshStandardMaterial` | `MeshPhysicalMaterial` dengan `sheen` 0,23 |
-| Tepi kayu, `roughness` / `clearcoat` / `clearcoatRoughness` | 0,48 / 0,75 / 0,2 | 0,56 / 0,66 / 0,26 |
-| Warna kayu | `#834526` | `#984525` |
-| Kipas kartu lawan pada 1280 × 736, enam pemain | tampil | hilang |
-| Kipas kartu lawan pada 1680 × 925, sepuluh pemain | 9 dari 9 | 5 dari 9 |
-
-Serat harus terlihat pada warna asli, Flip terang, Flip gelap, 0-7, dan Chaos. Kipas disembunyikan oleh `nearChip` dan `nearPiles` di `measureFans()`, dan ruangnya menyempit karena panel samping dari `facc4d9`.
-
-### 3. Animasi mengambil dan mengeluarkan kartu
-
-Perubahan pada `edc69b0` yang membuat gerakannya berbeda:
-
-- `createPath()` di `scene.ts` memberi setiap kartu lintasan melengkung. Sebelumnya, `bow` bernilai 0 kecuali saat bertukar tangan.
-- `flightPose()` di `motion.ts` menambahkan putaran `0.56 * eased * (1 - eased) * dirX`.
-- Kartu teratas tumpukan ambil terangkat dengan pegas 290 ms yang melewati titik akhirnya. Sebelumnya, gerakannya `smoothstep` selama 190 ms.
-
-Hal lain yang sudah ada sejak sebelumnya dan layak diperbaiki:
-
-- Kartu yang diambil hanya terbang 210 ms (`flightTiming()` di `FlightLayer.tsx`), sedangkan server memberi jarak 300 ms antarkartu (`REVEAL_MS` 260 dan `GAP_MS` 40).
-- Kartu dari tangan sendiri terbang dari tengah panel tangan, bukan dari posisi kartu yang ditekan.
-
-Kelancaran mengambil, mengeluarkan, dan penalti belum diukur di Chromium maupun Safari.
-
-### 4. Gradien lobi saat mode Flip dipilih
-
-`FlipTransitionLayer` memasang `body.flip-light` sejak di lobi. Latar halaman berganti seketika, sedangkan panel lobi tetap sama dan mode lain tidak memiliki latar sendiri. Pilihannya adalah memasang kelas itu hanya di dalam permainan, atau memberi keempat mode latar sendiri dengan transisi halus.
-
-### 5. Efek kartu lain
-
-Haluskan efek Chaos selain Peek dan pergantian sisi Flip setelah butir 1 selesai, karena meja datar memakai animasi yang berbeda.
-
-### 6. Konsistensi visual
+### 2. Konsistensi visual
 
 Daftarnya ada di [temuan-ui.md](temuan-ui.md#konsistensi-visual-yang-belum-dikerjakan).
 

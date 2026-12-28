@@ -6,6 +6,43 @@ const listeners = new Set<() => void>();
 const refCallbacks = new Map<string, (element: HTMLElement | null) => void>();
 let checkQueued = false;
 
+interface CardOrigin {
+  rect: DOMRect;
+  at: number;
+}
+
+const CARD_ORIGIN_TTL_MS = 10_000;
+const cardOrigins = new Map<string, CardOrigin>();
+
+/** Records the screen box of a clicked hand card so its flight starts from the card itself. */
+export function rememberCardRect(cardId: string, rect: DOMRect): void {
+  if (rect.width <= 0 || rect.height <= 0) return;
+  const now = performance.now();
+  cardOrigins.set(cardId, { rect, at: now });
+  if (cardOrigins.size > 16) {
+    for (const [id, entry] of cardOrigins) {
+      if (now - entry.at > CARD_ORIGIN_TTL_MS || cardOrigins.size > 16) cardOrigins.delete(id);
+    }
+  }
+}
+
+export function takeCardRect(cardId: string): DOMRect | null {
+  const entry = cardOrigins.get(cardId);
+  if (!entry) return null;
+  cardOrigins.delete(cardId);
+  return performance.now() - entry.at <= CARD_ORIGIN_TTL_MS ? entry.rect : null;
+}
+
+export function peekCardRect(cardId: string): DOMRect | null {
+  const entry = cardOrigins.get(cardId);
+  if (!entry) return null;
+  if (performance.now() - entry.at > CARD_ORIGIN_TTL_MS) {
+    cardOrigins.delete(cardId);
+    return null;
+  }
+  return entry.rect;
+}
+
 // Stable per-key ref callbacks prevent React from detaching/re-attaching every
 // anchor on every render.
 export function anchorRef(key: string): (element: HTMLElement | null) => void {

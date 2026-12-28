@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Card, GameSnapshot, PendingDrawState, PresentationEvent, VisibleCardFace } from "@congcard/shared";
-import { anchorRect } from "@/lib/anchors";
+import { anchorRect, takeCardRect } from "@/lib/anchors";
 import type { AnimationPreset } from "@/lib/animationPresets";
 import { cardText } from "@/lib/rules";
 import { playSound } from "@/lib/sound";
@@ -261,14 +261,32 @@ export function FlightLayer() {
       prev.roundNumber === snapshot.roundNumber && prev.phase === "playing" && snapshot.phase === "playing";
 
     if (sameRound) {
+      const previousPresentationSeq = prev.presentationEvents?.at(-1)?.seq ?? 0;
       const resolvedBatchTop = prev.pendingBatchPlay?.cards.at(-1)?.id;
       if (
         snapshot.discardTop &&
         snapshot.discardTop.id !== prev.discardTop?.id &&
-        snapshot.discardTop.id !== resolvedBatchTop &&
-        prev.currentPlayerId
+        snapshot.discardTop.id !== resolvedBatchTop
       ) {
-        flights.push({ kind: "card", card: snapshot.discardTop, from: `seat:${prev.currentPlayerId}`, to: "discard" });
+        let playedActor: string | undefined;
+        const events = snapshot.presentationEvents ?? [];
+        for (let idx = events.length - 1; idx >= 0; idx -= 1) {
+          const ev = events[idx]!;
+          if (ev.seq <= previousPresentationSeq) break;
+          if (ev.kind === "cardPlayed" && ev.actorId) {
+            playedActor = ev.actorId;
+            break;
+          }
+        }
+        const fromId = playedActor ?? prev.currentPlayerId;
+        if (fromId) {
+          flights.push({
+            kind: "card",
+            card: snapshot.discardTop,
+            from: fromId === snapshot.self?.id ? "hand" : `seat:${fromId}`,
+            to: "discard"
+          });
+        }
       }
 
       const batch = snapshot.pendingBatchPlay;
@@ -309,7 +327,6 @@ export function FlightLayer() {
         });
       }
 
-      const previousPresentationSeq = prev.presentationEvents?.at(-1)?.seq ?? 0;
       const serverNow = Date.now() + clockOffset;
       const handledGainIds = new Set<string>();
       for (const event of snapshot.presentationEvents ?? []) {
@@ -453,8 +470,8 @@ function flightTiming(flight: Flight, preset: AnimationPreset): FlightTiming {
   const isDealFlight = flight.kind === "back" && Boolean(flight.dealing);
   const scale = preset.durationScale;
   const timing = {
-    firstLeg: (isDrawReveal ? 0.1 : isDealFlight ? 0.15 : flight.kind === "back" ? 0.42 : 0.3) * scale,
-    secondLeg: (isDrawReveal ? 0.11 : isDealFlight ? 0.16 : flight.kind === "back" ? 0.38 : 0.3) * scale,
+    firstLeg: (isDrawReveal ? 0.13 : isDealFlight ? 0.15 : flight.kind === "back" ? 0.42 : 0.3) * scale,
+    secondLeg: (isDrawReveal ? 0.13 : isDealFlight ? 0.16 : flight.kind === "back" ? 0.38 : 0.3) * scale,
     fade: (isDrawReveal ? 0.05 : isDealFlight ? 0.05 : flight.kind === "back" ? 0.18 : 0.16) * scale
   };
   if (flight.kind === "back" && flight.exchange) {
@@ -527,7 +544,7 @@ function spawnFlightsBatch(
   if (flights.length === 0) return;
 
   const activeTable = getActiveTable();
-  const domFlights: Array<{ flight: Flight; timing: FlightTiming }> = [];
+  const domFlights: Array<{ flight: Flight; timing: FlightTiming; fromRect: DOMRect; toRect: DOMRect }> = [];
   const rectCache = new Map<string, DOMRect | null>();
 
   for (let i = 0; i < flights.length; i += 1) {
@@ -537,10 +554,14 @@ function spawnFlightsBatch(
       scheduleFlightSounds(flight, timing, scheduleTimer);
       continue;
     }
-    if (!rectCache.has(flight.from)) rectCache.set(flight.from, anchorRect(flight.from));
+    const cardOrigin =
+      flight.kind === "card" && flight.from === "hand" && "id" in flight.card ? takeCardRect(flight.card.id) : null;
+    if (!cardOrigin && !rectCache.has(flight.from)) rectCache.set(flight.from, anchorRect(flight.from));
     if (!rectCache.has(flight.to)) rectCache.set(flight.to, anchorRect(flight.to));
-    if (rectCache.get(flight.from) && rectCache.get(flight.to)) {
-      domFlights.push({ flight, timing });
+    const fromRect = cardOrigin ?? rectCache.get(flight.from);
+    const toRect = rectCache.get(flight.to);
+    if (fromRect && toRect) {
+      domFlights.push({ flight, timing, fromRect, toRect });
     }
   }
   if (domFlights.length === 0) return;
@@ -548,10 +569,10 @@ function spawnFlightsBatch(
   const built: Array<{ el: HTMLDivElement; flight: Flight; timing: FlightTiming; from: DOMRect; to: DOMRect }> = [];
   const fragment = document.createDocumentFragment();
   for (let i = 0; i < domFlights.length; i += 1) {
-    const { flight, timing } = domFlights[i]!;
+    const { flight, timing, fromRect, toRect } = domFlights[i]!;
     const el = buildFlightElement(flight, scheduleTimer);
     fragment.appendChild(el);
-    built.push({ el, flight, timing, from: rectCache.get(flight.from)!, to: rectCache.get(flight.to)! });
+    built.push({ el, flight, timing, from: fromRect, to: toRect });
   }
   layer.appendChild(fragment);
 

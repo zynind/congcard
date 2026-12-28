@@ -3,7 +3,7 @@ import {
   HemisphereLight, PCFShadowMap, PerspectiveCamera, Scene, Vector3, WebGLRenderer, type Texture
 } from "three";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
-import { anchorElement, onAnchorsChange } from "@/lib/anchors";
+import { anchorElement, onAnchorsChange, peekCardRect, takeCardRect } from "@/lib/anchors";
 import { asset } from "@/lib/asset";
 import { CardAtlas } from "./cardAtlas";
 import { CardMesh, type CardPlacement } from "./cardMesh";
@@ -153,6 +153,8 @@ class TableScene3d implements Table3d {
   private drawSlot: Slot | null = null;
   private discardSlot: Slot | null = null;
   private readonly fans = new Map<string, Fan>();
+  private fanSeatKey = "";
+  private overlayActive = false;
 
   private state: TableState | null = null;
   private readonly discard = new DiscardPile();
@@ -274,6 +276,8 @@ class TableScene3d implements Table3d {
     this.cardsDirty = true;
     this.stateKey = "";
     this.layoutKey = "";
+    this.fanSeatKey = "";
+    this.budget.reset();
     options.host.appendChild(this.renderer.domElement);
     this.requestFrame();
     this.requestMeasure();
@@ -332,7 +336,17 @@ class TableScene3d implements Table3d {
       this.stateKey = stateKey;
       this.cardsDirty = true;
       this.requestFrame();
-      this.requestMeasure();
+      // Only re-read DOM layout when the seat roster or presence of opponents changes;
+      // plain card-count changes update existing fans in place with zero forced reflow.
+      const seatKey = state.opponents.map(({ id, count }) => `${id}:${count > 0 ? 1 : 0}`).join(",");
+      if (!this.box || !this.drawSlot || !this.discardSlot || seatKey !== this.fanSeatKey) {
+        this.requestMeasure();
+      } else {
+        for (const { id, count } of state.opponents) {
+          const fan = this.fans.get(`seat:${id}`);
+          if (fan) fan.count = Math.min(count, 7);
+        }
+      }
     } else if (!this.box) {
       this.requestMeasure();
     }
@@ -430,6 +444,7 @@ class TableScene3d implements Table3d {
     this.bursts.length = 0;
     this.particles.clear();
     this.restless = false;
+    this.budget.reset();
     this.requestFrame();
     this.requestMeasure();
   };
@@ -464,7 +479,13 @@ class TableScene3d implements Table3d {
     this.frame = 0;
     if (this.disposed || !this.options) return;
     const now = performance.now();
-    if (this.restless) {
+    // Do not attribute slow frames caused by full-screen Chaos/Peek overlays or layout rebuilds to WebGL.
+    const overlayOn = Boolean(document.querySelector(".game-events > *"));
+    if (overlayOn !== this.overlayActive) {
+      this.overlayActive = overlayOn;
+      this.budget.reset();
+    }
+    if (this.restless && !overlayOn && !this.measureDue) {
       const verdict = this.budget.record(now - this.lastFrameAt);
       if (verdict === "give-up") {
         this.fail("slow");
@@ -474,6 +495,8 @@ class TableScene3d implements Table3d {
         this.pixelRatioCap = 1;
         this.measureDue = true;
       }
+    } else if (!this.restless) {
+      this.budget.reset();
     }
     this.lastFrameAt = now;
 
@@ -492,8 +515,8 @@ class TableScene3d implements Table3d {
         this.drawDue = false;
         this.restless = this.draw(now);
       }
-    } catch {
-      this.fail("error");
+    } catch (error) {
+      this.fail("error", error);
       return;
     }
 
@@ -505,8 +528,10 @@ class TableScene3d implements Table3d {
     else this.scheduleNap(now);
   };
 
-  private fail(reason: TableFailure): void {
+  private fail(reason: TableFailure, error?: unknown): void {
     if (this.disposed) return;
+    if (error !== undefined) console.warn("[table3d] failed:", reason, error);
+    else console.warn("[table3d] failed:", reason);
     this.dispose();
     this.options?.onFail(reason);
   }
@@ -523,7 +548,7 @@ class TableScene3d implements Table3d {
     this.compileShaders().then(() => {
       this.shaders = "ready";
       this.requestFrame();
-    }, () => this.fail("error"));
+    }, (error) => this.fail("error", error));
   }
 
   private async compileShaders(): Promise<void> {
@@ -543,11 +568,14 @@ class TableScene3d implements Table3d {
     this.cardsDirty = true;
     this.place(now);
     this.particles.rehearse();
+    this.atlas.flush();
     const shown = meshes.map((mesh) => mesh.visible);
+    const active = meshes[this.rehearsed];
     meshes.forEach((mesh, index) => {
       mesh.visible = index === this.rehearsed;
     });
-    this.renderer.shadowMap.needsUpdate = true;
+    // Only refresh the shadow map when rehearsing a shadow caster.
+    this.renderer.shadowMap.needsUpdate = active === this.table.rim || active === this.cards.mesh;
     this.renderer.render(this.scene, this.camera);
     meshes.forEach((mesh, index) => {
       mesh.visible = shown[index]!;
@@ -606,7 +634,7 @@ class TableScene3d implements Table3d {
     this.rebuildTable();
     this.measureFans(hostRect);
     for (const flight of this.flights) {
-      const path = this.createPath(flight.spec);
+      const path = this.createPath(flight.spec, false);
       if (path) flight.path = path;
     }
     const b = this.box;
@@ -712,12 +740,43 @@ class TableScene3d implements Table3d {
   private measureFans(host: DOMRect): void {
     this.fans.clear();
     const { view, box } = this;
-    if (!box || box.radiusX < box.halfWidth * 0.9 || box.halfWidth < 265 || box.halfHeight < 158) return;
+    this.fanSeatKey = (this.state?.opponents ?? []).map(({ id, count }) => `${id}:${count > 0 ? 1 : 0}`).join(",");
+    if (!box || box.radiusX < box.halfWidth * 0.9 || box.halfWidth < 250 || box.halfHeight < 150) return;
     const stage = anchorElement("table")?.parentElement;
     if (!stage) return;
     const { width, height } = stage.getBoundingClientRect();
     const crowded = (this.state?.opponents.length ?? 0) > 6;
-    const maxSize = Math.min(crowded ? 30 : 38, height * (crowded ? 0.05 : 0.066), width * 0.036);
+    const maxSize = Math.min(crowded ? 30 : 38, height * (crowded ? 0.052 : 0.068), width * 0.036);
+
+    // Measure actual centre pile and turn-chip boxes relative to table centre so fans stay
+    // visible on compact docked stages without colliding with the centre controls.
+    const pilesEl = anchorElement("piles");
+    const drawEl = anchorElement("draw");
+    const discardEl = anchorElement("discard");
+    const chipEl = pilesEl?.querySelector<HTMLElement>(".turn-chip");
+    const boxOf = (el: HTMLElement | null | undefined) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        left: r.left - host.left - view.cx,
+        right: r.right - host.left - view.cx,
+        top: r.top - host.top - view.cy,
+        bottom: r.bottom - host.top - view.cy
+      };
+    };
+    const drawBox = boxOf(drawEl);
+    const discardBox = boxOf(discardEl);
+    const chipBox = boxOf(chipEl);
+    const pileLeft = Math.min(drawBox?.left ?? -this.cardWidth * 1.24, discardBox?.left ?? -this.cardWidth * 1.24);
+    const pileRight = Math.max(drawBox?.right ?? this.cardWidth * 1.24, discardBox?.right ?? this.cardWidth * 1.24);
+    const pileTop = Math.min(drawBox?.top ?? -this.cardWidth * 0.7, discardBox?.top ?? -this.cardWidth * 0.7);
+    const pileBottom = Math.max(drawBox?.bottom ?? this.cardWidth * 0.7, discardBox?.bottom ?? this.cardWidth * 0.7);
+
+    const hitsBox = (px: number, py: number, halfW: number, halfH: number, b: { left: number; right: number; top: number; bottom: number }) =>
+      px + halfW > b.left - 4 && px - halfW < b.right + 4 && py + halfH > b.top - 4 && py - halfH < b.bottom + 4;
+
+    const pileBounds = { left: pileLeft, right: pileRight, top: pileTop, bottom: pileBottom };
+
     for (const { id, count } of this.state?.opponents ?? []) {
       const key = `seat:${id}`;
       const seat = anchorElement(key);
@@ -727,13 +786,22 @@ class TableScene3d implements Table3d {
       const dy = rect.top + rect.height / 2 - host.top - view.cy;
       // Give the top fan less depth so the turn indicator remains visible.
       const size = Math.abs(dx) < 2 ? Math.min(maxSize, height * 0.045) : maxSize;
-      const px = dx * (1 - (rect.width / 2 + size * 1.8) / (width * 0.4));
-      const py = dy * (1 - (rect.height / 2 + size * (1.3 + Math.abs(dx) / width)) / (height * 0.4));
+      // 27 Dec proportions keep fans tucked close to their seats instead of crowding the piles.
+      let px = dx * (1 - (rect.width / 2 + size * 1.32) / (width * 0.4));
+      let py = dy * (1 - (rect.height / 2 + size * (0.98 + Math.abs(dx) / width * 0.65)) / (height * 0.4));
       const angle = Math.atan2(dx / width ** 2, -dy / height ** 2);
-      // Only the cards span the full centre width. The turn chip above them is narrower.
-      const nearChip = Math.abs(px) < 108 + size * 1.5 && Math.abs(py) < this.cardWidth + 30 + size;
-      const nearPiles = Math.abs(px) < this.cardWidth * 1.34 + size * 1.5 && Math.abs(py) < this.cardWidth * 0.78 + size;
-      if (nearChip || nearPiles) continue;
+      const halfW = size * 0.95;
+      const halfH = size * 0.72;
+      const collides = (x: number, y: number) =>
+        hitsBox(x, y, halfW, halfH, pileBounds) || (chipBox ? hitsBox(x, y, halfW, halfH, chipBox) : false);
+      if (collides(px, py)) {
+        // Nudge slightly back toward the seat edge on narrower docked viewports before giving up.
+        const nudgedX = dx * (1 - (rect.width / 2 + size * 0.85) / (width * 0.4));
+        const nudgedY = dy * (1 - (rect.height / 2 + size * 0.68) / (height * 0.4));
+        if (collides(nudgedX, nudgedY)) continue;
+        px = nudgedX;
+        py = nudgedY;
+      }
       const slot = pixelToPlane(view, view.cx + px, view.cy + py);
       this.fans.set(key, { ...slot, count: Math.min(count, 7), spin: angle, width: size * sizeAtHeight(view, slot.y, 0) });
     }
@@ -782,8 +850,15 @@ class TableScene3d implements Table3d {
     return this.toPlane(hostRect, element.getBoundingClientRect());
   }
 
-  private createPath(spec: TableFlight): FlightPath | null {
-    const from = this.locate(spec.from);
+  private createPath(spec: TableFlight, consumeOrigin = true): FlightPath | null {
+    let from: Slot | null = null;
+    if (spec.from === "hand" && spec.cardId && this.options) {
+      const cardRect = consumeOrigin ? takeCardRect(spec.cardId) : peekCardRect(spec.cardId);
+      if (cardRect) {
+        from = this.toPlane(this.options.host.getBoundingClientRect(), cardRect);
+      }
+    }
+    from ??= this.locate(spec.from);
     const to = this.locate(spec.to);
     if (!from || !to || this.cardWidth <= 0) return null;
     const distance = Math.hypot(to.x - from.x, to.y - from.y);
@@ -791,7 +866,7 @@ class TableScene3d implements Table3d {
     const seed = hashText(`${spec.from}>${spec.to}:${spec.cardId ?? spec.badge ?? spec.delayMs}`) / 4_294_967_296 - 0.5;
     const turnsOver = spec.face !== null && spec.reveal;
     const toPile = spec.to === "discard";
-    const bow = (spec.lane ?? (0.18 + seed * 0.22)) * Math.min(90, distance * 0.24);
+    const bow = (spec.lane ?? 0) * Math.min(90, distance * 0.24);
     const middleY = (from.y + to.y) / 2 + lean * bow;
     const ceiling = heightLimit(this.view, middleY, this.cardWidth * SEAT_SIZE * 0.8);
     return {
@@ -816,6 +891,7 @@ class TableScene3d implements Table3d {
   /** Returns true while something still moves. */
   private draw(now: number): boolean {
     const busy = this.place(now);
+    this.atlas.flush();
     this.renderer.render(this.scene, this.camera);
     this.stats.frames += 1;
     const { calls } = this.renderer.info.render;
@@ -845,10 +921,9 @@ class TableScene3d implements Table3d {
     busy = flightsActive || busy;
     const focusMoving = this.drawFocus !== this.drawFocusGoal;
     if (focusMoving) {
-      const t = (now - this.drawFocusedAt) / 290;
-      const lift = 1 - Math.exp(-5.6 * t) * (Math.cos(7 * t) + 0.8 * Math.sin(7 * t));
+      const t = (now - this.drawFocusedAt) / 190;
       this.drawFocus = t >= 1 ? this.drawFocusGoal
-        : this.drawFocusFrom + (this.drawFocusGoal - this.drawFocusFrom) * lift;
+        : this.drawFocusFrom + (this.drawFocusGoal - this.drawFocusFrom) * smoothstep(t);
     }
     const pilesMoving = focusMoving || this.pilesMove(now);
     busy = pilesMoving || busy;

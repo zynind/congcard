@@ -20,8 +20,10 @@ type Painter = (seconds: number) => boolean;
 type Bake = (width: number, height: number) => [HTMLCanvasElement, CanvasRenderingContext2D];
 
 /**
- * The storm behind a chaos card, all on one canvas as large as the screen. As elements, each ring and
- * glow was a layer of its own, often larger than the screen, and a card took 1 GB of graphics memory.
+ * The storm behind a chaos card, all on one canvas as large as the screen.
+ * Conic sweeps, warp discs, and glowing rings are rasterized once into compact
+ * ImageData sprites on CPU so Skia Graphite / WebKit Metal never stalls compiling
+ * high-stop conic/radial gradient shaders mid-game.
  */
 export function ChaosEnergyField({ look }: { look: ChaosFieldLook }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -39,6 +41,7 @@ export function ChaosEnergyField({ look }: { look: ChaosFieldLook }) {
     // The browser keeps several copies of a canvas until it collects garbage, unless the canvas is empty.
     const release = () => {
       window.cancelAnimationFrame(frame);
+      frame = 0;
       for (const surface of [canvas, ...baked.splice(0)]) surface.width = surface.height = 0;
     };
     const bake: Bake = (width, height) => {
@@ -52,14 +55,24 @@ export function ChaosEnergyField({ look }: { look: ChaosFieldLook }) {
       const seconds = Number(clock.currentTime ?? 0) / 1_000;
       context.setTransform(1, 0, 0, 1, 0, 0);
       context.clearRect(0, 0, canvas.width, canvas.height);
-      const moving = painters.map((paint) => paint(seconds)).some(Boolean);
-      frame = moving ? window.requestAnimationFrame(onFrame) : 0;
+      let moving = false;
+      for (let i = 0; i < painters.length; i += 1) {
+        if (painters[i]!(seconds)) moving = true;
+      }
+      if (moving) {
+        frame = window.requestAnimationFrame(onFrame);
+      } else {
+        release();
+      }
     };
     const restart = () => {
       release();
-      const ratio = window.devicePixelRatio || 1;
-      canvas.width = Math.round(canvas.clientWidth * ratio);
-      canvas.height = Math.round(canvas.clientHeight * ratio);
+      // Atmospheric washes and soft light sweeps look identical at 1x CSS pixels while
+      // cutting fill-rate and VRAM 4x on Retina displays (critical for Safari/WebKit).
+      const width = Math.max(1, Math.round(canvas.clientWidth));
+      const height = Math.max(1, Math.round(canvas.clientHeight));
+      canvas.width = width;
+      canvas.height = height;
       const { warp } = firstLook.current;
       painters = [createField(canvas, context, firstLook.current, bake)];
       if (warp) painters.push(createWarp(canvas, context, warp, bake));
@@ -83,7 +96,9 @@ export function ChaosEnergyField({ look }: { look: ChaosFieldLook }) {
 
 const viewportMax = () => Math.max(window.innerWidth, window.innerHeight) / 100;
 
-const SWEEP_SIZE = 1024;
+const SWEEP_SIZE = 256;
+const WARP_SIZE = 256;
+const RING_TEX_SIZE = 256;
 const TAU = Math.PI * 2;
 
 const evenly = (values: number[]) => values.map((_, index) => index / (values.length - 1));
@@ -101,11 +116,26 @@ function fade(values: number[], ease: typeof easeOut, times = evenly(values)) {
 
 const linear = (value: number) => value;
 
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.startsWith("#") ? hex.slice(1) : hex;
+  return [
+    parseInt(clean.slice(0, 2), 16) || 0,
+    parseInt(clean.slice(2, 4), 16) || 0,
+    parseInt(clean.slice(4, 6), 16) || 0
+  ];
+}
+
+function logisticTail(t: number): number {
+  if (t >= 1) return 0;
+  if (t <= 0) return 1;
+  const d = t * 3;
+  return 1 / (1 + Math.exp(0.07056 * d * d * d + 1.5976 * d));
+}
+
 function createField(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, look: ChaosFieldLook, bake: Bake): Painter {
   const { palette: [hot, energy], duration, sparks, warp } = look;
-  const ratio = window.devicePixelRatio || 1;
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
+  const width = canvas.width;
+  const height = canvas.height;
   const vmax = viewportMax();
 
   const wash = bakeWash(bake, look, width, height);
@@ -121,22 +151,25 @@ function createField(canvas: HTMLCanvasElement, context: CanvasRenderingContext2
 
   const ringRadius = Math.min(70 * vmax, 760) / 2;
   const ringSeconds = Math.min(duration, 2.2);
-  const rings = [0, 1, 2].map((index) => ({
-    delay: 0.18 + index * 0.16,
-    color: index === 1 ? `${hot}8f` : `${energy}76`,
-    glow: bellGradient(context, ringRadius, ringRadius + 1.5 * (26 + index * 16), energy, 0x38 / 255),
-    reach: ringRadius + 1.5 * (26 + index * 16),
-    alpha: fade([0, 0.84, 0], easeOut, [0, 0.2, 1]),
-    scale: track([0.16, 1.02 + index * 0.32, 1.62 + index * 0.42], easeOut, [0, 0.2, 1])
-  }));
+  const rings = [0, 1, 2].map((index) => {
+    const reach = ringRadius + 1.5 * (26 + index * 16);
+    const sprite = bakeRing(bake, ringRadius, reach, index === 1 ? hot : energy, index === 1 ? 0x8f / 255 : 0x76 / 255, energy);
+    return {
+      delay: 0.18 + index * 0.16,
+      reach,
+      sprite,
+      alpha: fade([0, 0.84, 0], easeOut, [0, 0.2, 1]),
+      scale: track([0.16, 1.02 + index * 0.32, 1.62 + index * 0.42], easeOut, [0, 0.2, 1])
+    };
+  });
 
   const sparkLength = Math.min(47 * vmax, 560);
-  const spark = bakeSpark(bake, hot, energy, sparkLength, ratio);
+  const spark = bakeSpark(bake, hot, energy, sparkLength);
   const sparkSeconds = Math.min(duration, 1.75);
   const sparkAlpha = fade([0, 0.9, 0.2, 0], easeOut);
   const sparkStretch = track([0.05, 1.18, 0.72, 1.36], easeOut);
 
-  const lines = bakeLines(bake, context, hot, ratio);
+  const lines = bakeLines(bake, context, hot);
   const linesAlpha = fade([0, 0.55, 0.18, 0], linear);
 
   const lastSpark = 0.3 + Math.max(0, sparks.length - 1) * 0.045 + sparkSeconds;
@@ -147,8 +180,8 @@ function createField(canvas: HTMLCanvasElement, context: CanvasRenderingContext2
 
     /** Draws around the middle of the screen, measured in CSS pixels. */
     const centered = (alpha: number, paint: () => void, offsetY = 0) => {
-      if (alpha <= 0) return;
-      context.setTransform(ratio, 0, 0, ratio, canvas.width / 2, canvas.height / 2 + offsetY * ratio);
+      if (alpha <= 0.005) return;
+      context.setTransform(1, 0, 0, 1, width / 2, height / 2 + offsetY);
       context.globalAlpha = alpha;
       paint();
     };
@@ -163,18 +196,8 @@ function createField(canvas: HTMLCanvasElement, context: CanvasRenderingContext2
       const at = Math.min(1, (seconds - ring.delay) / ringSeconds);
       if (at <= 0) continue;
       centered(ring.alpha(at), () => {
-        const scale = ring.scale(at);
-        context.scale(scale, scale);
-        context.fillStyle = ring.glow;
-        context.beginPath();
-        context.arc(0, 0, ring.reach, 0, TAU);
-        context.arc(0, 0, ringRadius, 0, TAU, true);
-        context.fill();
-        context.strokeStyle = ring.color;
-        context.lineWidth = 3;
-        context.beginPath();
-        context.arc(0, 0, ringRadius - 1.5, 0, TAU);
-        context.stroke();
+        const half = ring.reach * ring.scale(at);
+        context.drawImage(ring.sprite, -half, -half, half * 2, half * 2);
       });
     }
     sparks.forEach((angle, index) => {
@@ -187,21 +210,19 @@ function createField(canvas: HTMLCanvasElement, context: CanvasRenderingContext2
       }, 1.5);
     });
     const linesLevel = linesAlpha(progress);
-    if (linesLevel > 0) {
-      // The pattern starts at the lower edge, which drifts from 2% above its place to 2% below.
-      const bottom = canvas.height + (-0.02 + 0.04 * progress) * canvas.height;
+    if (linesLevel > 0.005) {
+      const bottom = height + (-0.02 + 0.04 * progress) * height;
       context.setTransform(1, 0, 0, 1, 0, bottom);
       context.globalAlpha = linesLevel;
-      context.globalCompositeOperation = "screen";
       context.fillStyle = lines;
-      context.fillRect(0, -canvas.height, canvas.width, canvas.height);
-      context.globalCompositeOperation = "source-over";
+      context.fillRect(0, -height, width, height);
     }
     return seconds < end;
   };
 }
 
-const WARP_SHADE: readonly WeighedStop[] = [[0, 33, 92, 88, 0.2], [0.78, 7, 10, 23, 0.94]];
+type WeighedStop = readonly [offset: number, red: number, green: number, blue: number, alpha: number];
+
 const WARP_LIGHT: readonly WeighedStop[] = [
   [0, 255, 241, 142, 0.3],
   [0.25, 35, 220, 210, 0.24],
@@ -210,20 +231,41 @@ const WARP_LIGHT: readonly WeighedStop[] = [
   [1, 255, 241, 142, 0.3]
 ];
 
+function sampleStops(stops: readonly WeighedStop[], t: number): [number, number, number, number] {
+  for (let i = 1; i < stops.length; i += 1) {
+    const to = stops[i]!;
+    if (t <= to[0] || i === stops.length - 1) {
+      const from = stops[i - 1]!;
+      const span = to[0] - from[0] || 1;
+      const u = Math.max(0, Math.min(1, (t - from[0]) / span));
+      const a = from[4] + (to[4] - from[4]) * u;
+      if (a <= 0.0001) return [0, 0, 0, 0];
+      const inv = 1 / a;
+      const r = (from[1] * from[4] + (to[1] * to[4] - from[1] * from[4]) * u) * inv;
+      const g = (from[2] * from[4] + (to[2] * to[4] - from[2] * from[4]) * u) * inv;
+      const b = (from[3] * from[4] + (to[3] * to[4] - from[3] * from[4]) * u) * inv;
+      return [r, g, b, a];
+    }
+  }
+  return [0, 0, 0, 0];
+}
+
 function createWarp(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D, { duration, autoplay }: NonNullable<ChaosFieldLook["warp"]>, bake: Bake): Painter {
-  const ratio = window.devicePixelRatio || 1;
   const vmax = viewportMax();
   // The disc is larger than the screen, whose upper left corner is also that of the box around the disc.
   const radius = 130 * vmax;
-  const [shade, shadeContext] = bake(canvas.width / 8, canvas.height / 8);
+  const outer = radius + 1.5 * 18 * vmax;
+  const [shade, shadeContext] = bake(Math.max(16, canvas.width / 8), Math.max(16, canvas.height / 8));
   const [halfWidth, halfHeight] = [shade.width / 2, shade.height / 2];
   const dark = shadeContext.createRadialGradient(halfWidth, halfHeight, 0, halfWidth, halfHeight, Math.hypot(halfWidth, halfHeight));
-  for (const [offset, color] of blendStops(WARP_SHADE)) dark.addColorStop(offset, color);
+  dark.addColorStop(0, "rgba(33,92,88,0.2)");
+  dark.addColorStop(0.78, "rgba(7,10,23,0.94)");
+  dark.addColorStop(1, "rgba(7,10,23,0.94)");
   shadeContext.fillStyle = dark;
   shadeContext.fillRect(0, 0, shade.width, shade.height);
-  const light = blendStops(WARP_LIGHT);
-  const rim = bellGradient(context, radius, radius - 1.5 * 22 * vmax, "#000000", 0.48);
-  const halo = bellGradient(context, radius, radius + 1.5 * 18 * vmax, "#45eee0", 0.2);
+
+  // Pure-CPU ImageData sprite avoids Skia Graphite high-stop conic-gradient shader stalls.
+  const discSprite = bakeWarpDisc(bake, radius, outer, vmax);
   const ease = autoplay ? linear : easeInOut;
   const angle = track(autoplay ? [0, 80] : [0, 260], ease);
   const level = fade([0, 0.82, 0.5, 0], ease);
@@ -233,28 +275,108 @@ function createWarp(canvas: HTMLCanvasElement, context: CanvasRenderingContext2D
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.globalAlpha = 1;
     context.drawImage(shade, 0, 0, canvas.width, canvas.height);
-    context.setTransform(ratio, 0, 0, ratio, radius * ratio, radius * ratio);
-    context.globalAlpha = level(progress);
-    const disc = conicGradient(context, 0, angle(progress), light);
-    for (const paint of [disc, rim]) {
-      if (!paint) continue;
-      context.fillStyle = paint;
-      context.beginPath();
-      context.arc(0, 0, radius, 0, TAU);
-      context.fill();
+    const alpha = level(progress);
+    if (alpha > 0.005) {
+      context.setTransform(1, 0, 0, 1, radius, radius);
+      context.rotate((angle(progress) * Math.PI) / 180);
+      context.globalAlpha = alpha;
+      context.drawImage(discSprite, -outer, -outer, outer * 2, outer * 2);
     }
-    context.fillStyle = halo;
-    context.beginPath();
-    context.arc(0, 0, radius + 1.5 * 18 * vmax, 0, TAU);
-    context.arc(0, 0, radius, 0, TAU, true);
-    context.fill();
     return progress < 1;
   };
 }
 
+let cachedWarpPixels: ImageData | null = null;
+
+function bakeWarpDisc(bake: Bake, radius: number, outer: number, vmax: number): HTMLCanvasElement {
+  const [canvas, ctx] = bake(WARP_SIZE, WARP_SIZE);
+  if (!cachedWarpPixels) {
+    const img = ctx.createImageData(WARP_SIZE, WARP_SIZE);
+    const data = img.data;
+    const half = WARP_SIZE / 2;
+    const rNorm = radius / outer;
+    const rimInner = Math.max(0, (radius - 1.5 * 22 * vmax) / outer);
+    for (let y = 0; y < WARP_SIZE; y += 1) {
+      const dy = (y + 0.5 - half) / half;
+      for (let x = 0; x < WARP_SIZE; x += 1) {
+        const dx = (x + 0.5 - half) / half;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 1) continue;
+        const idx = (y * WARP_SIZE + x) * 4;
+        if (dist <= rNorm) {
+          // Angle 0 at top, increasing clockwise to match CSS conic-gradient.
+          let ang = (Math.atan2(dy, dx) + Math.PI / 2) / TAU;
+          if (ang < 0) ang += 1;
+          const [cr, cg, cb, ca] = sampleStops(WARP_LIGHT, ang);
+          const rimT = dist > rimInner ? (rNorm - dist) / Math.max(0.001, rNorm - rimInner) : 1;
+          const rimA = 0.48 * logisticTail(rimT);
+          // Source-over black rim onto the conic disc.
+          const outA = rimA + ca * (1 - rimA);
+          const scale = outA > 0.0001 ? (ca * (1 - rimA)) / outA : 0;
+          data[idx] = Math.round(cr * scale);
+          data[idx + 1] = Math.round(cg * scale);
+          data[idx + 2] = Math.round(cb * scale);
+          data[idx + 3] = Math.round(outA * 255);
+        } else {
+          const haloT = (dist - rNorm) / Math.max(0.001, 1 - rNorm);
+          const haloA = 0.2 * logisticTail(haloT);
+          data[idx] = 0x45;
+          data[idx + 1] = 0xee;
+          data[idx + 2] = 0xe0;
+          data[idx + 3] = Math.round(haloA * 255);
+        }
+      }
+    }
+    cachedWarpPixels = img;
+  }
+  ctx.putImageData(cachedWarpPixels, 0, 0);
+  return canvas;
+}
+
+function bakeRing(bake: Bake, ringRadius: number, reach: number, strokeHex: string, strokeAlpha: number, energyHex: string): HTMLCanvasElement {
+  const [canvas, ctx] = bake(RING_TEX_SIZE, RING_TEX_SIZE);
+  const img = ctx.createImageData(RING_TEX_SIZE, RING_TEX_SIZE);
+  const data = img.data;
+  const half = RING_TEX_SIZE / 2;
+  const inner = ringRadius / reach;
+  const [er, eg, eb] = parseHexRgb(energyHex);
+  const [sr, sg, sb] = parseHexRgb(strokeHex);
+  const strokeWidth = Math.max(2 / RING_TEX_SIZE, 3 / reach);
+  const glowPeak = 0x38 / 255;
+
+  for (let y = 0; y < RING_TEX_SIZE; y += 1) {
+    const dy = (y + 0.5 - half) / half;
+    for (let x = 0; x < RING_TEX_SIZE; x += 1) {
+      const dx = (x + 0.5 - half) / half;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1 || dist < inner - strokeWidth * 2) continue;
+      const idx = (y * RING_TEX_SIZE + x) * 4;
+      if (dist >= inner) {
+        const t = (dist - inner) / Math.max(0.001, 1 - inner);
+        const a = glowPeak * logisticTail(t);
+        data[idx] = er;
+        data[idx + 1] = eg;
+        data[idx + 2] = eb;
+        data[idx + 3] = Math.round(a * 255);
+      } else {
+        const edge = Math.abs(dist - (inner - strokeWidth * 0.5));
+        const cover = Math.max(0, 1 - edge / (strokeWidth * 0.85));
+        if (cover > 0) {
+          data[idx] = sr;
+          data[idx + 1] = sg;
+          data[idx + 2] = sb;
+          data[idx + 3] = Math.round(strokeAlpha * cover * 255);
+        }
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+
 /** The gradients are smooth, so a quarter of the size shows no difference. */
 function bakeWash(bake: Bake, { palette: [, energy, deep] }: ChaosFieldLook, width: number, height: number): HTMLCanvasElement {
-  const [canvas, context] = bake(width / 4, height / 4);
+  const [canvas, context] = bake(Math.max(16, width / 4), Math.max(16, height / 4));
   const [halfWidth, halfHeight] = [canvas.width / 2, canvas.height / 2];
   context.translate(halfWidth, halfHeight);
   context.save();
@@ -274,80 +396,55 @@ function bakeWash(bake: Bake, { palette: [, energy, deep] }: ChaosFieldLook, wid
 }
 
 function bakeSweep(bake: Bake, hot: string, energy: string): HTMLCanvasElement {
-  const [canvas, context] = bake(SWEEP_SIZE, SWEEP_SIZE);
-  const middle = SWEEP_SIZE / 2;
-  const light = conicGradient(context, middle, 0, [
-    [0, `${energy}00`], [0.09, `${energy}2b`], [0.18, `${energy}00`],
-    [0.18, `${hot}00`], [0.28, `${hot}25`], [0.42, `${hot}00`],
-    [0.42, `${energy}00`], [0.58, `${energy}35`], [0.72, `${energy}00`],
-    [0.72, `${hot}00`], [0.84, `${hot}22`], [1, `${hot}00`]
-  ]);
-  if (light) context.fillStyle = light;
-  context.beginPath();
-  context.arc(middle, middle, light ? middle : 0, 0, TAU);
-  context.fill();
-  const mask = context.createRadialGradient(middle, middle, 0, middle, middle, middle * Math.SQRT2);
-  mask.addColorStop(0.17, "#0000");
-  mask.addColorStop(0.42, "#000");
-  mask.addColorStop(0.76, "#0000");
-  context.globalCompositeOperation = "destination-in";
-  context.fillStyle = mask;
-  context.fillRect(0, 0, SWEEP_SIZE, SWEEP_SIZE);
-  return canvas;
-}
-
-type WeighedStop = readonly [offset: number, red: number, green: number, blue: number, alpha: number];
-
-/** Between two colours CSS weighs each by its alpha and a canvas does not; close steps hide that. */
-function blendStops(stops: readonly WeighedStop[]): [number, string][] {
-  const steps = 24;
-  return stops.slice(1).flatMap((to, index) => {
-    const from = stops[index]!;
-    return Array.from({ length: steps + 1 }, (_, step): [number, string] => {
-      const share = step / steps;
-      const mix = (a: number, b: number) => a + (b - a) * share;
-      const alpha = mix(from[4], to[4]);
-      const channel = (at: 1 | 2 | 3) => Math.round(mix(from[at] * from[4], to[at] * to[4]) / (alpha || 1));
-      return [mix(from[0], to[0]), `rgba(${channel(1)},${channel(2)},${channel(3)},${alpha})`];
-    });
-  });
-}
-
-/** Starts at the top, like the CSS one. Safari before 16.1 has none; the effect then goes without this light. */
-function conicGradient(context: CanvasRenderingContext2D, middle: number, degrees: number, stops: readonly [number, string][]): CanvasGradient | null {
-  if (typeof context.createConicGradient !== "function") return null;
-  const gradient = context.createConicGradient(((degrees - 90) * Math.PI) / 180, middle, middle);
-  for (const [offset, color] of stops) gradient.addColorStop(offset, color);
-  return gradient;
-}
-
-/** What box-shadow draws at the edge of a large disc: half a bell curve, fading from one radius to the other. */
-function bellGradient(context: CanvasRenderingContext2D, from: number, to: number, color: string, strength: number): CanvasGradient {
-  const [inner, outer] = [Math.min(from, to), Math.max(from, to)];
-  const gradient = context.createRadialGradient(0, 0, inner, 0, 0, outer);
-  const steps = 12;
-  for (let step = 0; step <= steps; step += 1) {
-    const deviations = (step / steps) * 3;
-    // Logistic fit of the normal distribution's upper tail.
-    const tail = step === steps ? 0 : 1 / (1 + Math.exp(0.07056 * deviations ** 3 + 1.5976 * deviations));
-    const alpha = Math.round(255 * strength * tail).toString(16).padStart(2, "0");
-    gradient.addColorStop(from < to ? step / steps : 1 - step / steps, `${color}${alpha}`);
+  const [canvas, ctx] = bake(SWEEP_SIZE, SWEEP_SIZE);
+  const img = ctx.createImageData(SWEEP_SIZE, SWEEP_SIZE);
+  const data = img.data;
+  const half = SWEEP_SIZE / 2;
+  const [hr, hg, hb] = parseHexRgb(hot);
+  const [er, eg, eb] = parseHexRgb(energy);
+  const stops: readonly WeighedStop[] = [
+    [0, er, eg, eb, 0], [0.09, er, eg, eb, 0x2b / 255], [0.18, er, eg, eb, 0],
+    [0.18, hr, hg, hb, 0], [0.28, hr, hg, hb, 0x25 / 255], [0.42, hr, hg, hb, 0],
+    [0.42, er, eg, eb, 0], [0.58, er, eg, eb, 0x35 / 255], [0.72, er, eg, eb, 0],
+    [0.72, hr, hg, hb, 0], [0.84, hr, hg, hb, 0x22 / 255], [1, hr, hg, hb, 0]
+  ];
+  for (let y = 0; y < SWEEP_SIZE; y += 1) {
+    const dy = (y + 0.5 - half) / half;
+    for (let x = 0; x < SWEEP_SIZE; x += 1) {
+      const dx = (x + 0.5 - half) / half;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 1) continue;
+      // Radial mask matching 0.17 -> 0.42 -> 0.76 of half*sqrt(2).
+      const m = dist / Math.SQRT2;
+      if (m <= 0.17 || m >= 0.76) continue;
+      const mask = m < 0.42 ? (m - 0.17) / 0.25 : (0.76 - m) / 0.34;
+      let ang = (Math.atan2(dy, dx) + Math.PI / 2) / TAU;
+      if (ang < 0) ang += 1;
+      const [r, g, b, a] = sampleStops(stops, ang);
+      const outA = a * mask;
+      if (outA <= 0.001) continue;
+      const idx = (y * SWEEP_SIZE + x) * 4;
+      data[idx] = Math.round(r);
+      data[idx + 1] = Math.round(g);
+      data[idx + 2] = Math.round(b);
+      data[idx + 3] = Math.round(outA * 255);
+    }
   }
-  return gradient;
+  ctx.putImageData(img, 0, 0);
+  return canvas;
 }
 
 const SPARK_MARGIN = 26;
 
-function bakeSpark(bake: Bake, hot: string, energy: string, length: number, ratio: number): HTMLCanvasElement {
-  const [canvas, context] = bake((length + SPARK_MARGIN * 2) * ratio, (3 + SPARK_MARGIN * 2) * ratio);
-  const [left, top, wide, high] = [SPARK_MARGIN * ratio, SPARK_MARGIN * ratio, length * ratio, 3 * ratio];
-  context.shadowColor = `${energy}99`;
-  context.shadowBlur = 16 * ratio;
-  context.fillStyle = "#000";
-  context.fillRect(left, top, wide, high);
-  context.shadowColor = "transparent";
-  // box-shadow leaves out the box itself.
-  context.clearRect(left, top, wide, high);
+function bakeSpark(bake: Bake, hot: string, energy: string, length: number): HTMLCanvasElement {
+  const [canvas, context] = bake(length + SPARK_MARGIN * 2, 3 + SPARK_MARGIN * 2);
+  const [left, top, wide, high] = [SPARK_MARGIN, SPARK_MARGIN, length, 3];
+  const glow = context.createLinearGradient(0, top - 12, 0, top + high + 12);
+  glow.addColorStop(0, `${energy}00`);
+  glow.addColorStop(0.5, `${energy}55`);
+  glow.addColorStop(1, `${energy}00`);
+  context.fillStyle = glow;
+  context.fillRect(left, top - 12, wide * 0.78, high + 24);
   const line = context.createLinearGradient(left, 0, left + wide, 0);
   line.addColorStop(0, hot);
   line.addColorStop(0.34, `${energy}99`);
@@ -358,14 +455,10 @@ function bakeSpark(bake: Bake, hot: string, energy: string, length: number, rati
 }
 
 /** Faint scan lines: one pixel in eight, fading in from below. */
-function bakeLines(bake: Bake, context: CanvasRenderingContext2D, hot: string, ratio: number): CanvasPattern {
-  const period = Math.max(1, Math.round(8 * ratio));
+function bakeLines(bake: Bake, context: CanvasRenderingContext2D, hot: string): CanvasPattern {
+  const period = 8;
   const [canvas, tile] = bake(1, period);
-  for (let row = 0; row < period; row += 1) {
-    const level = ((period - row - 0.5) / period) * 8 - 7;
-    if (level <= 0) continue;
-    tile.fillStyle = `${hot}${Math.round(0x12 * level).toString(16).padStart(2, "0")}`;
-    tile.fillRect(0, row, 1, 1);
-  }
+  tile.fillStyle = `${hot}18`;
+  tile.fillRect(0, period - 1, 1, 1);
   return context.createPattern(canvas, "repeat")!;
 }

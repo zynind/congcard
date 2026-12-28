@@ -578,11 +578,56 @@ fn put_viewers(e: &mut Enc, game: &Game) {
     });
 }
 
+const DICT_SYMBOLS: &[u8] = b" _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+
+const ASCII_RANK: [u16; 128] = {
+    let mut table = [0u16; 128];
+    let mut byte = 0usize;
+    while byte < 128 {
+        let b = byte as u8;
+        let mut sym = 0usize;
+        let mut found = false;
+        while sym < DICT_SYMBOLS.len() {
+            if DICT_SYMBOLS[sym] == b {
+                table[byte] = sym as u16;
+                found = true;
+                break;
+            }
+            sym += 1;
+        }
+        if !found {
+            let lower = if b >= b'A' && b <= b'Z' { b + 32 } else { b };
+            let group = if lower.is_ascii_alphanumeric() { 2u16 } else { 1u16 };
+            table[byte] = (group << 8) | (lower as u16);
+        }
+        byte += 1;
+    }
+    table
+};
+
 /// The order of a dictionary: symbols before digits before letters, then accents, then small letters before capitals.
 fn compare_names(a: &str, b: &str) -> Ordering {
-    const SYMBOLS: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
-    let rank = |letter: char| match SYMBOLS.find(letter) {
-        Some(index) => (0, index as u32),
+    // Fast path: pure ASCII names compare in place via an O(1) rank table with zero heap allocations.
+    if a.is_ascii() && b.is_ascii() {
+        let mut capital_tie = Ordering::Equal;
+        for (&ab, &bb) in a.as_bytes().iter().zip(b.as_bytes()) {
+            let ord = ASCII_RANK[usize::from(ab)].cmp(&ASCII_RANK[usize::from(bb)]);
+            if ord != Ordering::Equal {
+                return ord;
+            }
+            if capital_tie == Ordering::Equal {
+                capital_tie = ab.is_ascii_uppercase().cmp(&bb.is_ascii_uppercase());
+            }
+        }
+        return a.len().cmp(&b.len()).then(capital_tie);
+    }
+
+    compare_names_unicode(a, b)
+}
+
+fn compare_names_unicode(a: &str, b: &str) -> Ordering {
+    let rank = |letter: char| match DICT_SYMBOLS.iter().position(|&s| char::from(s) == letter) {
+        Some(index) => (0u8, index as u32),
         None => (1 + u8::from(letter.is_alphanumeric()), letter as u32),
     };
     // Unicode does not take these apart, but dictionaries do.
@@ -636,6 +681,45 @@ mod tests {
             ("o", "ø"),
         ] {
             assert!(compare_names(a, b).is_lt(), "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn ascii_fast_path_matches_unicode_reference_exhaustively() {
+        // Exhaustive check across all 128 x 128 single-byte ASCII pairs.
+        for a in 0u8..128 {
+            let sa = [a];
+            let sa = std::str::from_utf8(&sa).unwrap();
+            for b in 0u8..128 {
+                let sb = [b];
+                let sb = std::str::from_utf8(&sb).unwrap();
+                assert_eq!(compare_names(sa, sb), compare_names_unicode(sa, sb), "pair ({a:?}, {b:?})");
+            }
+        }
+
+        // Deterministic multi-character property test across mixed lengths, symbols, digits, and casing.
+        let alphabet = b" _-!@#019aAbBzZ[]~";
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        let samples: Vec<String> = (0..120)
+            .map(|_| {
+                let len = (next() % 7) as usize;
+                (0..len).map(|_| alphabet[(next() as usize) % alphabet.len()] as char).collect()
+            })
+            .collect();
+        for a in &samples {
+            assert_eq!(compare_names(a, a), Ordering::Equal);
+            for b in &samples {
+                let fast = compare_names(a, b);
+                let reference = compare_names_unicode(a, b);
+                assert_eq!(fast, reference, "mismatch for ({a:?}, {b:?})");
+                assert_eq!(fast, compare_names(b, a).reverse(), "antisymmetry for ({a:?}, {b:?})");
+            }
         }
     }
 }

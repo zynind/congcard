@@ -113,7 +113,7 @@ export interface ThemeColors {
 /** Follows .table-rim and .table-felt, including their flip-light and flip-dark variants. */
 export const TABLE_THEMES: Record<TableTheme, ThemeColors> = {
   base: {
-    wood: "#984525",
+    wood: "#834526",
     inlay: "#f3c57b",
     felt: [["#23826a", 0], ["#11604e", 0.39], ["#073e36", 0.68], ["#031b18", 1]],
     feltCenterY: 0.42,
