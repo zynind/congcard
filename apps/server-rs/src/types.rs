@@ -126,6 +126,9 @@ names!(Mode { Standard = "standard", ZeroSeven = "zeroSeven", Flip = "flip", Cha
 names!(Avatar {
     Sun = "sun", Moon = "moon", Star = "star", Bolt = "bolt", Leaf = "leaf", Wave = "wave",
     Flame = "flame", Stone = "stone", Comet = "comet", Spark = "spark", Cloud = "cloud", Gem = "gem",
+    Crown = "crown", Joker = "joker", Cat = "cat", Fox = "fox", Frog = "frog", Ghost = "ghost",
+    Alien = "alien", Dino = "dino", Owl = "owl", Octopus = "octopus", Penguin = "penguin", Panda = "panda",
+    Ninja = "ninja", Pirate = "pirate", Wizard = "wizard", Robot = "robot", Dragon = "dragon", Boba = "boba",
 });
 names!(Emote { Hello = "hello", Nice = "nice", Oops = "oops", Close = "close", Gg = "gg" });
 names!(Phase { Lobby = "lobby", Dealing = "dealing", Playing = "playing", RoundEnd = "roundEnd", GameEnd = "gameEnd" });

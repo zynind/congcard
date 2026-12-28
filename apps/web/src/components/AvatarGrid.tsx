@@ -13,7 +13,7 @@ export function AvatarGrid({ value, onChange }: AvatarGridProps) {
   const t = useTranslations();
 
   return (
-    <div className="grid grid-cols-6 gap-2">
+    <div className="thin-scroll -m-1.5 grid max-h-[218px] grid-cols-6 gap-2 overflow-y-auto p-1.5">
       {AVATARS.map((avatar) => (
         <button
           key={avatar}

@@ -1,4 +1,4 @@
-// Writes public/avatars/<id>.svg for every avatar that is drawn by DiceBear.
+// Writes public/avatars/<id>.svg for every SVG avatar (DiceBear classics + custom handcrafted avatars).
 // Usage: node scripts/build-avatars.mjs
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -16,6 +16,7 @@ import {
   personas,
   pixelArt
 } from "@dicebear/collection";
+import { CUSTOM_AVATARS } from "./custom-avatars.mjs";
 
 const THEME = {
   sun: { seed: "Solar captain", bg: ["ffd24a", "ff6f3c"], style: personas },
@@ -32,9 +33,12 @@ const THEME = {
   fallback: { seed: "fallback", bg: ["1a2420", "0d1410"], style: openPeeps }
 };
 
-export const AVATAR_FILE_IDS = Object.keys(THEME);
+export const AVATAR_FILE_IDS = [...Object.keys(THEME), ...Object.keys(CUSTOM_AVATARS)];
 
 export function avatarSvg(id) {
+  if (id in CUSTOM_AVATARS) {
+    return CUSTOM_AVATARS[id];
+  }
   const theme = THEME[id];
   return createAvatar(theme.style, {
     seed: theme.seed,

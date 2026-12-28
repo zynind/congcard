@@ -24,7 +24,25 @@ export const AVATARS = [
   "comet",
   "spark",
   "cloud",
-  "gem"
+  "gem",
+  "crown",
+  "joker",
+  "cat",
+  "fox",
+  "frog",
+  "ghost",
+  "alien",
+  "dino",
+  "owl",
+  "octopus",
+  "penguin",
+  "panda",
+  "ninja",
+  "pirate",
+  "wizard",
+  "robot",
+  "dragon",
+  "boba"
 ] as const;
 
 export const CARD_VALUES = [

@@ -414,4 +414,11 @@ describe("static avatars", () => {
     }
     expect(avatarUri("unknown")).toBe("/avatars/fallback.svg");
   });
+
+  it("keeps shared AVATARS in exact parity with the Rust server Avatar enum", () => {
+    const rustTypes = readFileSync(join(process.cwd(), "..", "server-rs", "src", "types.rs"), "utf8");
+    const block = rustTypes.match(/names!\(Avatar\s*\{([\s\S]*?)\}\);/)?.[1] ?? "";
+    const rustAvatars = [...block.matchAll(/=\s*"([^"]+)"/g)].map((m) => m[1]);
+    expect(rustAvatars).toEqual([...AVATARS]);
+  });
 });

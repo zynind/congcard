@@ -1,8 +1,9 @@
 "use client";
 
+import { AVATARS } from "@congcard/shared/protocol";
 import { asset } from "@/lib/asset";
 
-const FILE_IDS = new Set(["sun", "moon", "star", "bolt", "leaf", "wave", "flame", "stone", "spark", "cloud", "gem"]);
+const FILE_IDS = new Set<string>(AVATARS.filter((id) => id !== "comet"));
 
 /** The SVG files come from scripts/build-avatars.mjs; run it again after changing a look there. */
 export function avatarUri(avatarId: string): string {
