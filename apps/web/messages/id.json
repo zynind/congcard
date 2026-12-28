@@ -45,6 +45,13 @@
   "room": {
     "title": "Ruangan {code}",
     "menu": "Menu",
+    "home": "Kembali ke beranda",
+    "homeShort": "Beranda",
+    "ownRoom": "Buat ruangan sendiri saja",
+    "homeTitle": "Kembali ke beranda?",
+    "homeBody": "Giliranmu dimainkan otomatis selama kamu pergi. Kursi dan kartumu disimpan selama masih ada orang lain di ruangan: buka lagi ruangan {code} untuk melanjutkan.",
+    "homeStay": "Tetap main",
+    "homeLeave": "Ke beranda",
     "rules": "Aturan",
     "away": "Jeda",
     "return": "Kembali",

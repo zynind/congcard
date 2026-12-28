@@ -126,6 +126,8 @@
   }
   [data-tools="open"] .room-header.is-playing .room-title-row img { display: none; }
   [data-tools="open"] .room-header.is-playing .room-title-row h1 { font-size: 13px; line-height: 24px; }
+  [data-tools="open"] .room-home { display: none; }
+  [data-tools="open"] .toolbar-pill.menu-home { display: inline-flex; }
 
   [data-tools="open"] .room-toolbar :is(.tool-caption, .notify-caption) {
     position: static;
@@ -353,6 +355,7 @@
     overflow: hidden;
     clip-path: inset(50%);
   }
+  [data-tools="closed"] .room-home { visibility: hidden; }
   [data-tools="open"] .room-header.is-playing .room-title-row {
     z-index: 56;
     top: calc(var(--edge-top) + 9px);

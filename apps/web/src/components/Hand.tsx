@@ -27,6 +27,8 @@ interface HandProps {
 const CARD_WIDTH = { normal: 88, compact: 56 };
 const CARD_WIDTH_NARROW = { normal: 70, compact: 46 };
 const MIN_VISIBLE_STEP = 14;
+/** Beside a wide table, a second row starts only when a finger would no longer find each card. */
+const MIN_WIDE_STEP = 40;
 const MIN_OVERLAP = 15;
 const NOOP_BATCH_PLAY = () => undefined;
 const NOOP_BATCH_SELECTION = () => undefined;
@@ -217,9 +219,8 @@ function FanHand({
     ? CARD_WIDTH_NARROW[compact ? "compact" : "normal"]
     : CARD_WIDTH[compact ? "compact" : "normal"]);
   const usableWidth = Math.min(stackWidth > 0 ? stackWidth : 640, 1040);
-  const maxPerRow = Math.max(1, Math.floor((usableWidth - cardWidth) / MIN_VISIBLE_STEP) + 1);
-  const rowCountBySize = count <= 12 ? 1 : count <= 24 ? 2 : 3;
-  const rowCount = Math.min(4, Math.max(rowCountBySize, Math.ceil(count / maxPerRow)));
+  const maxPerRow = Math.max(1, Math.floor((usableWidth - cardWidth) / (isNarrow ? MIN_VISIBLE_STEP : MIN_WIDE_STEP)) + 1);
+  const rowCount = Math.min(4, Math.max(1, Math.ceil(count / maxPerRow)));
   const rows = useMemo(() => chunkCards(hand, rowCount), [hand, rowCount]);
   const longestRow = rows.reduce((max, row) => Math.max(max, row.length), 1);
   // A landscape phone often has enough space for a full finger-width per card.

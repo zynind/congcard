@@ -13,6 +13,7 @@ import { getActiveTable, useTable3dActive } from "@/lib/table3d/registry";
 import { useNowAt, useSecondsLeft } from "@/lib/useNow";
 import { Avatar } from "./Avatar";
 import { CardView } from "./CardView";
+import { DirectionRing } from "./DirectionRing";
 import { PlayerSeat } from "./PlayerSeat";
 
 function useSeatStrip(): boolean {
@@ -274,7 +275,7 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
 
         <div ref={anchorRef("table")} className="table-rim relative mx-auto min-h-0 w-full max-w-full overflow-hidden">
           <div className="table-felt grid place-items-center px-2 py-3">
-            <DirectionRing direction={snapshot.direction} compact />
+            <DirectionRing direction={snapshot.direction} covers=".turn-chip, .stack-penalty, .nuke-countdown-chip, .draw-label, .color-label" coversKey={`${highlightedPlayerId}|${snapshot.activeColor}|${Boolean(snapshot.pendingStack)}|${Boolean(nukeCountdown)}`} />
             <div className="relative z-10">{centerPile}</div>
           </div>
         </div>
@@ -302,7 +303,7 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
       >
         <div ref={anchorRef("table")} className="table-rim absolute">
           <div className="table-felt">
-            <DirectionRing direction={snapshot.direction} />
+            <DirectionRing direction={snapshot.direction} covers=".tableseat" coversKey={ordered.map((player) => player.id).join()} seated />
           </div>
         </div>
 
@@ -477,53 +478,5 @@ function TurnChip({ player, isMyTurn, deadline }: { player?: PublicPlayer; isMyT
         </span>
       ) : null}
     </div>
-  );
-}
-
-function DirectionRing({ direction, compact = false }: { direction: 1 | -1; compact?: boolean }) {
-  // Keep the full orbit inside the inset of the 3D rim, even mid-reversal.
-  // On phones move the arrows farther out along the ellipse to clear the piles.
-  const x = compact ? 59 : 51;
-  const y = compact ? 40 : 49;
-  const tilt = compact ? 28 : 26;
-  const scale = compact ? "0.82 1.5" : "0.72 1.5";
-  const [shown, setShown] = useState({ direction, turns: 0 });
-  if (shown.direction !== direction) {
-    setShown({ direction, turns: shown.turns + 1 });
-  }
-
-  return (
-    <svg className="direction-ring absolute inset-0 h-full w-full" viewBox={compact ? "36 14 128 96" : "0 0 200 124"} preserveAspectRatio="none" aria-hidden="true">
-      <g transform="translate(100,62) scale(0.76,0.48)">
-        <g
-          key={shown.turns}
-          className={shown.turns > 0 ? "direction-ring-turn" : undefined}
-          style={{ "--ring-sweep": direction === 1 ? "-120deg" : "120deg" } as CSSProperties}
-        >
-          <circle
-            r="71"
-            fill="none"
-            stroke="rgba(255,220,148,0.19)"
-            strokeWidth="1"
-            strokeDasharray="3 8"
-            strokeLinecap="round"
-            vectorEffect="non-scaling-stroke"
-          />
-          {[[x, -y, tilt], [x, y, 180 - tilt], [-x, y, 180 + tilt], [-x, -y, -tilt]].map(([x, y, angle]) => (
-            <path
-              key={angle}
-              d="M -4.5 -3 L -1 0 L -4.5 3 M 1 -3 L 4.5 0 L 1 3"
-              fill="none"
-              stroke="rgba(242,193,78,0.6)"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-              transform={`translate(${x} ${y}) scale(${scale}) rotate(${angle}) scale(${direction} 1)`}
-            />
-          ))}
-        </g>
-      </g>
-    </svg>
   );
 }

@@ -25,7 +25,7 @@ import {
   turnDelta,
   type FlightPath
 } from "./motion";
-import { resolveRadius, type TableBox } from "./outline";
+import { resolveRadius, rimSize, tableBox, type TableBox } from "./outline";
 import { GOLD_CHIPS, PENALTY_CHIPS, chipColors } from "./palette";
 import { ParticleMesh } from "./particleMesh";
 import { landingBurstCount, penaltyBurstCount } from "./particles";
@@ -33,7 +33,7 @@ import { CARD_THICKNESS, DRAW_PILE_LAYERS, DiscardPile, drawPileLayers, pileOffs
 import { createView, frustumPlanes, heightLimit, pixelToPlane, raiseToHeight, sizeAtHeight, type Point2, type TableView } from "./projection";
 import { hashText } from "./random";
 import { ShadowMesh } from "./shadowMesh";
-import { TableMesh, rimSize } from "./tableMesh";
+import { TableMesh } from "./tableMesh";
 import type { ActiveTable, BurstOptions, TableFlight, TableState, TableStats, TableTheme } from "./types";
 
 export type TableFailure = "slow" | "context" | "error";
@@ -682,21 +682,7 @@ class TableScene3d implements Table3d {
     if (!element || !rect) return null;
     const { width, height } = rect;
     if (width < 40 || height < 40) return null;
-    const radius = resolveRadius(getComputedStyle(element).borderTopLeftRadius, width, height);
-    const { view } = this;
-    const far = pixelToPlane(view, view.cx, view.cy - height / 2);
-    const near = pixelToPlane(view, view.cx, view.cy + height / 2);
-    // A projected ellipse has a displaced centre. Recover its true axes from
-    // the near and far intersections. Leave space for the apron on phones.
-    const oval = radius.x >= width * 0.49;
-    const taper = height * view.sin / (2 * view.distance * view.cos);
-    const halfWidth = width / 2 * (oval ? 1 / Math.sqrt(1 - taper * taper) : 1 / (1 + taper));
-    const halfHeight = (far.y - near.y) / 2;
-    return {
-      cx: 0, cy: (far.y + near.y) / 2, halfWidth, halfHeight,
-      radiusX: oval ? halfWidth : radius.x,
-      radiusY: oval ? halfHeight : radius.y
-    };
+    return tableBox(this.view, width, height, resolveRadius(getComputedStyle(element).borderTopLeftRadius, width, height));
   }
 
   private readSlot(hostRect: DOMRect, key: "draw" | "discard"): Slot | null {

@@ -45,6 +45,13 @@
   "room": {
     "title": "Room {code}",
     "menu": "Menu",
+    "home": "Back to home",
+    "homeShort": "Home",
+    "ownRoom": "Create my own room instead",
+    "homeTitle": "Go back to home?",
+    "homeBody": "Your turns play on their own while you are away. Your seat and cards are kept as long as somebody else is in the room: open room {code} again to continue.",
+    "homeStay": "Keep playing",
+    "homeLeave": "Go to home",
     "rules": "Rules",
     "away": "Away",
     "return": "Return",

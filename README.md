@@ -22,7 +22,7 @@
 
 Ketuk ikon kisi di samping lima pilihan avatar untuk membuka [galeri 30 avatar](docs/galeri-avatar.jpg). Saat halaman dimuat ulang, avatar pilihan Anda muncul di urutan pertama. Urutan avatar lain diacak.
 
-Di [ponsel](docs/meja-ponsel.jpg), layar dipakai untuk meja, lawan, dan kartu. Tombol menu (≡) membuka jeda, audio, bahasa, aturan, daftar kartu, log, papan skor, dan tombol keluar, sedangkan reaksi selalu tersedia. Daftar lawan bergulir mengikuti giliran tanpa menggeser kartu Anda. Di [lobi tablet dalam orientasi potret](docs/lobi-tablet.jpg), daftar pemain dan pengaturan ruangan dapat digulir secara terpisah. Dalam [orientasi lanskap](docs/meja-tablet.jpg), papan skor tampil di samping meja.
+Di [ponsel](docs/meja-ponsel.jpg), layar dipakai untuk meja, lawan, dan kartu. Tombol menu (≡) membuka jeda, audio, bahasa, aturan, daftar kartu, log, papan skor, beranda, dan tombol keluar, sedangkan reaksi selalu tersedia. Daftar lawan bergulir mengikuti giliran tanpa menggeser kartu Anda. Di [lobi tablet dalam orientasi potret](docs/lobi-tablet.jpg), daftar pemain dan pengaturan ruangan dapat digulir secara terpisah. Dalam [orientasi lanskap](docs/meja-tablet.jpg), papan skor tampil di samping meja.
 
 ## Pilih mode permainan
 
@@ -37,7 +37,9 @@ Pemilik ruang dapat memilih kartu mode atau menekan **Acak mode**. Setiap pemain
 | **Flip** | Kartu Flip membalik semua kartu ke sisi terang atau gelap. Perhatikan sisi yang terlihat sebelum menentukan langkah. |
 | **Chaos** | Kartu khusus dapat mengacak kartu semua pemain, mengubah giliran, atau memaksa lawan mengambil kartu tambahan. |
 
-Meja 3D menggunakan Three.js, material PBR, dan pencahayaan HDRI. Sorotan pada lis kuningan mengikuti arah giliran. Meja Standard berwarna hijau, 0–7 berwarna biru, dan Chaos berwarna merah. Meja Flip berubah mengikuti sisi kartu. Pada perangkat tanpa WebGL, permainan beralih ke tampilan 2D. Pemain juga dapat memilih kualitas grafis rendah.
+Meja 3D menggunakan Three.js, material PBR, dan pencahayaan HDRI. Sorotan pada lis kuningan mengikuti arah giliran. Panah pada garis putus-putus di tepi meja menunjuk ke pemain berikutnya. Meja Standard berwarna hijau, 0–7 berwarna biru, dan Chaos berwarna merah. Meja Flip berubah mengikuti sisi kartu. Pada perangkat tanpa WebGL, permainan beralih ke tampilan 2D. Pemain juga dapat memilih kualitas grafis rendah.
+
+Logo dan nama ruangan di kiri atas membawa pemain ke beranda. Selama permainan berjalan, pemain diminta memastikan dahulu. Kursi dan kartunya tetap tersimpan selama masih ada orang lain di ruangan, jadi ia dapat membuka ruangan itu lagi untuk melanjutkan. Tombol keluar juga menghapus nama yang tersimpan.
 
 ## Ikuti ronde sampai selesai
 

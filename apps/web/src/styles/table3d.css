@@ -35,14 +35,35 @@
   opacity: 0;
 }
 
-.direction-ring-turn {
-  animation: direction-ring-turn 900ms cubic-bezier(0.2, 0.7, 0.2, 1);
+.direction-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-@keyframes direction-ring-turn {
+.direction-dashes {
+  stroke: rgba(255, 220, 148, 0.34);
+  stroke-width: 1.6px;
+}
+
+.direction-arrow {
+  stroke: rgba(246, 203, 103, 0.88);
+  stroke-width: 2.6px;
+}
+
+/* A change of direction turns every arrow on its own place, one after the other. */
+.direction-arrow.is-turning path {
+  animation: direction-arrow-turn 620ms cubic-bezier(0.3, 1.5, 0.5, 1) backwards;
+  animation-delay: calc(var(--place) * 45ms);
+}
+
+@keyframes direction-arrow-turn {
   from {
-    opacity: 0;
-    transform: rotate(var(--ring-sweep));
+    transform: rotate(180deg);
   }
 }
 
@@ -128,7 +149,7 @@
   gap: 5px;
   min-height: 23px;
   width: max-content;
-  max-width: calc(var(--face-width) * 1.4);
+  max-width: calc(var(--face-width) * 1.25);
   padding: 3px 9px;
   font-size: 12px;
   font-weight: 900;
@@ -147,6 +168,28 @@
 
 .draw-stack:enabled:hover .draw-label {
   filter: brightness(1.12);
+}
+
+/* A dot in the color of the ping leaves the room on a seat to the name. The lobby shows the number. */
+.tableseat .ping-badge {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  font-size: 0;
+  vertical-align: middle;
+}
+
+/* The two labels share the distance between the piles, and the name of the color is the longer one. */
+.color-label { max-width: calc(var(--face-width) * 1.65); }
+
+/* The countdown stands beside the piles without pushing them off the middle of the table. */
+.table-stage .pile-row { position: relative; }
+.table-stage .nuke-countdown-chip {
+  position: absolute;
+  top: calc(var(--face-width) * 0.7 - 27px);
+  right: calc(100% + 14px);
 }
 
 .color-label::before {
@@ -321,6 +364,14 @@
     gap: 1px;
     font-size: 10px;
   }
+
+  .table-stage .nuke-countdown-chip {
+    top: calc(var(--face-width) * 0.7 - 21px);
+    right: calc(100% + 10px);
+    width: 42px;
+  }
+  .table-stage .nuke-countdown-chip span { font-size: 17px; }
+  .table-stage .nuke-countdown-chip small { font-size: 7px; }
 
   .direction-label {
     position: absolute;

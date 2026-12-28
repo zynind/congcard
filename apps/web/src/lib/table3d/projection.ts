@@ -24,6 +24,9 @@ export function createView(width: number, height: number, cx = width / 2, cy = h
   return { width, height, cx, cy, distance, sin: Math.sin(tilt), cos: Math.cos(tilt), near: distance * 0.12, far: distance * 2.5 };
 }
 
+/** Straight from above and without perspective, like the flat table in the page. */
+export const FLAT_VIEW: TableView = { width: 0, height: 0, cx: 0, cy: 0, distance: 1e9, sin: 0, cos: 1, near: 1, far: 2 };
+
 export function frustumPlanes(view: TableView) {
   const scale = view.near / view.distance;
   return {

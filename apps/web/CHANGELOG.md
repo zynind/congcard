@@ -27,7 +27,10 @@ The protocol changed. Release the backend and the frontend together.
 - On phones, one menu button holds the header tools and the board tools during play. The table, the opponents, and the cards get that space, and reactions stay one tap away.
 - On phones, the challenge, Wild Draw Color, batch, and target panels fit on the screen with every button in reach, and the draw progress no longer covers the table.
 - The buttons for the next step stay in view on the result screen.
-- The direction ring turns once when the direction changes instead of spinning forever, and the round-end confetti stops by itself.
+- The direction ring follows the rim of the table at one distance, in the 3D and the flat view, and replaces the painted diamonds. Its arrows sit between the seats, or in the corners on phones, and turn in place when the direction changes.
+- The round-end confetti stops by itself.
+- On tablets and desktops, the hand stays in one row while each card keeps 40 pixels, so the table grows and no card is cut off. Without the sidebar, the tools and the draw progress stand beside the table instead of over it.
+- The logo and the room name lead home. A player in a running game is asked first, and gets the seat back by opening the room again. An invited guest can choose an own room on the name form.
 
 - The 3D table opens without freezing the page: its shaders compile in the background while the flat table stays in place.
 - Chaos effects draw their storm on one canvas and free it when they end. The graphics memory at the peak fell by about 40 % in the test scene; see `bench/RESULTS.md`.

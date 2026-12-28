@@ -13,7 +13,7 @@ export const PingBadge = memo(function PingBadge({ ping, playerId }: { ping: num
   const value = livePing ?? ping;
   if (value <= 0) return null;
   return (
-    <span className={`ml-1 text-[10px] font-bold tabular-nums ${PING_COLOR(value)}`}>
+    <span title={`${value} ms`} className={`ping-badge ml-1 text-[10px] font-bold tabular-nums ${PING_COLOR(value)}`}>
       {value}ms
     </span>
   );

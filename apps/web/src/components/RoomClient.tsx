@@ -13,6 +13,7 @@ import {
   ArrowLeft,
   BookOpen,
   GalleryVerticalEnd,
+  House,
   LogOut,
   Pause,
   Play,
@@ -92,6 +93,7 @@ function preloadGame(): void {
 }
 
 const CardsModal = gamePart(() => import("./CardsModal").then((m) => m.CardsModal));
+const HomeDialog = gamePart(() => import("./HomeDialog").then((m) => m.HomeDialog));
 const RulesModal = gamePart(() => import("./RulesModal").then((m) => m.RulesModal));
 const RoundDealBoard = gamePart(() => import("./RoundDealBoard").then((m) => m.RoundDealBoard));
 const RoundEndOverlay = gamePart(() => import("./RoundEndOverlay").then((m) => m.RoundEndOverlay));
@@ -113,6 +115,7 @@ export function RoomClient({ code }: RoomClientProps) {
   const router = useRouter();
   const roomRef = useRef<Room | null>(null);
   const connectingRef = useRef(false);
+  const goneRef = useRef(false);
   const pingIntervalRef = useRef<number | null>(null);
   const pingSamplesRef = useRef<number[]>([]);
   // Subscribe by selector: the bare hook re-renders this root (and the whole
@@ -136,8 +139,10 @@ export function RoomClient({ code }: RoomClientProps) {
   const [showRules, setShowRules] = useState(false);
   const [showCards, setShowCards] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [askHome, setAskHome] = useState(false);
 
   useEffect(() => {
+    goneRef.current = false;
     const savedName = safeGet("congcard:nickname");
     const savedAvatar = safeGet("congcard:avatar");
     setNickname(savedName ?? "");
@@ -151,6 +156,7 @@ export function RoomClient({ code }: RoomClientProps) {
         window.clearInterval(pingIntervalRef.current);
         pingIntervalRef.current = null;
       }
+      goneRef.current = true;
       roomRef.current?.leave();
       reset();
     };
@@ -230,6 +236,11 @@ export function RoomClient({ code }: RoomClientProps) {
         });
       }
 
+      if (goneRef.current) {
+        // The player went home while the connection was opening.
+        room.leave();
+        return;
+      }
       roomRef.current = room;
       setStatus("connected");
       safeSet("congcard:nickname", nickname.trim());
@@ -315,6 +326,14 @@ export function RoomClient({ code }: RoomClientProps) {
     roomRef.current?.send(type, payload);
   }
 
+  /** The way home from the logo. The resume token stays, so whoever opens the room again gets the seat back. */
+  function goHome() {
+    safeRemove(reconnectStorageKey(code));
+    roomRef.current?.leave();
+    roomRef.current = null;
+    router.push("/");
+  }
+
   function leaveToHome() {
     // Drop room session tokens so a later visit starts a fresh join.
     clearRoomSession(safeStorage, code);
@@ -363,9 +382,15 @@ export function RoomClient({ code }: RoomClientProps) {
             placeholder={t("landing.nicknamePlaceholder")}
           />
           <AvatarGrid value={avatarId} onChange={setAvatarId} />
-          <button className="button" disabled={!draftNickname.trim() || status === "connecting"}>
-            {t("room.join")}
-          </button>
+          <div className="invite-actions">
+            <button className="button" disabled={!draftNickname.trim() || status === "connecting"}>
+              {t("room.join")}
+            </button>
+            <button type="button" className="invite-home" onClick={goHome}>
+              <House size={16} aria-hidden="true" />
+              {t("room.ownRoom")}
+            </button>
+          </div>
         </motion.form>
       </main>
     );
@@ -374,6 +399,13 @@ export function RoomClient({ code }: RoomClientProps) {
   const selfPlayer = snapshot?.players.find((player) => player.id === snapshot.self?.id);
 
   const inGame = Boolean(snapshot && snapshot.phase !== "lobby");
+  // A game goes on without its player, so a stray tap on the logo asks first.
+  const asksBeforeHome = inGame && snapshot?.phase !== "gameEnd" && snapshot?.self?.role === "player";
+  const requestHome = () => {
+    setToolsOpen(false);
+    if (asksBeforeHome) setAskHome(true);
+    else goHome();
+  };
   const inFlipGame = inGame && snapshot?.settings.modeId === "flip";
 
   return (
@@ -389,9 +421,21 @@ export function RoomClient({ code }: RoomClientProps) {
         <div className="room-title-row">
           <img src={asset("/icon.svg")} alt="" className="h-11 w-11" />
           <div className="min-w-0">
-            <p className="display text-sm font-black uppercase tracking-[0.18em] text-[var(--gold)]">{t("common.appName")}</p>
+            <p className="display text-sm font-black uppercase tracking-[0.18em] text-[var(--gold)]">
+              <span className="home-label">
+                <House size={13} strokeWidth={2.6} aria-hidden="true" />
+                {t("common.appName")}
+              </span>
+            </p>
             <h1 className="display text-2xl font-black leading-tight">{t("room.title", { code })}</h1>
           </div>
+          <button
+            type="button"
+            className="room-home"
+            aria-label={t("room.home")}
+            title={t("room.home")}
+            onClick={requestHome}
+          />
         </div>
         {inGame ? <ToolsMenu open={toolsOpen} onOpenChange={setToolsOpen} status={status} /> : null}
         <div id="room-tools" className="room-toolbar">
@@ -453,6 +497,12 @@ export function RoomClient({ code }: RoomClientProps) {
             <GalleryVerticalEnd size={16} aria-hidden="true" />
             <span className="tool-caption">{t("room.cards")}</span>
           </button>
+          {inGame ? (
+            <button type="button" className="toolbar-pill menu-home text-[var(--text)]" onClick={requestHome}>
+              <House size={16} aria-hidden="true" />
+              <span className="tool-caption">{t("room.homeShort")}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="toolbar-pill border-red-400/40 font-bold text-red-200 transition-colors hover:border-red-400 hover:text-red-100"
@@ -467,6 +517,11 @@ export function RoomClient({ code }: RoomClientProps) {
 
       <ErrorToast />
 
+      {askHome ? (
+        <Suspense fallback={null}>
+          <HomeDialog code={code} onStay={() => setAskHome(false)} onLeave={goHome} />
+        </Suspense>
+      ) : null}
       {showRules ? (
         <Suspense fallback={null}>
           <RulesModal open={showRules} onClose={() => setShowRules(false)} settings={snapshot?.settings} />
@@ -500,7 +555,7 @@ export function RoomClient({ code }: RoomClientProps) {
           onLeave={leaveToHome}
           selectedCard={selectedCard}
           setSelectedCard={setSelectedCard}
-          rulesOpen={showRules}
+          rulesOpen={showRules || askHome}
           onOpenRules={() => setShowRules(true)}
         />
       )}

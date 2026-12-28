@@ -15,23 +15,11 @@ import {
   UnsignedByteType,
   type Scene
 } from "three";
-import { buildOutline, fillOutline, rimProfile, stripProfile, sweep, type MeshData, type TableBox } from "./outline";
+import { buildOutline, fillOutline, rimProfile, rimSize, stripProfile, sweep, type MeshData, type RimSize, type TableBox } from "./outline";
 import { withAlpha } from "./paint";
 import { TABLE_THEMES } from "./palette";
 import { seededRandom } from "./random";
 import type { TableTheme } from "./types";
-
-export interface RimSize {
-  width: number;
-  height: number;
-  apron: number;
-}
-
-/** Rim cross-section for a table of this size; phones get a slimmer one. */
-export function rimSize(box: TableBox): RimSize {
-  const width = Math.min(42, Math.max(12, Math.min(box.halfWidth * 0.078, box.halfHeight * 0.15)));
-  return { width, height: width * 0.56, apron: width * 1.18 };
-}
 
 /** The cloth, cushion and trim share one swept outline and keep their buffers between turns. */
 export class TableMesh {
@@ -214,12 +202,12 @@ function paintStars(ctx: CanvasRenderingContext2D, width: number, height: number
   }
 }
 
-/** Printed concentric pinstripes, diamond markers and wear baked into the albedo. */
+/** Printed concentric pinstripes and wear baked into the albedo. DirectionRing draws the track inside them. */
 function paintMarkings(ctx: CanvasRenderingContext2D, box: TableBox, size: RimSize, w: number, h: number, foil: string) {
   ctx.save();
   const pad = size.width * 1.44;
   const oval = box.radiusX >= box.halfWidth * 0.9;
-  ctx.strokeStyle = ctx.fillStyle = foil;
+  ctx.strokeStyle = foil;
   ctx.globalAlpha = 0.55;
   for (const gap of [0, 4]) {
     const inset = pad + gap;
@@ -229,19 +217,6 @@ function paintMarkings(ctx: CanvasRenderingContext2D, box: TableBox, size: RimSi
     else ctx.roundRect(inset, inset, w - 2 * inset, h - 2 * inset,
       { x: Math.max(3, box.radiusX - inset), y: Math.max(3, box.radiusY - inset) });
     ctx.stroke();
-  }
-  if (oval) {
-    for (let i = 0; i < 40; i++) {
-      const theta = i * Math.PI / 20;
-      const a = w / 2 - pad - 16;
-      const b = h / 2 - pad - 16;
-      ctx.save();
-      ctx.translate(w / 2 + a * Math.cos(theta), h / 2 + b * Math.sin(theta));
-      ctx.rotate(Math.atan2(a * Math.sin(theta), b * Math.cos(theta)) + Math.PI / 4);
-      const side = i % 5 === 0 ? 6 : 2.4;
-      ctx.fillRect(-side / 2, -side / 2, side, side);
-      ctx.restore();
-    }
   }
   const wear = ctx.createPattern(wearTile(), "repeat");
   if (wear) {

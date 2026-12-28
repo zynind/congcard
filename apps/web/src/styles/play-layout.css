@@ -99,6 +99,29 @@
     width: min(21cqw, clamp(134px, 12vw, 166px));
   }
 
+  /* The free corner beside the oval table. A long draw makes the cards overlap instead of the seats. */
+  .play-layout:not(.is-docked) .draw-progress {
+    inset: 0 auto auto 0;
+    width: clamp(190px, 23%, 280px);
+    max-width: none;
+  }
+
+  .play-layout:not(.is-docked) .draw-progress-panel,
+  .play-layout:not(.is-docked) .draw-progress-panel:has(.draw-collection-card:only-child) {
+    width: 100%;
+    max-width: 100%;
+    gap: 3px;
+    padding: 6px 9px;
+  }
+
+  .play-layout:not(.is-docked) .draw-progress-header { display: grid; gap: 1px; }
+  .play-layout:not(.is-docked) .draw-progress-panel .card-face { --card-width: 32px; }
+  .play-layout:not(.is-docked) .draw-collection-row {
+    grid-template-columns: repeat(var(--draw-card-count), minmax(0, 32px));
+    justify-content: start;
+    padding: 2px 12px 3px 1px;
+  }
+
   .table-stage .table-center {
     --face-width: clamp(58px, min(10.8dvh, 19cqh), 108px);
   }
@@ -624,4 +647,20 @@
     font-size: 12px;
     line-height: 1.3;
   }
+}
+
+/* Without the sidebar, the tools stand beside the table and leave the whole width of the hand to the cards. */
+@media (min-width: 641px) and (min-height: 591px) and (orientation: landscape) {
+  .play-layout:not(.is-docked) { position: relative; }
+
+  .play-layout:not(.is-docked) .game-utility-root {
+    position: absolute;
+    top: 0;
+    right: 0;
+    transform: none;
+  }
+
+  .play-layout:not(.is-docked) .game-utility-nav button.is-active > span { display: none; }
+  /* An open panel ends above the hand, so every card stays playable. */
+  .play-layout:not(.is-docked) .game-utility-panel { top: 0; max-height: min(520px, calc(100dvh - 310px)); }
 }

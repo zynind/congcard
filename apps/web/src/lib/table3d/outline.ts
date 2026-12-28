@@ -1,3 +1,5 @@
+import { pixelToPlane, type TableView } from "./projection";
+
 export interface TableBox {
   cx: number;
   cy: number;
@@ -25,6 +27,35 @@ export function resolveRadius(value: string, width: number, height: number): { x
   const x = Math.min(read(parts[0], width), width / 2);
   const y = Math.min(read(parts[1] ?? parts[0], height), height / 2);
   return { x, y };
+}
+
+export interface RimSize {
+  width: number;
+  height: number;
+  apron: number;
+}
+
+/** Rim cross-section for a table of this size; phones get a slimmer one. */
+export function rimSize(box: TableBox): RimSize {
+  const width = Math.min(42, Math.max(12, Math.min(box.halfWidth * 0.078, box.halfHeight * 0.15)));
+  return { width, height: width * 0.56, apron: width * 1.18 };
+}
+
+/** The table in its own plane whose picture through this lens fills a box of this size on the page. */
+export function tableBox(view: TableView, width: number, height: number, radius: { x: number; y: number }): TableBox {
+  const far = pixelToPlane(view, view.cx, view.cy - height / 2);
+  const near = pixelToPlane(view, view.cx, view.cy + height / 2);
+  // A projected ellipse has a displaced centre. Recover its true axes from
+  // the near and far intersections. Leave space for the apron on phones.
+  const oval = radius.x >= width * 0.49;
+  const taper = height * view.sin / (2 * view.distance * view.cos);
+  const halfWidth = width / 2 * (oval ? 1 / Math.sqrt(1 - taper * taper) : 1 / (1 + taper));
+  const halfHeight = (far.y - near.y) / 2;
+  return {
+    cx: 0, cy: (far.y + near.y) / 2, halfWidth, halfHeight,
+    radiusX: oval ? halfWidth : radius.x,
+    radiusY: oval ? halfHeight : radius.y
+  };
 }
 
 /** Rounded rectangle; with radii of half the box it is the exact ellipse. */

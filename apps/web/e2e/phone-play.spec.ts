@@ -41,7 +41,7 @@ async function openGame(page: Page, snapshot: () => GameSnapshot): Promise<void>
     setTimeout(() => socket.send(Buffer.from([JOIN, 1, 65, 4, ...Buffer.from("none"), 0])), 50);
   });
   await page.goto("/room/ABC234");
-  await expect(page.locator(".table-strip")).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator(".table-strip, .table-stage")).toBeVisible({ timeout: 15_000 });
 }
 
 /** What a player would call broken: a page that scrolls, parts outside the screen, and parts over each other. */
@@ -58,7 +58,9 @@ async function faults(page: Page, buttons: string): Promise<string[]> {
     if (boxes(".direction-ring circle, .direction-ring path").some((box) => box.left < felt.left || box.right > felt.right || box.top < felt.top || box.bottom > felt.bottom)) {
       found.push("the direction leaves the table");
     }
+    if (boxes(".direction-arrow").length !== 4) found.push("a corner of the table has no arrow");
     const apart = [
+      [".direction-arrow", ".pile-card"], [".direction-arrow", ".turn-chip"], [".direction-arrow", ".stack-penalty"], [".direction-arrow", ".draw-label"], [".direction-arrow", ".color-label"],
       [".challenge-panel", ".table-rim"], [".challenge-panel", ".hand-panel"], [".challenge-copy", ".challenge-outcome"], [".challenge-outcome", ".challenge-actions"],
       [".draw-progress-panel", ".table-rim"], [".draw-progress-panel", ".tableseat"], [".color-draw-controls", ".hand-row .card-face"], [".play-menu-toggle", ".table-rim"]
     ] as const;
@@ -103,3 +105,41 @@ for (const [name, buttons, snapshot] of MOMENTS) {
     }
   });
 }
+
+test("a tablet keeps a big hand whole and the table clear", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 693 });
+  await openGame(page, () => tenPlayers({
+    self: { id: "Me", role: "player", hand: Array.from({ length: 14 }, (_, index) => card(`c${index}`, COLORS[index % 4]!, index % 10)) },
+    activeColor: "blue",
+    currentPlayerId: "Eka",
+    pendingDraw: { playerId: "Eka", mode: "auto", reason: "penalty", drawnCount: 5, totalCount: 8 }
+  }));
+  for (const sidebar of [true, false]) {
+    if (!sidebar) await page.getByRole("button", { name: "Sembunyikan sidebar" }).tap();
+    for (const [width, height] of [[1280, 693], [1180, 820], [1024, 700], [820, 1180]] as const) {
+      await page.setViewportSize({ width, height });
+      await expect.poll(() => page.evaluate(() => {
+        const found: string[] = [];
+        const boxes = (query: string) => [...document.querySelectorAll(query)].map((el) => el.getBoundingClientRect()).filter((box) => box.width > 0 && box.height > 0);
+        if (document.documentElement.scrollHeight > innerHeight) found.push("page scrolls");
+        if (boxes(".hand-row").length !== 1) found.push("the hand has more than one row");
+        const cards = boxes(".hand-row .card-face");
+        if (cards.length !== 14 || cards.some((box) => box.bottom > innerHeight || box.left < 0 || box.right > innerWidth)) found.push("a card is cut off");
+        const table = [".tableseat", ".turn-chip", ".pile-card", ".color-label", ".draw-label", ".direction-arrow"];
+        const pairs = [
+          ...table.map((part) => [".draw-progress-panel", part]), ...table.map((part) => [".game-utility-root", part]),
+          [".color-label", ".tableseat"], [".color-label", ".draw-label"], [".direction-arrow", ".tableseat"], [".direction-arrow", ".pile-card"],
+          [".game-utility-root", ".hand-panel"], [".draw-progress-panel", ".hand-panel"], [".draw-progress-panel", ".game-utility-nav"]
+        ];
+        for (const [one, other] of pairs) {
+          const covers = boxes(one!).some((a) => boxes(other!).some((b) =>
+            Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1));
+          if (covers) found.push(`${one} covers ${other}`);
+        }
+        return found;
+      }), { message: `${sidebar ? "with" : "without"} the sidebar at ${width}×${height}` }).toEqual([]);
+      await page.screenshot({ path: info.outputPath(`${sidebar ? "sidebar" : "wide"}-${width}x${height}.png`) });
+    }
+    await page.setViewportSize({ width: 1280, height: 693 });
+  }
+});

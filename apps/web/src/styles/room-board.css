@@ -9,11 +9,63 @@
 }
 
 .room-title-row {
+  position: relative;
   display: flex;
   min-width: 0;
   align-items: center;
   gap: 12px;
 }
+
+.home-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The logo and the name lead home. One button covers both, so every size of the header has a large target. */
+.room-home {
+  position: absolute;
+  inset: -4px -8px -4px -4px;
+  border-radius: 14px;
+}
+
+.room-title-row img, .room-title-row p { transition: filter 160ms ease; }
+.room-title-row:has(.room-home:hover) :is(img, p) { filter: brightness(1.25); }
+
+/* The menu of a phone names the way home, because it hides the logo. */
+.toolbar-pill.menu-home { display: none; }
+
+.invite-actions { display: grid; gap: 6px; }
+@media (max-height: 420px) {
+  .invite-actions { grid-template-columns: 1fr 1fr; }
+}
+
+.invite-home {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--muted);
+  font-weight: 700;
+}
+.invite-home:hover { color: var(--gold); }
+
+.home-dialog {
+  width: min(420px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  overflow-y: auto;
+  background: linear-gradient(155deg, #162f29, #081816);
+  color: var(--text);
+}
+.home-dialog::backdrop { background: rgba(0, 0, 0, 0.7); }
+.home-dialog > div { display: grid; gap: 10px; padding: 20px; }
+.home-dialog h2 { font-size: 1.3rem; font-weight: 900; }
+.home-dialog p { color: var(--muted); line-height: 1.5; }
+.home-dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
+.home-dialog-actions .button { padding-inline: 10px; }
 
 .room-title-row h1 {
   overflow-wrap: anywhere;

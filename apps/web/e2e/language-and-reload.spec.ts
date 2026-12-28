@@ -269,6 +269,47 @@ test("moving between the landing page and rooms", async ({ context, baseURL }) =
   await Promise.all(friends.map((friend) => friend.leave()));
 });
 
+test("the logo leads home, and the room gives the seat and the cards back", async ({ context }) => {
+  const { code, roomId } = await createRoomWithId(context.request, { turnTimeoutSec: 60 });
+  await asPlayer(context);
+  const { page, problems } = await watch(context);
+  await page.goto(`/room/${code}`);
+  await connected(page);
+  const friend = await joinRemotely(roomId, "Bima");
+  const other = await joinRemotely(roomId, "Citra");
+  try {
+    for (const player of [friend, other]) player.send("room.ready", { ready: true });
+    await expect(page.locator(".lobby-player-row.is-ready")).toHaveCount(2);
+    await page.locator(".lobby-settings-panel > .button").click();
+    await expect(page.locator(".hand-panel button.card-face").first()).toBeVisible({ timeout: 40_000 });
+    const cards = await handOf(page);
+
+    // A stray click on the logo costs nothing.
+    const home = page.getByRole("button", { name: "Back to home" });
+    await home.click();
+    await expect(page.getByRole("dialog", { name: "Go back to home?" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    expect(present(friend)).toBe(1);
+
+    await home.click();
+    await page.getByRole("button", { name: "Go to home" }).click();
+    await page.waitForURL((url) => url.pathname === "/");
+    await expect(page.getByLabel("Nickname")).toHaveValue(NAME);
+    await expect.poll(() => present(friend)).toBe(0);
+
+    await page.getByLabel("Room code").fill(code);
+    await page.getByLabel("Room code").press("Enter");
+    await expect.poll(() => present(friend)).toBe(1);
+    expect(seatOf(friend)).toHaveLength(1);
+    // The absent player may have drawn or played in the meantime, but it is the same hand.
+    await expect.poll(async () => (await handOf(page)).filter((card) => cards.includes(card)).length).toBeGreaterThanOrEqual(cards.length - 2);
+    expect(problems).toEqual([]);
+  } finally {
+    await Promise.all([friend.leave(), other.leave()]);
+  }
+});
+
 test("odd addresses", async ({ context }) => {
   const { code } = await createRoomWithId(context.request);
   await asPlayer(context);
