@@ -4,12 +4,49 @@ on:
   push:
     branches: [main, canary]
   pull_request:
+  # Runs every job, whatever has changed.
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
+
+# A newer push replaces the run before it.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # Compares with the last commit that passed, on any branch. A commit that passed on canary runs nothing again on main,
+  # and a change that failed or was cancelled is still tested with the next push.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      web: ${{ steps.diff.outputs.web }}
+      server: ${{ steps.diff.outputs.server }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          base=
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ]; then
+            for sha in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?event=push&status=success&per_page=50" --jq '.workflow_runs[].head_sha'); do
+              if git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then base=$sha; break; fi
+            done
+          fi
+          echo "last commit that passed: ${base:-none, so everything runs}"
+          # Files outside both apps count for both.
+          differs() { if [ -n "$base" ] && git diff --quiet "$base" HEAD -- . ':!docs' ':!*.md' "$@"; then echo false; else echo true; fi; }
+          echo "web=$(differs ':!apps/server-rs')" | tee -a "$GITHUB_OUTPUT"
+          echo "server=$(differs ':!apps/web')" | tee -a "$GITHUB_OUTPUT"
+
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +70,8 @@ jobs:
       - run: bun audit
 
   server:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -56,6 +95,8 @@ jobs:
       - run: bun run test:server:wire
 
   image:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +113,8 @@ jobs:
           test "$(docker inspect -f '{{.State.ExitCode}}' server)" = 0
 
   web-image:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -107,6 +150,8 @@ jobs:
           test "$size" -lt 200000000
 
   browser:
+    needs: changes
+    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -116,15 +161,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.17.0
-      - run: rustup toolchain install stable --profile minimal
-      - run: rustup default stable
+      # The Rust of the runner is recent enough to build a server to play on. The server job tests with the latest one.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/server-rs
       - run: bun install --frozen-lockfile
       - run: cargo build --locked -j 4
         working-directory: apps/server-rs
-      - run: bunx playwright install --with-deps chromium webkit
+      - run: bunx playwright install --with-deps --only-shell chromium webkit
         working-directory: apps/web
       # Plays on the static site, as players get it. The other browser tests take too long for every push.
       - run: bunx playwright test language-and-reload new-release

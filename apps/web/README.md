@@ -43,7 +43,7 @@ bun run test
 bun run build
 ```
 
-The same checks run in GitHub Actions for every pull request and push to `main`.
+The same checks run in GitHub Actions for every pull request and push to `main` or `canary`, but only for the parts that changed since the last commit that passed. To run all of them, start the CI workflow by hand.
 
 Browser tests need a running backend and frontend. When none are running, Playwright builds the static site and starts both. Run one file at a time on a machine you are working on:
 
