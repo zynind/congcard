@@ -82,6 +82,16 @@ NEXT_PUBLIC_GAME_SERVER_URL=ws://localhost:2567
 - Keep English and Indonesian translation files in sync for every new or changed user-facing string.
 - Preserve mobile usability. Test narrow widths mentally or in browser when changing board layout, fixed controls, modals, or card sizing.
 
+## Browser engines
+
+Players use Chromium and Safari. Both are first-class: a change is done when it looks right and runs smoothly in both.
+
+- Check every visual or animation change in Chromium and in WebKit. Playwright's WebKit is enough for layout. Judge frame rate, WebGL and audio in Safari on a Mac or an iPhone, because the Windows build of WebKit draws only a few frames per second.
+- Optimise for the slower of the two. Measure drawing, playing and penalty cards with ten players in Chaos mode, and write the numbers for each engine to `bench/RESULTS.md`.
+- The 3D table must stay on in both. When it fails, `TableScene` shows the flat table without a message, which looks like a downgrade. After a change to `src/lib/table3d/`, confirm `data-table3d="on"` on `.round-table` in both engines after a full round.
+- Do not rely on `backface-visibility` alone to hide a side. WebKit can still paint its pictures, so hide the side with `visibility` too.
+- Animate `transform` and `opacity`. Avoid animating large blurs, filters, shadows and gradients, which cost Safari the most.
+
 ## TypeScript, React, and style
 
 - TypeScript is strict. Avoid `any`; prefer shared types from `@congcard/shared` and local narrow types.
