@@ -128,6 +128,30 @@ describe("mobile layout surfaces", () => {
     expect(screen.getByLabelText("blue 7")).toBeInTheDocument();
   });
 
+  it("shows Peek from the snapshot alone, for a player who reconnects during the reveal, and ends on time", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000);
+    const game = snapshot();
+    game.phase = "playing";
+    game.serverNow = 1_000;
+    game.pendingChaos = {
+      id: 5,
+      kind: "peek",
+      phase: "reveal",
+      actorId: "host",
+      startsAt: 0,
+      resolvesAt: 4_000,
+      revealedHands: { host: [{ id: "host-red", trackingId: "host-red", color: "red", value: 4 }] }
+    };
+    useRoomStore.setState({ snapshot: game, clockOffset: 0, events: [] });
+
+    renderWithIntl(<GameEventOverlay />);
+    expect(screen.getByLabelText("red 4")).toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(3_100));
+    expect(screen.queryByRole("region", { name: "Peek reveal" })).not.toBeInTheDocument();
+  });
+
   it("keeps the rotating Time Skip backdrop oversized beyond the viewport", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000);

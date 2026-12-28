@@ -25,6 +25,7 @@ The protocol changed. Release the backend and the frontend together.
 
 ### Fixed
 
+- A round could not continue when the host's grace period ended and only bots were left in the seats. The first waiting player may now start it, and `canStartNextRound` marks that viewer.
 - Snapshots told every client whether a Wild +4 or Wild +3 was a bluff. The answer now stays on the server until the challenge is resolved.
 - A refused jump-in still took the turn.
 - Last Stand had no time limit for the next player after somebody went out with a draw card, a Wild Draw, or a Flip, so one idle player could stop the table.

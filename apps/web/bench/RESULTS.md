@@ -130,3 +130,20 @@ Uji unit memeriksa bahwa `TableMesh.dispose()` melepaskan geometri dan material 
 Pada 28 Desember 2026, Playwright memuat build produksi dengan data simulasi sepuluh pemain. Pada 1280 × 736, tampilan pemain yang telah selesai dalam Last Stand semula melebihi tinggi layar sebesar 373 piksel. Delapan kotak pemain beririsan dengan kotak lain. Setelah papan skor dipindahkan ke samping, ukuran meja berubah dari 681 × 324 menjadi 849 × 581 piksel. Semua kotak pemain terpisah dan halaman tidak perlu digulir.
 
 Chromium dan WebKit menampilkan kesepuluh peringkat Last Stand tanpa menggulir dialog pada 1280 × 736, 1100 × 600, dan 390 × 844. Pada 390 × 844, rincian perhitungan poin untuk sepuluh pemain masih memerlukan pengguliran di dalam dialog. Tombol tindakan tetap berada di luar area gulir.
+
+## Peek dengan sepuluh pemain
+
+Pada 28 Desember 2026, Chromium di Windows dengan setelan Tinggi memutar tayangan Peek tiga kali dari build produksi pada 1280 × 736 dengan rasio piksel 2. Data simulasi berisi sepuluh pemain dengan sepuluh kartu. "Sebelum" adalah commit `facc4d9`. Setiap baris menunjukkan rentang dari tiga tayangan selama 2,35 detik pertama.
+
+| | sebelum | sesudah |
+| --- | --- | --- |
+| Median selang bingkai, ms | 5,7 sampai 11,0 | 5,6 |
+| Persentil ke-95, ms | 16,7 sampai 22,0 | 5,7 |
+| Selang terpanjang, ms | 89 sampai 133 | 28 sampai 45 |
+| Bingkai di atas 33 ms | 1 sampai 4 | 0 sampai 1 |
+| Animasi yang berjalan serentak | 136 sampai 368 | 2 |
+| Elemen DOM di dalam tayangan | 1.253 | 266 |
+
+Tampilan lama menganimasikan setiap kartu, dan jumlah animasinya bertambah pada setiap tayangan. Tampilan baru hanya menganimasikan bilah waktu. Dengan 1 sampai 25 kartu per pemain, semua kartu terlihat pada 1280 × 736, 390 × 844, dan 568 × 320. Tata letaknya juga diperiksa di WebKit.
+
+Pengukuran ini tidak mencakup Safari di Mac, iPhone, atau efek Chaos selain Peek.

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameSnapshot } from "@congcard/shared";
 import { AnimationProvider } from "../src/components/AnimationProvider";
 import { CONFETTI_MS, RoundEndOverlay } from "../src/components/RoundEndOverlay";
-import { gameSnapshot, player, renderWithIntl } from "./game-fixtures";
+import { gameSnapshot, player, renderWithIntl, withIntl } from "./game-fixtures";
 
 function finished(teams: boolean): GameSnapshot {
   const score = (playerId: string, handValue: number) => ({ playerId, cardCount: 2, handValue, numberPoints: handValue, actionPoints: 0, wildPoints: 0 });
@@ -63,6 +63,29 @@ describe("round end", () => {
     expect(screen.getByText("+20")).toBeInTheDocument();
     expect(screen.queryByText("+7")).not.toBeInTheDocument();
     expect(screen.getByText(/Both partners collect/)).toBeInTheDocument();
+  });
+
+  it("lets only the waiting player the server names start the next round", () => {
+    const waiting = (canStartNextRound?: boolean): GameSnapshot => ({
+      ...finished(false),
+      self: { id: "New", role: "waiting", hand: [] },
+      viewers: [{ id: "New", nickname: "New", avatarId: "sun", connected: true, role: "waiting", ...(canStartNextRound ? { canStartNextRound } : {}) }]
+    });
+    const { rerender } = renderWithIntl(overlay(waiting()));
+    expect(screen.queryByRole("button", { name: "Start round as new host" })).not.toBeInTheDocument();
+
+    const send = vi.fn();
+    rerender(withIntl(<RoundEndOverlay snapshot={waiting(true)} send={send} onLeave={vi.fn()} />));
+    act(() => screen.getByRole("button", { name: "Start round as new host" }).click());
+    expect(send).toHaveBeenCalledWith("game.start");
+  });
+
+  it("says when the round waits for a host who lost the connection", () => {
+    const game = finished(false);
+    game.players = game.players.map((seat, index) => ({ ...seat, isHost: index === 1, connected: index !== 1 }));
+    renderWithIntl(overlay(game));
+
+    expect(screen.getByText("The host disconnected. The server is waiting for them to reconnect.")).toBeInTheDocument();
   });
 
   it("keeps the single winner layout without teams and marks it with an icon", () => {

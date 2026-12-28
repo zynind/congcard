@@ -14,7 +14,8 @@ import { useTable3dActive } from "@/lib/table3d/registry";
 import { useNowAt } from "@/lib/useNow";
 import { ChaosEnergyField } from "./ChaosEnergyField";
 import { useGraphicsPreset } from "./AnimationProvider";
-import { CardView } from "./CardView";
+import { cardText } from "@/lib/rules";
+import { Avatar } from "./Avatar";
 
 const COLOR_WASH: Record<string, string> = {
   red: "rgba(224, 73, 60, 0.4)",
@@ -132,7 +133,8 @@ export function GameEventOverlay() {
   }, [dismissEvent, now, toastEvents]);
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-40 grid place-items-center overflow-hidden">
+    <div className="game-events pointer-events-none fixed inset-0 z-40 grid place-items-center overflow-hidden">
+      <PeekRevealConnector reduceMotion={reduceMotion} />
       {nukeCountdown?.countdownEndsAt ? (
         <NukeCountdownPulse
           startsAt={nukeCountdown.startsAt}
@@ -267,15 +269,15 @@ export function chaosTextMode(event: ChaosUiEvent): ChaosTextMode {
 function ChaosCinematic({ event, onDone, preset }: { event: ChaosUiEvent; onDone: () => void; preset: AnimationPreset }) {
   const reduceMotion = useReducedMotion() || preset.reduceMotion;
   const isChoice = event.phase === "chooseTarget" || event.phase === "chooseCard";
+  useEventDismissTimer(event, onDone);
+  if (event.kind === "peek") return null;
   const shakeScreen =
     !reduceMotion &&
     (event.kind === "flashbang" ||
       (event.kind === "throwup" && event.phase === "sequence") ||
       ((event.kind === "steal" || event.kind === "favor") && (event.phase === "opening" || event.phase === "sequence")) ||
-      (event.kind === "peek" && event.phase === "reveal") ||
       (event.kind === "timeskip" && event.phase !== "autoplay") ||
       (event.kind === "nuke" && event.phase === "detonating"));
-  useEventDismissTimer(event, onDone);
 
   const palette = CHAOS_FIELD_PALETTE[event.kind];
   const fieldLook = palette && {
@@ -287,7 +289,7 @@ function ChaosCinematic({ event, onDone, preset }: { event: ChaosUiEvent; onDone
       : null
   };
 
-  const shakeDelay = event.kind === "flashbang" ? 0.3 : event.kind === "peek" ? 0.5 : 0.12;
+  const shakeDelay = event.kind === "flashbang" ? 0.3 : 0.12;
 
   return (
     <motion.div
@@ -1108,11 +1110,29 @@ function anchorBeamStyle(fromKey: string, toKey: string): CSSProperties | undefi
   };
 }
 
-// Isolates snapshot subscription to active Peek reveals only.
-function PeekRevealConnector({ reduceMotion }: { reduceMotion?: boolean }) {
-  const snapshot = useRoomStore(selectBoardSnapshot);
-  const revealedHands = snapshot?.pendingChaos?.kind === "peek" ? snapshot.pendingChaos.revealedHands : undefined;
-  return revealedHands ? <PeekRevealWall snapshot={snapshot} revealedHands={revealedHands} reduceMotion={reduceMotion} /> : null;
+// A reconnect can arrive mid-reveal without a new presentation event.
+function PeekRevealConnector({ reduceMotion }: { reduceMotion: boolean }) {
+  const snapshot = useRoomStore((state) => {
+    const board = selectBoardSnapshot(state);
+    return board?.pendingChaos?.kind === "peek" ? board : null;
+  });
+  const peek = snapshot?.pendingChaos;
+  const endsAt = peek?.resolvesAt;
+  const now = useNowAt(endsAt);
+  if (!snapshot || !peek || endsAt === undefined || now >= endsAt) return null;
+  if (peek.phase === "opening") {
+    return (
+      <div className="peek-intro">
+        <img src={MEME_ART_SRC.peek} alt="" />
+        <strong>Peek</strong>
+      </div>
+    );
+  }
+  if (peek.phase !== "reveal" || !peek.revealedHands) return null;
+  return (
+    <PeekRevealWall key={peek.id} snapshot={snapshot} revealedHands={peek.revealedHands}
+      reduceMotion={reduceMotion} remaining={endsAt - now} />
+  );
 }
 
 function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; preset: AnimationPreset; reduceMotion: boolean }) {
@@ -1132,7 +1152,6 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
             <div className="absolute -left-28 -top-28 h-56 w-56 bg-orange-400/85 shadow-[0_0_48px_rgba(255,94,30,0.62)]" style={{ clipPath: STARBURST_CLIP }} />
           </div>
         ) : null}
-        {event.kind === "peek" && event.phase === "reveal" ? <PeekRevealConnector reduceMotion /> : null}
       </>
     );
   }
@@ -1332,44 +1351,6 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
     );
   }
 
-  if (event.kind === "peek") {
-    const revealing = event.phase === "reveal";
-    return (
-      <div className="absolute inset-0 z-[1] grid place-items-center">
-        <motion.div
-          className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(109,255,244,0.22),rgba(4,25,32,0.76)_58%,rgba(0,3,8,0.94))]"
-          animate={{ opacity: [0, 0.96, 0.72, 0] }}
-          transition={{ duration: Math.max(0.65, dur), times: [0, 0.1, 0.9, 1] }}
-        />
-        <motion.div
-          className="absolute grid h-[min(62vw,520px)] w-[min(82vw,720px)] place-items-center rounded-[50%] border-[10px] border-cyan-100/45 bg-black/48 shadow-[0_0_90px_rgba(80,220,255,0.55)]"
-          initial={{ scaleX: 0.1, scaleY: 0.02, opacity: 0 }}
-          animate={
-            revealing
-              ? { scaleX: [0.1, 1.18, 1], scaleY: [0.02, 0.76, 0.62], opacity: [0, 1, 0.78] }
-              : { scaleX: [0.08, 0.75], scaleY: [0.02, 0.18], opacity: [0, 0.72] }
-          }
-          transition={{ duration: revealing ? 1.05 : 0.58, ease: "easeOut" }}
-        >
-          <motion.div
-            className="h-28 w-28 rounded-full border-[18px] border-cyan-100 bg-black shadow-[0_0_48px_rgba(165,255,255,0.9)]"
-            animate={{ scale: [0.55, 1.18, 0.86], x: [-18, 24, 0] }}
-            transition={{ duration: 1.35, ease: "easeOut" }}
-          />
-        </motion.div>
-        <MemeCutout kind="peek" delay={revealing ? 0.25 : 0.08} rotate={revealing ? 180 : 0} className={revealing ? "opacity-65" : ""} />
-        {revealing ? <PeekRevealConnector /> : null}
-        {revealing ? (
-          <motion.div
-            className="absolute inset-0 bg-[repeating-linear-gradient(0deg,transparent_0,transparent_5px,rgba(142,255,245,0.08)_6px)]"
-            animate={{ y: ["-8%", "8%"], opacity: [0.2, 0.55, 0.2] }}
-            transition={{ duration: 1.2, repeat: 3, ease: "linear" }}
-          />
-        ) : null}
-      </div>
-    );
-  }
-
   if (event.kind === "timeskip") {
     const targets = event.targetIds?.length ? event.targetIds : event.actorId ? [event.actorId] : [];
     const autoplay = event.phase === "autoplay";
@@ -1552,55 +1533,63 @@ function ChaosCardVfx({ event, preset, reduceMotion }: { event: ChaosUiEvent; pr
 export function PeekRevealWall({
   snapshot,
   revealedHands,
-  reduceMotion = false
+  reduceMotion = false,
+  remaining
 }: {
   snapshot: GameSnapshot | null;
   revealedHands: Record<string, ChaosSelectableCard[]>;
   reduceMotion?: boolean;
+  remaining?: number;
 }) {
+  const t = useTranslations();
+  // A snapshot during the reveal must not shorten the bar that already runs.
+  const [barMs] = useState(remaining);
   if (!snapshot) return null;
   const players = snapshot.players.filter((player) => revealedHands[player.id]);
+  const actor = players.find((player) => player.id === snapshot.pendingChaos?.actorId);
   return (
-    <motion.div
-      className="absolute inset-x-2 bottom-3 top-20 z-[4] grid grid-cols-2 content-center gap-1.5 overflow-hidden sm:grid-cols-3 lg:grid-cols-4"
-      initial={reduceMotion ? false : { opacity: 0, scale: 0.9 }}
-      animate={reduceMotion ? { opacity: 1, scale: 1 } : { opacity: [0, 1, 1, 0], scale: [0.9, 1, 1, 0.96] }}
-      transition={reduceMotion ? { duration: 0 } : { duration: 4.65, times: [0, 0.12, 0.86, 1], ease: "easeInOut" }}
+    <div
+      className="peek-wall"
       role="region"
       aria-label="Peek reveal"
+      style={{ "--rows": Math.ceil(players.length / 2), "--players": players.length } as CSSProperties}
     >
-      {players.map((player, playerIndex) => (
-        <motion.section
-          key={player.id}
-          className="min-w-0 overflow-hidden rounded-lg border border-cyan-100/28 bg-black/72 px-2 py-1.5 shadow-[0_0_26px_rgba(91,235,238,0.2)]"
-          initial={reduceMotion ? false : { opacity: 0, y: 20, rotateX: -16 }}
-          animate={{ opacity: 1, y: 0, rotateX: 0 }}
-          transition={reduceMotion ? { duration: 0 } : { duration: 0.42, delay: 0.36 + playerIndex * 0.08, ease: "easeOut" }}
-        >
-          <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-black uppercase text-cyan-50">
-            <span className="truncate">{player.nickname}</span>
-            <span className="text-cyan-200/70">{revealedHands[player.id]?.length ?? 0}</span>
-          </div>
-          <motion.div
-            className="flex min-h-16 items-center gap-1"
-            animate={!reduceMotion && (revealedHands[player.id]?.length ?? 0) > 4 ? { x: ["0%", "-58%", "0%"] } : { x: "0%" }}
-            transition={{ duration: 3.7, delay: 0.55 + playerIndex * 0.04, ease: "easeInOut" }}
-          >
-            {(revealedHands[player.id] ?? []).map((card, cardIndex) => (
-              <motion.div
-                key={card.id}
-                className="shrink-0"
-                initial={reduceMotion ? false : { opacity: 0, rotateY: 90, y: 12 }}
-                animate={{ opacity: 1, rotateY: 0, y: 0 }}
-                transition={reduceMotion ? { duration: 0 } : { duration: 0.3, delay: 0.44 + playerIndex * 0.07 + Math.min(12, cardIndex) * 0.025 }}
-              >
-                <CardView card={card} micro />
-              </motion.div>
-            ))}
-          </motion.div>
-        </motion.section>
-      ))}
-    </motion.div>
+      <header>
+        <img src={MEME_ART_SRC.peek} alt="" />
+        <strong>Peek</strong>
+        {actor ? <span>{actor.nickname}</span> : null}
+        {barMs && !reduceMotion ? <i style={{ animationDuration: `${barMs}ms` }} /> : null}
+      </header>
+      <div className="peek-hands">
+        {players.map((player) => {
+          const hand = revealedHands[player.id]!;
+          // A second line only pays off once one line makes the cards narrower than half their height allows.
+          const rows = hand.length > 60 ? 3 : hand.length > 20 ? 2 : 1;
+          return (
+            <section key={player.id} data-self={snapshot.self?.id === player.id || undefined}>
+              <div className="peek-name">
+                <Avatar avatarId={player.avatarId} size={24} />
+                <strong>{player.nickname}</strong>
+                <span>{t("board.cards", { count: hand.length })}</span>
+              </div>
+              <div className="peek-cards" style={{ "--cols": Math.max(1, Math.ceil(hand.length / rows)), "--lines": rows } as CSSProperties}>
+                {hand.map((card) => {
+                  const label = cardText(card);
+                  const art = MEME_ART_SRC[card.value];
+                  const glyph = card.value === "reverse" ? "⇄" : card.value === "skip" ? "⊘" : label;
+                  return (
+                    <span key={card.id} className="peek-card" aria-label={`${card.color ?? "wild"} ${label}`}
+                      style={{ "--ink": COLOR_VAR[card.color ?? ""] ?? "#382d54" } as CSSProperties}>
+                      {art ? <img src={art} alt="" /> : <b data-long={glyph.length > 2 || undefined}>{glyph}</b>}
+                    </span>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 
