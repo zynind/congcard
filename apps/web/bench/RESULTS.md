@@ -191,3 +191,18 @@ Pada permainan Chaos 10 pemain sungguhan di WebKit, laju bingkai naik dari 4,7 F
 - **Ditolak**: Menghapus `generateMipmap` pada atlas kartu di WebKit — uji A/B menunjukkan selisih 0 ms terhadap jeda idle rAF WebKit headless, sehingga mipmap sekali per bingkai dipertahankan agar kualitas kartu tetap tajam.
 
 Batasan: Pengukuran WebKit dilakukan pada Playwright WebKit (Apple GPU) di MacBook Air M1; verifikasi tambahan di aplikasi Safari macOS dan iPhone tetap disarankan.
+
+## Tata letak ponsel dan tablet, 28 Desember 2026
+
+Pada versi `5b96428`, bagian bawah tombol gabung ruangan berada 134 piksel di bawah batas layar pada 414 × 795 dan 144 piksel pada 360 × 740. Setelah lima pilihan avatar ditampilkan bersama tombol galeri, kedua tombol ruangan terlihat tanpa menggulir halaman.
+
+Pengujian memakai hasil build produksi di Windows dengan Playwright Chromium dalam bahasa Indonesia dan WebKit dalam bahasa Inggris. Ukuran dalam piksel CSS mencakup 360 × 640, 375 × 667, 390 × 710, 393 × 852, 412 × 810, 414 × 896, 430 × 932, 768 × 1024, 800 × 1280, 1280 × 800, 900 × 1440, dan 1440 × 900. Berkas `e2e/touch-layout.spec.ts` menguji profil dan galeri. Pengujian lobi, meja, dan hasil ronde memakai simulasi pesan server Chaos dengan sepuluh pemain.
+
+| Pemeriksaan | Chromium | WebKit |
+| --- | --- | --- |
+| Halaman utama, lobi, dan hasil ronde tanpa luapan halaman | 12/12 | 12/12 |
+| Kartu di tangan tetap dalam layar saat jumlahnya naik dari 10 menjadi 19 | 12/12 | 12/12 |
+| Meja 3D aktif saat mengambil, memainkan, dan menerima penalti kartu | 7/7 | 7/7 |
+| Jarak label warna dari tepi bawah kain saat penalti +4 pada 390 × 710 | 22 px | 25 px |
+
+Sebelum indikator giliran dan penalti disandingkan pada meja pendek, label warna melewati tepi kain sebesar 8 px di Chromium dan 2 px di WebKit. Tujuh ukuran untuk uji aksi mencakup lima ponsel berlebar 360, 375, 390, 414, dan 430 px serta tablet 800 × 1280 dalam dua orientasi. Pengujian ini mengukur tata letak. Laju bingkai pada Safari dan perangkat Android fisik belum diukur.

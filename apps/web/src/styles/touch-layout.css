@@ -1,0 +1,271 @@
+.invite-shell {
+  min-height: 100dvh;
+  padding-block: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-bottom));
+}
+
+.invite-shell .invite-profile {
+  background: linear-gradient(155deg, #162f29, #081816);
+  border-color: #d4b47b59;
+  min-width: 0;
+}
+
+.invite-profile h1 {
+  margin-top: 3px;
+  font: 700 1.45rem/1.15 Georgia, "Times New Roman", serif;
+}
+
+@media (max-width: 359px) {
+  .invite-shell .invite-profile { padding: 12px; }
+}
+
+@media (max-width: 640px) and (orientation: portrait) {
+  /* Some browsers omit the notifications control. Evenly divide the remaining row. */
+  .app-shell .room-header {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 4px 6px 6px;
+  }
+
+  .room-header .room-title-row {
+    min-height: 44px;
+    padding-right: 124px;
+  }
+
+  .app-shell .room-title-row img { display: block; }
+  .app-shell .room-toolbar { display: flex; gap: 5px; flex-wrap: nowrap; }
+  .app-shell .room-toolbar > span:first-child {
+    position: absolute;
+    width: 12px;
+    inset: 21px 111px auto auto;
+    padding: 0;
+  }
+  .app-shell .room-toolbar .language-choice {
+    position: absolute;
+    width: 94px;
+    inset: 4px 6px auto auto;
+  }
+  .room-header .language-choice button { min-height: 42px; }
+  .app-shell .room-toolbar > button, .app-shell .room-toolbar > [data-sfx] { flex: 1; }
+  .app-shell .room-toolbar > [data-sfx] > button { width: 100%; }
+
+  .opponent-strip.is-scrollable .tableseat:is(.offline, .away) :is(.seat-score, .seat-result) {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) and (orientation: portrait) and (max-height: 700px) {
+  .result-social .round-chat { min-height: 96px; }
+  .result-social .round-chat-list { max-height: 58px; }
+  .result-winner img { width: 44px; height: 44px; }
+  .result-winner h2 { font-size: 20px; }
+  .hand-panel.panel { padding-block: 4px; }
+  .hand-panel .hand-stack { padding-block: 10px 8px; }
+}
+
+@media (max-width: 640px) and (orientation: portrait) and (max-height: 625px) {
+  .lobby-main .mode-slot { min-height: 152px; }
+  .hand-panel:has(.hand-group-mode) > .flex { display: none; }
+  .hand-panel .hand-group-mode { gap: 0; }
+  .hand-panel .hand-group-pile { padding-block: 2px; }
+  .hand-panel .hand-group-expanded-cards { padding-block: 7px 3px; }
+  .hand-panel .hand-group-expanded-cards .card-normal { --card-size: 44px; }
+  .hand-panel .hand-group-expanded { padding-block: 0; }
+  .hand-panel .hand-group-meta > span:nth-child(2) { display: none; }
+}
+@media (pointer: coarse) and (min-height: 591px) {
+  .room-header button.toolbar-pill, .is-docked .game-utility-nav button,
+  .room-header .icon-control, .table-mode .icon-control, .mode-random {
+    min-height: 44px;
+    min-width: 44px;
+  }
+
+  .lobby-layout select, .invite-profile input { font-size: 16px; }
+  .lobby-layout .lobby-actions .button, .lobby-player-row .button.danger { min-height: 44px; }
+}
+
+/* The action row owns space in the layout, even with an expanded browser bar. */
+@media (max-width: 739px), (max-width: 860px) and (orientation: landscape) {
+  .app-shell:has(> .lobby-layout) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    min-height: 280px;
+    padding-block: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom));
+  }
+
+  .lobby-layout {
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .lobby-layout .lobby-settings-panel { display: contents; }
+
+  .lobby-main, .lobby-settings-body {
+    grid-area: 1 / 1 / 2 / -1;
+    min-height: 0;
+    min-width: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    align-content: start;
+    grid-auto-rows: max-content;
+    gap: 14px;
+    padding: 2px 3px 8px;
+  }
+
+  .lobby-layout[data-settings-open] .lobby-main,
+  .lobby-layout:not([data-settings-open]) .lobby-settings-body {
+    display: none;
+  }
+
+  .lobby-layout[data-settings-open] .lobby-settings-body {
+    display: grid;
+    gap: 9px;
+    background: #0b1e1c;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+  }
+
+  .lobby-layout .lobby-settings-toggle {
+    display: grid;
+    grid-area: 2 / 1;
+    width: 48px;
+    height: 48px;
+    color: var(--gold);
+    background: #12312b;
+    border: 1px solid #d9bb835c;
+  }
+
+  .lobby-settings-panel > .button, .lobby-waiting-host {
+    position: static;
+    grid-area: 2 / 2;
+    margin: 0;
+    padding: 6px;
+    min-height: 48px;
+    line-height: 1.2;
+    text-align: center;
+  }
+
+  .lobby-players-panel { padding: 10px; }
+  .lobby-player-heading .lobby-actions { grid-template-columns: 1fr 1.28fr 1fr; }
+  .lobby-layout .lobby-actions .button { gap: 4px; }
+  .lobby-player-row { align-items: center; padding: 6px; gap: 6px; }
+  .lobby-player-row > div:first-child { gap: 7px; }
+  .lobby-player-row .text-sm { font-size: .78rem; }
+}
+
+@media (min-width: 861px) and (orientation: landscape) and (min-height: 591px) and (pointer: coarse) {
+  .app-shell:has(> .lobby-layout) {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding-block: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-bottom));
+  }
+
+  .lobby-layout {
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) clamp(320px, 34vw, 370px);
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .lobby-main {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    padding: 0 6px 8px;
+    align-content: start;
+    grid-auto-rows: max-content;
+  }
+}
+
+/* A portrait tablet has room for one line of mode cards and two independent lists. */
+@media (min-width: 740px) and (max-width: 1180px) and (orientation: portrait) {
+  .app-shell:has(> .lobby-layout) {
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    padding-block: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
+  }
+
+  .lobby-layout {
+    flex: 1;
+    grid-template-columns: 1.08fr 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .lobby-main { display: contents; }
+  .mode-deck { grid-column: 1 / -1; padding: 0 4px 4px; }
+  .lobby-settings-panel { position: static; max-height: none; }
+  .lobby-players-panel { overflow-y: auto; scrollbar-width: thin; padding: 12px; }
+  .lobby-layout .lobby-roster:has(> :nth-child(3)) { grid-template-columns: 1fr; }
+  .lobby-actions { width: 100%; display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 5px; }
+  .lobby-actions .button { font-size: 12px; gap: 4px; }
+  .lobby-actions svg { display: none; }
+  .lobby-player-row { padding: 7px; gap: 6px; }
+  .lobby-player-row:has(.team-picker) { flex-wrap: wrap; }
+}
+
+@media (min-width: 740px) and (max-width: 1180px) and (orientation: portrait),
+       (min-width: 861px) and (orientation: landscape) and (min-height: 591px) and (pointer: coarse) {
+  .lobby-settings-panel {
+    position: static;
+    max-height: none;
+    grid-template-rows: minmax(0, 1fr) auto;
+    overflow: hidden;
+    padding: 0;
+    gap: 0;
+  }
+
+  .lobby-settings-body {
+    display: grid;
+    overflow-y: auto;
+    grid-auto-rows: max-content;
+    gap: 9px;
+    padding: 12px;
+    scrollbar-width: thin;
+  }
+
+  .lobby-settings-panel > .button, .lobby-waiting-host {
+    position: static;
+    margin: 8px;
+    box-shadow: none;
+  }
+}
+
+/* The portrait tablet toolbar sits above the felt and does not displace the seats. */
+@media (min-width: 641px) and (orientation: portrait) {
+  .play-layout:not(.is-docked) {
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .play-layout:not(.is-docked) .game-utility-root {
+    position: relative;
+    inset: auto;
+    transform: none;
+  }
+
+  .play-layout:not(.is-docked) .game-utility-nav {
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+    justify-items: stretch;
+  }
+
+  .play-layout:not(.is-docked) .game-utility-nav button { border-radius: 12px; }
+  .play-layout:not(.is-docked) .game-utility-nav button > span { display: block; }
+  .play-layout:not(.is-docked) .game-utility-panel {
+    inset: 52px 0 auto auto;
+    max-height: min(720px, calc(100dvh - 220px));
+  }
+  .play-layout:not(.is-docked) .table-stage { left: 50%; width: 100%; }
+}

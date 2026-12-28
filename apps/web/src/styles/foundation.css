@@ -27,6 +27,13 @@
   background: var(--gold);
 }
 
+@media (pointer: coarse) {
+  .language-choice button {
+    min-width: 44px;
+    min-height: 42px;
+  }
+}
+
 button,
 a,
 input,

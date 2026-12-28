@@ -18,6 +18,12 @@
   <a href="DEPLOYMENT.md">Panduan deployment</a>
 </p>
 
+## Bermain di ponsel dan tablet
+
+Ketuk ikon kisi di samping lima pilihan avatar untuk membuka [galeri 30 avatar](docs/galeri-avatar.jpg). Saat halaman dimuat ulang, avatar pilihan Anda muncul di urutan pertama. Urutan avatar lain diacak.
+
+Di [ponsel](docs/meja-ponsel.jpg), daftar lawan bergulir mengikuti giliran tanpa menggeser kartu Anda. Di [lobi tablet dalam orientasi potret](docs/lobi-tablet.jpg), daftar pemain dan pengaturan ruangan dapat digulir secara terpisah. Dalam [orientasi lanskap](docs/meja-tablet.jpg), papan skor tampil di samping meja.
+
 ## Pilih mode permainan
 
 Pemilik ruang dapat memilih kartu mode atau menekan **Acak mode**. Setiap pemain dapat menekan **Aturan** untuk membalik kartu tanpa mengubah pilihan ruang.

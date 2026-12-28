@@ -14,7 +14,7 @@ export function LanguageToggle() {
 
   return (
     <div
-      className="flex overflow-hidden rounded-full border border-[var(--line)] text-xs font-black"
+      className="language-choice flex overflow-hidden rounded-full border border-[var(--line)] text-xs font-black"
       role="group"
       aria-label={t("label")}
     >

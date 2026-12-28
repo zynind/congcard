@@ -93,6 +93,21 @@ function LobbyHarness({ initial = snapshot() }: { initial?: GameSnapshot }) {
 }
 
 describe("Lobby settings", () => {
+  it("opens and closes the phone settings without resetting the host's choices", () => {
+    render(<LobbyHarness />);
+    const toggle = screen.getByRole("button", { name: "Room settings" });
+    const lobby = toggle.closest(".lobby-layout");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(lobby).toHaveAttribute("data-settings-open");
+    fireEvent.click(screen.getByText("Enable stacking"));
+    fireEvent.click(toggle);
+    expect(lobby).not.toHaveAttribute("data-settings-open");
+    fireEvent.click(toggle);
+    expect(screen.getByText("Enable stacking").closest("label")?.querySelector("input")).toBeChecked();
+  });
+
   it("keeps Jump In and Stacking enabled together across incremental updates", () => {
     render(<LobbyHarness />);
 

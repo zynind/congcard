@@ -5,6 +5,9 @@
   align-items: start;
 }
 
+.lobby-settings-body { display: contents; }
+.lobby-settings-toggle.icon-control { display: none; }
+
 .lobby-main {
   display: grid;
   min-width: 0;
@@ -58,6 +61,12 @@
 
 .lobby-layout .display, .lobby-layout .settings-section > summary {
   font-family: var(--font-body), sans-serif;
+}
+
+.lobby-actions .button, .lobby-player-row .button.danger {
+  min-height: 36px;
+  padding-inline: 12px;
+  font-size: .875rem;
 }
 
 .lobby-actions button {
@@ -284,40 +293,6 @@
   }
 }
 
-@media (max-width: 860px) {
-  .lobby-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .lobby-settings-panel {
-    position: static;
-    max-height: none;
-    overflow: visible;
-  }
-
-  .lobby-settings-heading {
-    position: static;
-    border-radius: var(--radius-md) var(--radius-md) 0 0;
-  }
-
-  .lobby-settings-panel:has(> .button) {
-    padding-bottom: calc(68px + env(safe-area-inset-bottom));
-  }
-
-  .lobby-settings-panel > .button {
-    position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: max(10px, env(safe-area-inset-bottom));
-    margin: 0;
-    box-shadow: 0 8px 0 10px #061411, 0 0 22px 8px #061411;
-  }
-
-  .lobby-layout :is(button, input, select, summary) {
-    scroll-margin-bottom: 76px;
-  }
-}
-
 @media (max-width: 1040px) and (min-width: 861px), (max-width: 560px) {
   .lobby-player-heading .lobby-actions {
     display: grid;
@@ -327,8 +302,8 @@
   }
 
   .lobby-actions .button {
-    padding-inline: 4px !important;
-    min-height: 44px !important;
+    padding-inline: 4px;
+    min-height: 44px;
     font-size: .78rem;
   }
 
@@ -342,12 +317,11 @@
     flex-wrap: wrap;
   }
 
-  .lobby-actions svg {
-    display: none;
-  }
 }
 
 @media (max-width: 480px) {
+  .lobby-actions svg { display: none; }
+
   .lobby-player-row {
     align-items: flex-start;
   }

@@ -36,6 +36,7 @@
     "nickname": "Nickname",
     "nicknamePlaceholder": "Nickname",
     "avatar": "Avatar",
+    "allAvatars": "Show all {count} avatars",
     "create": "Create private room",
     "roomCode": "Room code",
     "join": "Join room",

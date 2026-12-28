@@ -36,6 +36,7 @@
     "nickname": "Nama panggilan",
     "nicknamePlaceholder": "Nama panggilan",
     "avatar": "Avatar",
+    "allAvatars": "Lihat semua avatar ({count})",
     "create": "Buat ruangan privat",
     "roomCode": "Kode ruangan",
     "join": "Gabung ruangan",

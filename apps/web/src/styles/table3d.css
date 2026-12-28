@@ -613,18 +613,35 @@
 }
 
 @media (max-width: 640px) and (orientation: portrait) {
-  .board:not(.board--color-draw) {
-    min-height: calc(100dvh - 174px - env(safe-area-inset-bottom));
-    grid-template-rows: minmax(0, 1fr) auto;
+  .app-shell:has(> .play-layout) {
+    padding-block: max(5px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom));
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .play-layout .board {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(250px, 1fr) auto;
+    gap: 4px;
   }
 
   .board .table-strip {
-    min-height: 364px;
+    min-height: 0;
+    container: phone-table / size;
+    grid-template-rows: auto minmax(0, 1fr);
+    padding-block: 2px;
+    gap: 4px;
   }
 
   .table-strip .table-rim {
-    min-height: 220px;
-    margin-block: 8px 18px;
+    margin-block: 4px 12px;
+  }
+
+  .table-strip .table-felt {
+    container-type: size;
+    padding-block: 5px;
   }
 
   .table-strip .direction-ring {
@@ -633,14 +650,93 @@
   }
 
   .table-strip .table-center {
-    --face-width: clamp(58px, min(10.2dvh, 22vw), 94px);
-    gap: 12px;
+    --face-width: clamp(50px, min(22vw, (100cqh - 105px) / 1.4), 94px);
+    gap: clamp(4px, 3cqh, 12px);
+  }
+
+  .table-strip .pile-slot {
+    row-gap: clamp(4px, 3cqh, 10px);
+  }
+
+  /* Share the top row when a second chip would push the pile labels off the felt. */
+  @container (max-height: 260px) {
+    .table-strip .table-center:has(.stack-penalty) {
+      grid-template-columns: minmax(0, auto) auto;
+      align-items: center;
+      justify-content: center;
+      max-width: 94cqw;
+    }
+
+    .table-strip .table-center:has(.stack-penalty) .pile-row { grid-column: 1 / -1; }
+    .table-strip .table-center:has(.stack-penalty) .turn-chip {
+      max-width: 100%;
+      gap: 4px;
+      padding: 3px 6px;
+    }
+    .table-strip .stack-penalty { font-size: 12px; padding: 3px 7px; }
   }
 
   .table-strip .opponent-strip {
-    padding: 6px 8px;
-    gap: 6px;
+    padding: 5px;
+    gap: 5px;
     justify-content: safe center;
+    mask-image: none;
+  }
+
+  .table-strip .opponent-strip.is-scrollable {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-height: 152px;
+    overflow: hidden auto;
+    scroll-padding: 5px;
+    scroll-snap-type: y proximity;
+    overscroll-behavior: contain;
+  }
+
+  .opponent-strip.is-scrollable .tableseat {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr);
+    width: 100%;
+    height: 44px;
+    align-items: center;
+    gap: 0 3px;
+    padding: 3px;
+    border-radius: 12px;
+  }
+
+  .opponent-strip.is-scrollable .seat-avatar {
+    grid-row: span 2;
+    height: 32px;
+    transform: scale(.57);
+    transform-origin: left top;
+  }
+
+  .opponent-strip.is-scrollable .seat-name,
+  .opponent-strip.is-scrollable .seat-result {
+    margin: 0;
+    text-align: left;
+    font-size: clamp(10px, 2.8vw, 13px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .opponent-strip.is-scrollable .seat-score {
+    justify-content: start;
+    margin: 0;
+  }
+
+  .opponent-strip.is-scrollable .seat-score > span:last-child {
+    display: none;
+  }
+
+  /* When the hand expands, keep whole rows of opponents and scroll to the active one. */
+  @container phone-table (max-height: 348px) {
+    .table-strip .opponent-strip.is-scrollable { max-height: 103px; }
+  }
+
+  @container phone-table (max-height: 298px) {
+    .table-strip .opponent-strip.is-scrollable { max-height: 54px; }
   }
 
   .table-strip .tableseat {
@@ -668,7 +764,23 @@
 
   .hand-panel .hand-stack {
     padding-inline: 9px;
+    padding-block: 14px 10px;
   }
+
+  .hand-group-rail {
+    justify-content: safe center;
+    gap: 4px;
+    padding-inline: 1px;
+  }
+
+  .hand-group-rail .hand-group-pile {
+    justify-content: center;
+    padding-inline: 4px;
+    min-width: calc((100% - 12px) / 4);
+    text-align: center;
+  }
+  .hand-group-rail .hand-group-playable-badge { margin-inline: auto; }
+  .hand-group-expanded-cards { scroll-padding-inline: 8px; }
 }
 
 @media (min-width: 641px) and (max-height: 760px) {
@@ -705,31 +817,12 @@
 }
 
 @media (max-width: 640px) and (orientation: portrait) and (max-height: 750px) {
-  .app-shell:has(.board) {
-    padding-block: 4px;
-  }
-
   .board .table-strip {
-    min-height: 294px;
     gap: 2px;
   }
 
   .board .table-strip .table-rim {
-    min-height: 184px;
     margin-block: 2px 10px;
-  }
-
-  .table-strip .table-felt {
-    padding-block: 6px;
-  }
-
-  .table-strip .table-center {
-    --face-width: clamp(50px, 8.9dvh, 68px);
-    gap: 6px;
-  }
-
-  .table-strip .pile-slot {
-    row-gap: 6px;
   }
 
   .table-strip .color-label, .table-strip .draw-label {
@@ -756,7 +849,6 @@
 
 @media (max-width: 640px) and (orientation: portrait) and (max-height: 650px) {
   .board .table-strip {
-    min-height: 245px;
     padding-block: 0;
   }
 

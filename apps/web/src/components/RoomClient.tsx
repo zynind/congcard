@@ -10,6 +10,7 @@ import type { Card, ChaosSelectableCard, ChatMessage, Color, EmoteMessage, GameS
 import { AVATARS, getChaosSpecialSpawnMode, getChaosSpecialSpawnPercent, supportsTeams, TEAM_PLAYER_COUNT } from "@congcard/shared/protocol";
 import {
   Accessibility,
+  ArrowLeft,
   BookOpen,
   GalleryVerticalEnd,
   LogOut,
@@ -338,21 +339,23 @@ export function RoomClient({ code }: RoomClientProps) {
 
   if (!nickname.trim()) {
     return (
-      <main className="app-shell grid min-h-screen place-items-center py-8">
+      <main className="app-shell invite-shell grid place-items-center">
         <motion.form
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="panel grid w-full max-w-md gap-4 p-5"
+          className="panel invite-profile grid w-full max-w-md gap-4 p-5"
           onSubmit={submitProfile}
         >
-          <div>
-            <p className="display text-sm font-black uppercase tracking-[0.18em] text-[var(--gold)]">
-              {t("room.title", { code })}
-            </p>
-            <h1 className="display mt-2 text-2xl font-black">{t("room.chooseSeatName")}</h1>
+          <div className="flex items-center gap-3">
+            <img src={asset("/icon.svg")} width={46} height={46} alt={t("common.appName")} />
+            <div>
+              <p className="section-label">{t("room.title", { code })}</p>
+              <h1>{t("landing.profile")}</h1>
+            </div>
           </div>
           <input
             className="field"
+            aria-label={t("landing.nickname")}
             value={draftNickname}
             onChange={(event) => setDraftNickname(event.target.value)}
             maxLength={20}
@@ -675,6 +678,7 @@ export function Lobby({
       ? "lobby.needPlayers"
       : null;
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
   const { tier, setTier, autoDetected } = useGraphicsPreset();
   useEffect(() => afterFirstPaint(preloadGame), []);
   useEffect(() => (tier === "high" ? afterFirstPaint(preloadTable3d) : undefined), [tier]);
@@ -696,7 +700,7 @@ export function Lobby({
   }
 
   return (
-    <section className="lobby-layout">
+    <section className="lobby-layout" data-settings-open={showSettings || undefined}>
       <div className="lobby-main">
         <ModeDeck
           mode={visibleModeId}
@@ -712,15 +716,15 @@ export function Lobby({
             <h2 className="lobby-title">{t("lobby.players")}</h2>
             <span className="player-count">{snapshot.players.length} / {snapshot.settings.maxPlayers}</span>
             <div className="lobby-actions">
-              <button className="button secondary !min-h-9 !px-3 text-sm" onClick={() => copy("code")}>
+              <button className="button secondary" onClick={() => copy("code")}>
                 {copied === "code" ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
                 {copied === "code" ? t("lobby.copied") : t("lobby.copyCode")}
               </button>
-              <button className="button secondary !min-h-9 !px-3 text-sm" onClick={() => copy("link")}>
+              <button className="button secondary" onClick={() => copy("link")}>
                 {copied === "link" ? <Check size={16} aria-hidden="true" /> : <Link2 size={16} aria-hidden="true" />}
                 {copied === "link" ? t("lobby.copied") : t("lobby.copyLink")}
               </button>
-              <button className="button !min-h-9 !px-3 text-sm" disabled={me?.away} onClick={() => send("room.ready", { ready: !me?.ready })}>
+              <button className="button" disabled={me?.away} onClick={() => send("room.ready", { ready: !me?.ready })}>
                 <Check size={16} aria-hidden="true" />
                 {me?.ready ? t("lobby.notReady") : t("lobby.ready")}
               </button>
@@ -768,7 +772,7 @@ export function Lobby({
                     </div>
                   </div>
                   {isHost && !player.isHost ? (
-                    <button className="button danger !min-h-9 !px-3 text-sm" onClick={() => send("room.kick", { playerId: player.id })}>
+                    <button className="button danger" onClick={() => send("room.kick", { playerId: player.id })}>
                       {t("lobby.kick")}
                     </button>
                   ) : null}
@@ -798,6 +802,17 @@ export function Lobby({
       </div>
 
       <aside className="surface lobby-settings-panel premium-scroll">
+        <button
+          type="button"
+          className="lobby-settings-toggle icon-control"
+          aria-controls="room-settings"
+          aria-expanded={showSettings}
+          aria-label={showSettings ? t("common.close") : t("lobby.settings")}
+          onClick={() => setShowSettings((current) => !current)}
+        >
+          {showSettings ? <ArrowLeft size={21} aria-hidden="true" /> : <Settings2 size={21} aria-hidden="true" />}
+        </button>
+        <div id="room-settings" className="lobby-settings-body premium-scroll">
         <div className="lobby-settings-heading">
           <Settings2 size={18} aria-hidden="true" />
           <h2 className="lobby-title">{t("lobby.settings")}</h2>
@@ -1106,6 +1121,7 @@ export function Lobby({
           </select>
         </label>
         </SettingsSection>
+        </div>
         {isHost ? (
           <button className="button" disabled={startBlockedKey !== null} onClick={() => send("game.start")}>
             {t(startBlockedKey ?? "lobby.start")}

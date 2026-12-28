@@ -101,7 +101,7 @@ test(`${label} load`, async ({ browser, request }) => {
   for (let index = 0; index < visits; index += 1) {
     // The avatar grid answers clicks only after hydration.
     const hydrated = (page: Page) => page.waitForFunction(() => {
-      const button = document.querySelector<HTMLButtonElement>('.landing-profile button[aria-label="Moon"]');
+      const button = document.querySelector<HTMLButtonElement>('.avatar-preview .avatar-choice:nth-child(2)');
       button?.click();
       return button?.getAttribute("aria-pressed") === "true";
     }, undefined, { polling: 50 });

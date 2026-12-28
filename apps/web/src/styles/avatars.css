@@ -1,0 +1,92 @@
+.avatar-preview, .avatar-catalog {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(44px, 1fr));
+  gap: clamp(4px, 1.35vw, 10px);
+  margin-inline: -2px;
+}
+
+.avatar-choice, .avatar-more {
+  display: grid;
+  aspect-ratio: 1;
+  place-items: center;
+  align-content: center;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  padding: 3px;
+  background: #041310;
+  cursor: pointer;
+}
+
+.avatar-choice img {
+  width: 100%;
+  height: auto;
+}
+
+.avatar-choice[aria-pressed="true"] {
+  border-color: var(--gold-strong);
+  box-shadow: 0 0 0 1px var(--gold), 0 0 14px #ffd47b40;
+}
+
+.avatar-more {
+  color: var(--gold-strong);
+  background: #e6bd6612;
+  border-color: #efc77d80;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 900;
+}
+
+@media (hover: hover) {
+  .avatar-choice:hover, .avatar-more:hover {
+    border-color: var(--gold);
+    transform: translateY(-2px);
+  }
+}
+
+.avatar-picker {
+  width: min(480px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  margin: auto;
+  padding: 12px;
+  background: linear-gradient(160deg, #193d35, #081b19);
+  border: 1px solid #f7d49159;
+  border-radius: 20px;
+  color: var(--text);
+  box-shadow: var(--shadow-pop);
+}
+
+.avatar-picker[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.avatar-picker::backdrop { background: #010c0ce0; }
+html:has(.avatar-picker[open]) { overflow: hidden; }
+
+.avatar-picker header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 8px;
+}
+
+.avatar-picker h2 {
+  font: 700 1.45rem/1.2 Georgia, "Times New Roman", serif;
+  color: var(--gold-strong);
+}
+
+.avatar-picker .icon-control { width: 44px; height: 44px; }
+
+.avatar-catalog {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+}
+
+@media (max-width: 354px) {
+  .avatar-catalog { grid-template-columns: repeat(5, 1fr); }
+  .avatar-preview { margin-inline: -5px; gap: 3px; }
+}

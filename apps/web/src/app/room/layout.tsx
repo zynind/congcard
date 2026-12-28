@@ -9,6 +9,7 @@ import "@/styles/room-board.css";
 import "@/styles/table3d.css";
 import "@/styles/play-layout.css";
 import "@/styles/peek.css";
+import "@/styles/touch-layout.css";
 
 export default function RoomLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   // The game server is another origin; its handshake can run while the scripts load.

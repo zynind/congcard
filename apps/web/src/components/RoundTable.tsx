@@ -96,12 +96,18 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
     const strip = stripRef.current;
     const seat = strip?.querySelector<HTMLElement>(".tableseat.active");
     if (!strip || !seat) return;
-    // Scroll only the row of opponents. Scrolling the document would move the player's hand.
-    const bounds = strip.getBoundingClientRect();
-    const rect = seat.getBoundingClientRect();
-    const dx = rect.left < bounds.left || rect.right > bounds.right ? rect.left + rect.width / 2 - bounds.left - bounds.width / 2 : 0;
-    const dy = rect.top < bounds.top || rect.bottom > bounds.bottom ? rect.top + rect.height / 2 - bounds.top - bounds.height / 2 : 0;
-    if (dx || dy) strip.scrollBy?.({ left: dx, top: dy });
+    // An expanded hand or a browser toolbar can hide the active opponent mid-turn.
+    // Scroll only the list, never the whole document.
+    const reveal = () => {
+      const bounds = strip.getBoundingClientRect();
+      const rect = seat.getBoundingClientRect();
+      const dx = rect.left < bounds.left || rect.right > bounds.right ? rect.left + rect.width / 2 - bounds.left - bounds.width / 2 : 0;
+      const dy = rect.top < bounds.top || rect.bottom > bounds.bottom ? rect.top + rect.height / 2 - bounds.top - bounds.height / 2 : 0;
+      if (dx || dy) strip.scrollBy?.({ left: dx, top: dy });
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    return () => observer.disconnect();
   }, [highlightedPlayerId, useStrip]);
 
   const [hoveredOpponentId, setHoveredOpponentId] = useState<string>();
@@ -431,7 +437,7 @@ function StackPenaltyChip({ stack }: { stack: PendingStack }) {
       key={`${stack.kind}-${stack.totalDraw}`}
       initial={{ scale: 0.72, opacity: 0, y: 8 }}
       animate={{ scale: 1, opacity: 1, y: 0 }}
-      className="display rounded-full border-2 border-[var(--gold)] bg-[#2a1405]/90 px-4 py-1.5 text-sm font-black text-[var(--gold)] shadow-[0_0_24px_rgba(242,193,78,0.45)]"
+      className="stack-penalty display rounded-full border-2 border-[var(--gold)] bg-[#2a1405]/90 px-4 py-1.5 text-sm font-black text-[var(--gold)] shadow-[0_0_24px_rgba(242,193,78,0.45)]"
     >
       {stack.kind === "wildColor"
         ? t("board.colorHuntPenalty", { count: stack.totalDraw, color: labels.wildColor })
