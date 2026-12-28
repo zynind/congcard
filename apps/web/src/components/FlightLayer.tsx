@@ -649,7 +649,13 @@ function animateFlightElement(
   const startY = from.top + from.height / 2 - elHeight / 2;
   const endX = to.left + to.width / 2 - elWidth / 2;
   const endY = to.top + to.height / 2 - elHeight / 2;
+  // Short deal targets sit directly below the heading. Keep the arc between
+  // endpoints so even the first row receives its card without crossing the title.
+  const compactDeal = flight.kind === "back" && flight.dealing && elWidth < 40;
   const lift = preset.flightArc ? Math.max(40, Math.abs(endY - startY) * 0.35) : 0;
+  const apexY = compactDeal
+    ? Math.max(Math.min(startY, endY), (startY + endY) / 2 - lift * 0.5)
+    : Math.min(startY, endY) - lift;
   const isDrawReveal = flight.kind !== "token" && Boolean(flight.drawReveal);
   const spin = flight.kind === "token" || isDrawReveal ? 0 : startX < endX ? 14 : -14;
   const bow = flight.kind === "back" && flight.exchange ? sidewaysBow(startX, startY, endX, endY, flight.exchange.lane) : null;
@@ -663,7 +669,7 @@ function animateFlightElement(
         {
           transform: pose(
             (startX + endX) / 2 + (bow?.x ?? 0),
-            bow ? (startY + endY) / 2 + bow.y : Math.min(startY, endY) - lift,
+            bow ? (startY + endY) / 2 + bow.y : apexY,
             spin,
             flight.kind === "token" ? 1 : 1.04
           ),

@@ -144,7 +144,7 @@ export function RoundDealBoard({ snapshot, send }: RoundDealBoardProps) {
         <span className="display text-xs font-black uppercase tracking-[0.14em] text-[var(--muted)]">{t("yourCards")}</span>
         <span className="deal-hand-cards" aria-label={t("faceDownCount", { count: self?.cardCount ?? 0 })}>
           {Array.from({ length: Math.min(self?.cardCount ?? 0, deal.cardsPerPlayer) }, (_, index) => (
-            <span key={index} style={{ marginLeft: index === 0 ? 0 : -34 }}><CardView hidden small /></span>
+            <span key={index}><CardView hidden small /></span>
           ))}
         </span>
         <strong>{self?.cardCount ?? 0}/{deal.cardsPerPlayer}</strong>

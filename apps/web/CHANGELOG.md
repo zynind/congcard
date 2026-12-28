@@ -24,7 +24,8 @@ The protocol changed. Release the backend and the frontend together.
 - The pictures are WebP files built from the originals in `art/`.
 - Next.js 16.5.3 and patched transitive packages; `npm audit --omit=dev` reports no known vulnerabilities.
 - Card flights use the Web Animations API; gsap is gone. Animated lists slide without framer-motion's layout projection.
-- The board tools on phones sit in their own row instead of covering the header buttons, and the header is shorter during play.
+- On phones, one menu button holds the header tools and the board tools during play. The table, the opponents, and the cards get that space, and reactions stay one tap away.
+- On phones, the challenge, Wild Draw Color, batch, and target panels fit on the screen with every button in reach, and the draw progress no longer covers the table.
 - The buttons for the next step stay in view on the result screen.
 - The direction ring turns once when the direction changes instead of spinning forever, and the round-end confetti stops by itself.
 

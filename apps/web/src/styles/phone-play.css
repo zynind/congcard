@@ -1,0 +1,477 @@
+/*
+ * A game on a phone. The table, the opponents and the cards get the screen. The tools wait behind
+ * one menu button, and a panel for a decision takes a place that the decision does not need.
+ *
+ * Portrait: (max-width: 640px) and (orientation: portrait), (max-width: 529px)
+ * Landscape: (min-width: 530px) and (max-height: 590px) and (orientation: landscape)
+ */
+.play-menu {
+  display: none;
+}
+
+@media (max-width: 640px) and (orientation: portrait), (max-width: 529px), (max-height: 590px) and (orientation: landscape) {
+  .app-shell[data-tools] {
+    --edge-top: max(5px, env(safe-area-inset-top));
+    --edge-right: max(8px, env(safe-area-inset-right));
+    position: relative;
+  }
+
+  .play-menu {
+    display: block;
+    position: absolute;
+    z-index: 2;
+  }
+
+  .play-menu-toggle, .game-utility-nav .quick-tool {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--border-soft);
+    border-radius: 12px;
+    background: #0a1a15;
+    color: var(--text);
+  }
+
+  .play-menu-toggle { position: relative; }
+  .play-menu-toggle[aria-expanded="true"] { border-color: var(--border-strong); color: var(--gold); }
+
+  .play-menu-dot {
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--gold);
+  }
+  .play-menu-dot[data-status="connected"] { background: #4ade80; }
+  .play-menu-dot[data-status="closed"] { background: #f87171; }
+
+  /* The word appears only when the connection needs attention. */
+  .play-menu-status {
+    position: absolute;
+    top: 9px;
+    right: 100px;
+    padding: 4px 9px;
+    border-radius: 20px;
+    background: #2b1210;
+    color: #fecaca;
+    font-size: 12px;
+    font-weight: 800;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .play-menu-status:empty { display: none; }
+
+  [data-tools="closed"] .room-toolbar,
+  [data-tools="closed"] .game-utility-nav button:not(.quick-tool) {
+    display: none;
+  }
+
+  [data-tools="open"] .room-header.is-playing .room-toolbar {
+    position: absolute;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-flow: row dense;
+    gap: 6px;
+    width: auto;
+    padding: 8px;
+    border: 1px solid var(--border-strong);
+    border-radius: 14px;
+    background: #0a1a15;
+    box-shadow: 0 18px 44px #000a;
+    overflow-y: auto;
+  }
+
+  [data-tools="open"] .room-header.is-playing .room-toolbar > * {
+    position: static;
+    grid-area: auto;
+    width: 100%;
+    min-width: 0;
+  }
+
+  [data-tools="open"] .room-header.is-playing .room-toolbar > span:first-child {
+    grid-column: 1 / -1;
+    justify-content: start;
+    min-height: 24px;
+    padding: 0 6px;
+    gap: 8px;
+    border: 0;
+    background: none;
+    font-size: 12px;
+  }
+
+  [data-tools="open"] .room-header.is-playing .room-toolbar button.toolbar-pill {
+    width: 100%;
+    min-height: 44px;
+    justify-content: start;
+    gap: 9px;
+    padding: 4px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    text-align: left;
+  }
+
+  /* The room code moves into the menu, because the table tools take its place in the header. */
+  [data-tools="open"] .room-header.is-playing .room-title-row {
+    position: absolute;
+    z-index: 2;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  [data-tools="open"] .room-header.is-playing .room-title-row img { display: none; }
+  [data-tools="open"] .room-header.is-playing .room-title-row h1 { font-size: 13px; line-height: 24px; }
+
+  [data-tools="open"] .room-toolbar :is(.tool-caption, .notify-caption) {
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0;
+    overflow: visible;
+    clip-path: none;
+    white-space: normal;
+    line-height: 1.15;
+  }
+
+  [data-tools="open"] .room-header .language-choice { border-radius: 10px; }
+  [data-tools="open"] .room-header .language-choice button { flex: 1; min-height: 42px; }
+
+  /* The volume sliders open as a full row of the menu. */
+  [data-tools="open"] .room-header.is-playing .room-toolbar > [data-sfx] { display: contents; }
+  [data-tools="open"] .room-toolbar > [data-sfx] > [role="dialog"] {
+    position: static;
+    grid-column: 1 / -1;
+    width: auto;
+    margin: 0;
+    box-shadow: none;
+  }
+  .room-toolbar [role="dialog"] button { display: grid; place-items: center; width: 40px; height: 40px; }
+
+  .draw-progress {
+    inset: 0 auto auto 0;
+    height: 44px;
+    max-width: none;
+    justify-content: stretch;
+  }
+
+  .draw-progress .draw-progress-panel,
+  .draw-progress .draw-progress-panel:has(.draw-collection-card:only-child) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    width: 100%;
+    max-width: none;
+    height: 100%;
+    gap: 6px;
+    padding: 0 8px;
+    box-shadow: none;
+  }
+
+  .draw-progress .draw-progress-header {
+    display: block;
+    max-width: 150px;
+    font-size: 12px;
+    line-height: 1.25;
+  }
+  .draw-progress .draw-progress-header > * { font-size: 11px; line-height: 1.3; }
+  .draw-progress .draw-collection-row,
+  .draw-progress .draw-collection-row:has(> :only-child) {
+    width: 100%;
+    padding: 0;
+    justify-content: end;
+    grid-template-columns: repeat(var(--draw-card-count), minmax(0, 26px));
+    /* The last card is not overlapped, so it needs its whole width. */
+    padding-right: 6px;
+  }
+  .draw-progress .draw-collection-card { width: 26px; }
+  .draw-progress .draw-progress-panel .card-face,
+  .draw-progress .draw-collection-card:only-child .card-face { --card-width: 26px; }
+
+  /* The panel names the penalty and shows the color, so its badge is not needed. */
+  .challenge-panel .challenge-mark { display: none; }
+
+  .contextual-action-rail .challenge-panel {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto auto;
+    align-content: center;
+    gap: 6px;
+    width: 100%;
+    margin: 0;
+    padding: 8px 10px;
+  }
+  .challenge-panel h2 { font-size: 15px; line-height: 1.2; }
+  .challenge-panel .challenge-copy p { margin: 0; font-size: 12px; line-height: 1.3; }
+  .challenge-panel .challenge-outcome { font-size: 11px; line-height: 1.3; }
+  .challenge-panel > * { grid-column: 1; }
+  .challenge-panel .challenge-deadline { height: 5px; }
+  .challenge-panel .challenge-actions.has-batch { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .challenge-panel .challenge-actions.has-batch > :last-child { grid-column: auto; }
+  .challenge-panel .challenge-actions .button { min-height: 42px; padding-inline: 5px; font-size: 13px; }
+
+  /* The panel already offers the batch. */
+  .board:has(.challenge-actions.has-batch) .batch-button { display: none; }
+
+  .color-draw-controls {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+    margin: 0 0 2px;
+    padding: 5px 8px 7px;
+  }
+  .color-draw-controls > :first-child {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
+  }
+  .color-draw-controls > :last-child { flex-wrap: nowrap; justify-content: center; }
+  .color-draw-controls .button { flex: 1; padding-inline: 5px; font-size: 13px; }
+
+  .away-hint { padding: 5px 8px; margin-bottom: 4px; flex-wrap: nowrap; }
+  .away-hint .button { flex: none; }
+
+  .batch-selector { gap: 6px; padding: 8px; }
+
+  .batch-heading { flex-wrap: nowrap; }
+  .batch-heading > .button { flex: none; }
+
+  .chaos-choice {
+    inset: auto 6px 6px;
+    max-height: calc(100% - 12px);
+    overflow-y: auto;
+    padding: 8px;
+    border-color: var(--border-strong);
+    background: #0a1a15;
+  }
+  .chaos-choice .button { padding-inline: 4px; font-size: 13px; }
+  .hand-swap-panel { padding: 8px; }
+  .hand-swap-target { gap: 5px; min-height: 46px; padding: 3px 6px; font-size: 13px; line-height: 1.15; }
+  .chaos-choice > :first-child { margin-bottom: 5px; font-size: 12px; }
+  .chaos-choice > .grid, .hand-swap-panel > .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+}
+
+@media (max-width: 640px) and (orientation: portrait), (max-width: 529px) {
+  .app-shell .room-header.is-playing {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    height: 48px;
+    margin-bottom: 4px;
+    padding: 0 104px 0 8px;
+  }
+
+  /* The card count of a draw covers the room code for a moment, instead of the table. */
+  [data-tools="closed"] .room-header.is-playing { z-index: 0; }
+
+  .room-header.is-playing .room-title-row { min-height: 0; padding: 0; }
+  .app-shell .room-header.is-playing .room-title-row h1 { font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
+
+  .play-menu { top: 1px; right: 1px; }
+
+  [data-tools="open"] .room-header.is-playing .room-toolbar {
+    inset: calc(100% + 4px) 0 auto;
+    max-height: calc(100dvh - 72px);
+  }
+
+  .app-shell[data-tools] .game-utility-root {
+    position: absolute;
+    z-index: 51;
+    top: calc(var(--edge-top) + 2px);
+    right: 56px;
+    margin: 0;
+  }
+  [data-tools] .game-utility-nav { gap: 4px; }
+  [data-tools] .game-utility-nav button { width: 44px; height: 44px; background: #0a1a15; }
+
+  [data-tools="open"] .room-header.is-playing .room-title-row { top: calc(100% + 13px); right: 16px; }
+
+  [data-tools] .game-utility-panel {
+    position: fixed;
+    inset: calc(var(--edge-top) + 52px) 6px auto;
+  }
+
+  /* With few opponents on a tall phone, the table keeps the shape of a table. */
+  .board .table-strip .table-rim { align-self: center; height: calc(100% - 14px); max-height: 84cqw; margin-block: 0; }
+
+  .draw-progress {
+    top: -50px;
+    left: 2px;
+    width: calc(100% - 104px);
+  }
+
+  /* The draw progress and its cards reach out of the board, into the header. */
+  .play-layout .board { overflow: visible; }
+  .board:has(.challenge-panel) { grid-template-rows: minmax(0, 1fr) auto; }
+  .contextual-action-rail:has(.challenge-panel) { margin-bottom: 4px; }
+  .board:has(.batch-selector) { grid-template-rows: minmax(0, 1fr) auto; }
+}
+
+@media (max-width: 359px) {
+  .hand-swap-panel > .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) and (orientation: portrait) and (max-height: 700px) {
+  .away-hint > div > :last-child,
+  .color-draw-controls > :first-child > .display { display: none; }
+
+  /* The cards that answer the penalty already glow in the hand. */
+  .challenge-panel .challenge-outcome span { display: none; }
+
+  .hand-panel:has(.batch-selector) > .flex, .batch-heading h3 { display: none; }
+  .batch-selector { gap: 3px; padding: 6px; }
+  .batch-heading p { line-height: 1.2; }
+  .batch-card-list { padding: 18px 6px 6px; }
+  .batch-card-list .card-normal { --card-size: 48px; }
+  .batch-actions { flex-wrap: nowrap; gap: 5px; }
+  .batch-actions .button { flex: none; }
+  .batch-actions .button { padding-inline: 8px; font-size: 12px; }
+
+  @container phone-table (max-height: 225px) {
+    .board:has(.challenge-panel) .opponent-strip { display: none; }
+    .board:has(.challenge-panel) .table-rim { grid-row: 1 / -1; }
+  }
+}
+
+@media (min-width: 530px) and (max-height: 590px) and (orientation: landscape) {
+  .app-shell[data-tools] {
+    --edge-top: max(3px, env(safe-area-inset-top));
+    --panel-width: 43%;
+  }
+
+  /* No header row: the menu starts the column of tools. */
+  .app-shell .room-header.is-playing { display: contents; }
+
+  .room-header.is-playing .room-title-row {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  [data-tools="open"] .room-header.is-playing .room-title-row {
+    z-index: 56;
+    top: calc(var(--edge-top) + 9px);
+    right: calc(var(--edge-right) + 64px);
+  }
+
+  .play-menu { top: var(--edge-top); right: var(--edge-right); z-index: 56; }
+  .play-menu-status { right: 50px; }
+
+  [data-tools="open"] .room-header.is-playing .room-toolbar {
+    z-index: 55;
+    top: var(--edge-top);
+    right: calc(var(--edge-right) + 50px);
+    left: auto;
+    width: min(440px, 100% - 74px);
+    max-height: calc(100dvh - 8px);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .play-layout .game-utility-root { align-items: start; padding-top: 49px; }
+  [data-tools] .game-utility-nav { gap: 5px; }
+  [data-tools] .game-utility-nav button { width: 44px; height: 44px; padding: 0; border-radius: 12px; }
+
+  .app-shell[data-tools] > .deal-board { padding-right: 50px; }
+
+  .draw-progress { width: var(--panel-width); }
+  .board-zone:has(> .draw-progress) .opponent-strip { margin-top: 46px; }
+
+  /* The challenge takes the place of the opponents. The panel names the one that matters. */
+  .board:has(.challenge-panel) > .board-zone:has(> .round-table) { grid-area: 1 / 1; }
+  .board:has(.challenge-panel) > .board-zone:last-child { display: contents; }
+  .board:has(.challenge-panel) .opponent-strip { visibility: hidden; }
+  .board:has(.challenge-panel) .hand-panel { grid-row: 2; }
+  .board:has(.challenge-panel) .own-reaction { grid-area: 2 / 1; }
+  .contextual-action-rail:has(.challenge-panel) {
+    grid-area: 1 / 1;
+    justify-self: start;
+    align-items: center;
+    width: var(--panel-width);
+    min-height: 0;
+    margin: 0;
+    padding: 2px 6px 2px 0;
+  }
+  .contextual-action-rail .challenge-panel {
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+    align-items: stretch;
+    max-height: 100%;
+    min-height: 0;
+  }
+  .challenge-panel .challenge-outcome { min-height: 0; overflow-y: auto; }
+
+  .board.board--color-draw { grid-template-rows: minmax(150px, 1fr) auto; }
+  .board--color-draw .hand-panel .hand-stack { max-height: none; overflow: visible; }
+
+  /* A decision beside the cards replaces the mode and the card count. */
+  .hand-panel.panel:has(> .color-draw-controls),
+  .hand-panel.panel:has(> .away-hint) {
+    display: grid;
+    grid-template-columns: minmax(200px, 34%) minmax(0, 1fr);
+    align-items: center;
+    gap: 6px;
+  }
+  .hand-panel:has(> .color-draw-controls) > .flex,
+  .hand-panel:has(> .away-hint) > .flex:not(.away-hint) { display: none; }
+  .hand-panel.panel:has(.hand-stack) > .away-hint { flex-direction: row; max-width: none; margin: 0; }
+  .away-hint > div > :last-child { display: none; }
+  .color-draw-controls { margin: 0; }
+  .color-draw-controls > :first-child > .display { display: none; }
+
+  /* Two sliders fit side by side. */
+  [data-tools="open"] .room-toolbar > [data-sfx] > [role="dialog"] {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+    padding: 6px 12px;
+  }
+  .room-toolbar [role="dialog"] > .h-px { display: none; }
+
+  /* The cards of a batch take one row, with the buttons beside them. */
+  .hand-panel:has(.batch-selector) > .flex { display: none; }
+  .hand-panel.panel:has(.batch-selector) { display: block; }
+  .batch-selector { grid-template-columns: minmax(0, 1fr) auto; align-items: center; padding: 5px 8px; }
+  .batch-value-list, .batch-card-list { grid-area: 1 / 1 / 3 / 2; }
+  .batch-value-list { grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); }
+  .batch-value-option { min-height: 48px; padding: 3px; }
+  .batch-card-list { padding: 18px 6px 4px; }
+  .batch-card-list .card-normal { --card-size: 44px; }
+  .batch-heading { grid-area: 1 / 2; flex-wrap: nowrap; }
+  .batch-heading h3 { display: none; }
+  .batch-heading p { max-width: 170px; line-height: 1.2; }
+  .batch-actions { grid-area: 2 / 2; flex-wrap: nowrap; gap: 5px; }
+  .batch-actions .button { flex: none; }
+  .batch-actions .button { padding-inline: 8px; font-size: 12px; }
+}
+
+@media (min-width: 530px) and (max-height: 345px) and (orientation: landscape) {
+  .challenge-panel .challenge-copy p:first-of-type { display: none; }
+}
+
+@media (min-width: 530px) and (max-height: 300px) and (orientation: landscape) {
+  .table-strip .opponent-strip { gap: 4px; padding-block: 3px; }
+  .table-strip .opponent-strip .tableseat { height: 40px; }
+  .board-zone:has(> .draw-progress) .opponent-strip { gap: 3px; padding-block: 2px; }
+  .board-zone:has(> .draw-progress) .opponent-strip .tableseat { height: 38px; }
+}
+
+@media (min-width: 530px) and (max-height: 320px) and (orientation: landscape),
+       (min-width: 530px) and (max-width: 760px) and (max-height: 590px) and (orientation: landscape) {
+  .challenge-panel .challenge-outcome span { display: none; }
+}
+
+@media (min-width: 530px) and (max-width: 760px) and (max-height: 590px) and (orientation: landscape) {
+  .challenge-panel .challenge-actions .button { padding-inline: 2px; font-size: 12px; }
+  .color-draw-controls .button { font-size: 12px; }
+  .batch-heading p { max-width: 110px; }
+}
+
+@media (min-width: 530px) and (max-width: 650px) and (max-height: 590px) and (orientation: landscape) {
+  .challenge-panel .challenge-copy p:first-of-type { display: none; }
+  .challenge-panel .challenge-actions { gap: 4px; }
+  .challenge-panel .challenge-actions .button { padding-inline: 0; font-size: 11px; letter-spacing: 0; }
+}

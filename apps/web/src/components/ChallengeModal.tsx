@@ -93,14 +93,14 @@ export function ChallengeModal({
           <DeadlineBar deadline={snapshot.turnDeadline} totalSec={snapshot.settings.turnTimeoutSec} />
 
           <div className={`challenge-actions ${canBatchStack ? "has-batch" : ""}`}>
-            <button className="button secondary !min-h-10 !px-3 text-sm" disabled={actionLocked} onClick={() => send("game.challenge", { accept: false })}>
+            <button className="button secondary" disabled={actionLocked} onClick={() => send("game.challenge", { accept: false })}>
               {t("challenge.accept", { count: stackTotal })}
             </button>
-            <button className="button danger !min-h-10 !px-3 text-sm" disabled={actionLocked} onClick={() => send("game.challenge", { accept: true })}>
+            <button className="button danger" disabled={actionLocked} onClick={() => send("game.challenge", { accept: true })}>
               {t("challenge.challenge")}
             </button>
             {canBatchStack ? (
-              <button className="button !min-h-10 !px-3 text-sm" disabled={actionLocked} onClick={onBatchStack} aria-keyshortcuts="B">
+              <button className="button" disabled={actionLocked} onClick={onBatchStack} aria-keyshortcuts="B">
                 {t(pending.kind === "wild3" ? "challenge.batchStack3" : "challenge.batchStack")}
               </button>
             ) : null}

@@ -63,6 +63,7 @@ import { NewReleaseNotice } from "./NewReleaseNotice";
 import { AudioControls } from "./AudioControls";
 import { preloadTable3d, TableScene } from "./TableScene";
 import { TurnBanner } from "./TurnBanner";
+import { ToolsMenu, type ConnectionStatus } from "./ToolsMenu";
 import { TurnAlertLayer } from "./TurnAlertLayer";
 import { NotifyToggle } from "./NotifyToggle";
 import { UnoButton } from "./UnoButton";
@@ -104,7 +105,6 @@ interface RoomClientProps {
   code: string;
 }
 
-type ConnectionStatus = "idle" | "connecting" | "connected" | "closed";
 
 export function RoomClient({ code }: RoomClientProps) {
   const t = useTranslations();
@@ -135,6 +135,7 @@ export function RoomClient({ code }: RoomClientProps) {
   const [selectedCard, setSelectedCard] = useState<Card | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showCards, setShowCards] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
 
   useEffect(() => {
     const savedName = safeGet("congcard:nickname");
@@ -372,15 +373,19 @@ export function RoomClient({ code }: RoomClientProps) {
 
   const selfPlayer = snapshot?.players.find((player) => player.id === snapshot.self?.id);
 
-  const inFlipGame = snapshot?.settings.modeId === "flip" && snapshot.phase !== "lobby";
+  const inGame = Boolean(snapshot && snapshot.phase !== "lobby");
+  const inFlipGame = inGame && snapshot?.settings.modeId === "flip";
 
   return (
-    <main className={`app-shell py-3 md:py-5 ${inFlipGame ? `flip-${snapshot.flipSide ?? "light"}` : ""}`}>
+    <main
+      className={`app-shell py-3 md:py-5 ${inFlipGame ? `flip-${snapshot?.flipSide ?? "light"}` : ""}`}
+      data-tools={inGame ? (toolsOpen ? "open" : "closed") : undefined}
+    >
       <MusicLayer snapshot={snapshot} />
-      {inFlipGame ? (
+      {inFlipGame && snapshot ? (
         <Suspense fallback={null}><FlipTransitionLayer snapshot={snapshot} /></Suspense>
       ) : null}
-      <header className={`room-header mb-3 ${snapshot && snapshot.phase !== "lobby" ? "is-playing" : ""}`}>
+      <header className={`room-header mb-3 ${inGame ? "is-playing" : ""}`}>
         <div className="room-title-row">
           <img src={asset("/icon.svg")} alt="" className="h-11 w-11" />
           <div className="min-w-0">
@@ -388,7 +393,8 @@ export function RoomClient({ code }: RoomClientProps) {
             <h1 className="display text-2xl font-black leading-tight">{t("room.title", { code })}</h1>
           </div>
         </div>
-        <div className="room-toolbar">
+        {inGame ? <ToolsMenu open={toolsOpen} onOpenChange={setToolsOpen} status={status} /> : null}
+        <div id="room-tools" className="room-toolbar">
           <span
             className={`toolbar-pill ${
               status === "closed" ? "text-red-300" : ""
@@ -410,7 +416,10 @@ export function RoomClient({ code }: RoomClientProps) {
                   : "border-[var(--line)] text-[var(--text)] hover:border-[var(--gold)]"
               }`}
               title={selfPlayer.away ? t("room.return") : t("room.away")}
-              onClick={() => send("room.setAway", { away: !selfPlayer.away })}
+              onClick={() => {
+                send("room.setAway", { away: !selfPlayer.away });
+                setToolsOpen(false);
+              }}
             >
               {selfPlayer.away ? <Play size={16} aria-hidden="true" /> : <Pause size={16} aria-hidden="true" />}
               <span className="tool-caption">{selfPlayer.away ? t("room.return") : t("room.away")}</span>
@@ -422,7 +431,10 @@ export function RoomClient({ code }: RoomClientProps) {
           <button
             type="button"
             className="toolbar-pill text-[var(--text)] transition-colors hover:border-[var(--gold)]"
-            onClick={() => setShowRules(true)}
+            onClick={() => {
+              setShowRules(true);
+              setToolsOpen(false);
+            }}
             title={t("room.rules")}
             aria-keyshortcuts="R"
           >
@@ -433,7 +445,10 @@ export function RoomClient({ code }: RoomClientProps) {
             type="button"
             className="toolbar-pill text-[var(--text)] transition-colors hover:border-[var(--gold)]"
             title={t("room.cards")}
-            onClick={() => setShowCards(true)}
+            onClick={() => {
+              setShowCards(true);
+              setToolsOpen(false);
+            }}
           >
             <GalleryVerticalEnd size={16} aria-hidden="true" />
             <span className="tool-caption">{t("room.cards")}</span>
@@ -1518,7 +1533,7 @@ export function Board({
                           <span className="text-[var(--gold)]">{t(`lobby.${modeTitle[snapshot.settings.modeId]}`)}</span>
                         </>
                       ) : null}
-                      <span className="max-sm:sr-only">{t("board.yourHand")}</span>
+                      <span className="hand-title max-sm:sr-only">{t("board.yourHand")}</span>
                       {me?.team !== undefined ? <TeamBadge team={me.team} /> : null}
                     </span>
                     <span className="text-xs font-bold text-[var(--muted)]">
@@ -1570,12 +1585,12 @@ function AwayHint({ onReturn }: { onReturn: () => void }) {
   const t = useTranslations();
 
   return (
-    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gold)]/45 bg-[var(--gold)]/10 px-3 py-2">
+    <div className="away-hint mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--gold)]/45 bg-[var(--gold)]/10 px-3 py-2">
       <div className="min-w-0">
         <div className="display text-sm font-black text-[var(--gold)]">{t("board.awaySelf")}</div>
         <div className="text-xs text-[var(--muted)]">{t("board.awaySelfHint")}</div>
       </div>
-      <button type="button" className="button !min-h-9 !px-3 text-sm" onClick={onReturn}>
+      <button type="button" className="button" onClick={onReturn}>
         {t("room.return")}
       </button>
     </div>
@@ -1606,14 +1621,14 @@ function ChaosChoicePanel({ snapshot, send }: { snapshot: GameSnapshot; send: (t
   if (pending.phase === "chooseTarget") {
     const targets = snapshot.players.filter((player) => pending.eligibleTargetIds?.includes(player.id));
     return (
-      <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-30 mx-auto max-w-xl rounded-2xl border border-white/15 bg-black/82 p-3 shadow-2xl">
+      <div className="chaos-choice pointer-events-auto absolute inset-x-3 bottom-3 z-30 mx-auto max-w-xl rounded-2xl border border-white/15 bg-black/82 p-3 shadow-2xl">
         <div className="mb-2 text-center text-sm font-black uppercase text-[var(--gold)]">{t("chaos.chooseTarget")}</div>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           {targets.map((player) => (
             <button
               key={player.id}
               type="button"
-              className="button secondary !min-h-10 !px-3 text-sm"
+              className="button secondary"
               onClick={() => send("game.chooseChaosTarget", { targetId: player.id })}
             >
               {player.nickname}
@@ -1627,7 +1642,7 @@ function ChaosChoicePanel({ snapshot, send }: { snapshot: GameSnapshot; send: (t
   if (pending.phase === "chooseCard" && pending.selectableCards?.length) {
     const target = snapshot.players.find((player) => player.id === pending.targetId);
     return (
-      <div className="pointer-events-auto absolute inset-x-3 bottom-3 z-30 mx-auto max-w-3xl rounded-2xl border border-white/15 bg-black/82 p-3 shadow-2xl">
+      <div className="chaos-choice pointer-events-auto absolute inset-x-3 bottom-3 z-30 mx-auto max-w-3xl rounded-2xl border border-white/15 bg-black/82 p-3 shadow-2xl">
         <div className="mb-2 text-center text-sm font-black uppercase text-[var(--gold)]">
           {t("chaos.chooseCard", { name: target?.nickname ?? "" })}
         </div>
@@ -1726,15 +1741,15 @@ function ColorDrawControls({ snapshot, send }: { snapshot: GameSnapshot; send: (
       <div className="flex flex-wrap justify-end gap-2">
         {pending.mode === "choice" ? (
           <>
-            <button type="button" className="button secondary !min-h-9 !px-3 text-sm" disabled={busy} onClick={() => send("game.chooseColorDraw", { mode: "manual" })}>
+            <button type="button" className="button secondary" disabled={busy} onClick={() => send("game.chooseColorDraw", { mode: "manual" })}>
               {t("board.manualDraw")}
             </button>
-            <button type="button" className="button !min-h-9 !px-3 text-sm" disabled={busy} onClick={() => send("game.chooseColorDraw", { mode: "auto" })}>
+            <button type="button" className="button" disabled={busy} onClick={() => send("game.chooseColorDraw", { mode: "auto" })}>
               {t("board.autoDrawColor")}
             </button>
           </>
         ) : pending.mode === "manual" ? (
-          <button type="button" className="button !min-h-9 !px-3 text-sm" disabled={busy} aria-keyshortcuts="D" onClick={() => send("game.drawColorCard")}>
+          <button type="button" className="button" disabled={busy} aria-keyshortcuts="D" onClick={() => send("game.drawColorCard")}>
             {busy ? t("board.revealingCard") : t("board.drawNextCard")}
           </button>
         ) : (
@@ -1874,7 +1889,7 @@ function GameUtilityDock({
           <button
             ref={reactionTrigger}
             type="button"
-            className={reactionsOpen ? "is-active" : ""}
+            className={`quick-tool${reactionsOpen ? " is-active" : ""}`}
             onClick={() => onSelect("reactions")}
             title={t("reactions.title")}
             aria-expanded={reactionsOpen}

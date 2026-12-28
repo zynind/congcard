@@ -133,12 +133,12 @@ export function BatchSelector({ snapshot, actionLocked, shortcutCommand, onSelec
             animate={{ opacity: 1, y: 0 }}
             aria-label={t("batch.title")}
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="batch-heading flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="display font-black">{t("batch.title")}</h3>
                 <p className="text-xs text-[var(--muted)]">{value === null ? t("batch.chooseValue") : t("batch.chooseOrder")}</p>
               </div>
-              <button type="button" className="button secondary !min-h-8 !px-3 text-xs" onClick={close} aria-keyshortcuts="Escape">
+              <button type="button" className="button secondary text-xs" onClick={close} aria-keyshortcuts="Escape">
                 {t("common.cancel")}
               </button>
             </div>
@@ -174,19 +174,19 @@ export function BatchSelector({ snapshot, actionLocked, shortcutCommand, onSelec
                     );
                   })}
                 </div>
-                <div className="flex flex-wrap justify-center gap-2" data-testid="batch-actions">
-                  <button type="button" className="button secondary !min-h-9 !px-4 text-sm" onClick={() => chooseGroup(value)}>
+                <div className="batch-actions flex flex-wrap justify-center gap-2" data-testid="batch-actions">
+                  <button type="button" className="button secondary" onClick={() => chooseGroup(value)}>
                     {t("batch.clear")}
                   </button>
                   <button
                     type="button"
-                    className="button secondary !min-h-9 !px-4 text-sm"
+                    className="button secondary"
                     disabled={allCardIds.length < 2}
                     onClick={() => setSelectedIds(allCardIds)}
                   >
                     {t("batch.all")}
                   </button>
-                  <button type="button" className="button !min-h-9 !px-4 text-sm" disabled={selectedCards.length < 2} onClick={confirm}>
+                  <button type="button" className="button" disabled={selectedCards.length < 2} onClick={confirm}>
                     {t("batch.play", { count: selectedCards.length })}
                   </button>
                 </div>

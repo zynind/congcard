@@ -81,9 +81,16 @@ test("lobby settings, teams and reactions work by hand", async ({ browser, reque
       expect(overflow).toBeLessThanOrEqual(1);
       await seat.page.screenshot({ path: info.outputPath(`board-${seat.name}.png`) });
     }
-    await expectTouchable(phone, ".game-utility-nav button");
-
+    // A phone keeps reactions at hand and the other tools behind one button.
+    const menu = phone.getByRole("button", { name: "Menu", exact: true });
     const trigger = phone.locator(".game-utility-nav button").last();
+    const hiddenTools = [phone.locator(".room-toolbar"), phone.locator(".game-utility-nav button").first()];
+    for (const tool of hiddenTools) await expect(tool).toBeHidden();
+    await expect(trigger).toBeVisible();
+    await menu.tap();
+    for (const tool of hiddenTools) await expect(tool).toBeVisible();
+    await expectTouchable(phone, ".game-utility-nav button");
+    await phone.screenshot({ path: info.outputPath("menu-phone.png") });
     await trigger.click();
     await expectTouchable(phone, ".reaction-list button");
     await phone.getByRole("button", { name: "Nice play" }).click();
@@ -98,18 +105,20 @@ test("lobby settings, teams and reactions work by hand", async ({ browser, reque
     await expect(phone.locator(".reaction-list")).toBeHidden();
     await expect(trigger).toBeFocused();
 
+    await menu.tap();
     const covered = await phone.evaluate(() => {
-      const nav = [...document.querySelectorAll(".game-utility-nav button")].map((el) => el.getBoundingClientRect());
-      return [...document.querySelectorAll(".room-toolbar .toolbar-pill")].filter((el) => {
-        const a = el.getBoundingClientRect();
-        return nav.some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom);
-      }).length;
+      const boxes = (selector: string) => [...document.querySelectorAll(selector)].map((el) => el.getBoundingClientRect());
+      const nav = [...boxes(".game-utility-nav button"), ...boxes(".play-menu-toggle")];
+      return [...boxes(".room-toolbar .toolbar-pill"), ...boxes(".room-title-row h1")].filter((a) =>
+        nav.some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+      ).length;
     });
     expect(covered).toBe(0);
-    const gap = await phone.evaluate(
-      () => document.querySelector(".game-utility-nav")!.getBoundingClientRect().top - document.querySelector(".room-header")!.getBoundingClientRect().bottom
-    );
-    expect(gap).toBeGreaterThanOrEqual(0);
+    // Opening a table tool puts the menu away, since its panel needs the same place.
+    await phone.locator(".game-utility-nav button").first().tap();
+    await expect(phone.locator(".game-utility-panel")).toBeVisible();
+    for (const tool of hiddenTools) await expect(tool).toBeHidden();
+    await phone.locator(".game-utility-panel").getByRole("button", { name: "Close" }).tap();
 
     // The landscape phone and the tablet share the desktop page instead of opening two more.
     for (const [name, viewport] of [["landscape", { width: 844, height: 390 }], ["tablet", { width: 768, height: 1024 }]] as const) {

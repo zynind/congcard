@@ -49,10 +49,6 @@
   .room-header .language-choice button { min-height: 42px; }
   .app-shell .room-toolbar > button, .app-shell .room-toolbar > [data-sfx] { flex: 1; }
   .app-shell .room-toolbar > [data-sfx] > button { width: 100%; }
-
-  .opponent-strip.is-scrollable .tableseat:is(.offline, .away) :is(.seat-score, .seat-result) {
-    display: none;
-  }
 }
 
 @media (max-width: 640px) and (orientation: portrait) and (max-height: 700px) {

@@ -83,7 +83,6 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
   // felt give up height here (matched by .board--color-draw) instead of pushing
   // the page into a scrollbar while you draw.
   const selfColorDraw = isSelfColorHunt(snapshot);
-  const mobileTableMinH = selfColorDraw ? "min-h-[min(220px,30dvh)]" : "min-h-[min(300px,40dvh)]";
   const tableMinH = selfColorDraw
     ? "min-h-[min(280px,34dvh)]"
     : "min-h-[min(420px,46dvh)] md:min-h-[min(460px,50dvh)]";
@@ -157,14 +156,20 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
         : t("board.takeStack", { count: stackToTake.totalDraw })
       : t("board.draw");
   const nukeRemaining = useSecondsLeft(nukeCountdown?.countdownEndsAt);
+  const countdown = nukeRemaining !== null
+    ? <NukeCountdownChip remaining={nukeRemaining} label={t("events.nukeCountdown")} />
+    : null;
 
   const centerPile = (
     <div ref={anchorRef("piles")} className="table-center grid justify-items-center">
-      <TurnChip player={activePlayer} isMyTurn={isMyTurn && focusIsSelf} deadline={snapshot.turnDeadline} />
-      {snapshot.pendingStack ? <StackPenaltyChip stack={snapshot.pendingStack} /> : null}
+      <div className="table-status">
+        <TurnChip player={activePlayer} isMyTurn={isMyTurn && focusIsSelf} deadline={snapshot.turnDeadline} />
+        {snapshot.pendingStack ? <StackPenaltyChip stack={snapshot.pendingStack} /> : null}
+        {useStrip ? countdown : null}
+      </div>
 
       <div className="pile-row">
-        {nukeRemaining !== null ? <NukeCountdownChip remaining={nukeRemaining} label={t("events.nukeCountdown")} /> : null}
+        {!useStrip ? countdown : null}
         <motion.button
           ref={anchorRef("draw")}
           className="pile-slot draw-stack"
@@ -239,7 +244,7 @@ export function RoundTable({ snapshot, isMyTurn, canDraw, onDraw }: RoundTablePr
     const opponents = ordered.filter((p) => p.id !== snapshot.self?.id);
 
     return (
-      <div data-table3d={table3d} className={`round-table table-strip relative grid h-full ${mobileTableMinH} w-full max-w-full min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-2 overflow-hidden px-1 pb-1 pt-2`}>
+      <div data-table3d={table3d} className="round-table table-strip relative grid h-full min-h-0 w-full min-w-0 grid-rows-[auto_minmax(0,1fr)] gap-2 overflow-hidden px-1 pb-1 pt-2">
         <div
           ref={stripRef}
           className={`opponent-strip ${opponents.length > 3 ? "is-scrollable" : "is-centered"}`}
@@ -476,16 +481,19 @@ function TurnChip({ player, isMyTurn, deadline }: { player?: PublicPlayer; isMyT
 }
 
 function DirectionRing({ direction, compact = false }: { direction: 1 | -1; compact?: boolean }) {
-  // Compensate for the flattened ellipse so the chevrons stay legible.
-  const tilt = compact ? 15 : 26;
-  const scale = compact ? "0.68 2.5" : "0.72 1.5";
+  // Keep the full orbit inside the inset of the 3D rim, even mid-reversal.
+  // On phones move the arrows farther out along the ellipse to clear the piles.
+  const x = compact ? 59 : 51;
+  const y = compact ? 40 : 49;
+  const tilt = compact ? 28 : 26;
+  const scale = compact ? "0.82 1.5" : "0.72 1.5";
   const [shown, setShown] = useState({ direction, turns: 0 });
   if (shown.direction !== direction) {
     setShown({ direction, turns: shown.turns + 1 });
   }
 
   return (
-    <svg className="direction-ring absolute inset-0 h-full w-full" viewBox="0 0 200 124" preserveAspectRatio="none" aria-hidden="true">
+    <svg className="direction-ring absolute inset-0 h-full w-full" viewBox={compact ? "36 14 128 96" : "0 0 200 124"} preserveAspectRatio="none" aria-hidden="true">
       <g transform="translate(100,62) scale(0.76,0.48)">
         <g
           key={shown.turns}
@@ -501,7 +509,7 @@ function DirectionRing({ direction, compact = false }: { direction: 1 | -1; comp
             strokeLinecap="round"
             vectorEffect="non-scaling-stroke"
           />
-          {[[51, -49, tilt], [51, 49, 180 - tilt], [-51, 49, 180 + tilt], [-51, -49, -tilt]].map(([x, y, angle]) => (
+          {[[x, -y, tilt], [x, y, 180 - tilt], [-x, y, 180 + tilt], [-x, -y, -tilt]].map(([x, y, angle]) => (
             <path
               key={angle}
               d="M -4.5 -3 L -1 0 L -4.5 3 M 1 -3 L 4.5 0 L 1 3"

@@ -58,7 +58,7 @@ export function NotifyToggle() {
       title={label}
     >
       {enabled ? <Bell size={17} aria-hidden="true" /> : <BellOff size={17} aria-hidden="true" />}
-      <span className="sr-only">{label}</span>
+      <span className="notify-caption sr-only">{label}</span>
     </button>
   );
 }

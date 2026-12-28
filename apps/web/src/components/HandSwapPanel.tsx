@@ -57,7 +57,7 @@ export function HandSwapPanel({ snapshot, send }: HandSwapPanelProps) {
           <button
             key={player.id}
             type="button"
-            className="button secondary !min-h-[52px] !justify-start !px-3 text-left text-sm"
+            className="button secondary hand-swap-target"
             disabled={Boolean(snapshot.pauseReason)}
             onClick={() => send("game.chooseSwapTarget", { targetId: player.id })}
           >

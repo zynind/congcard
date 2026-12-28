@@ -1065,6 +1065,13 @@ body.flip-dark {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+:is(.challenge-actions, .color-draw-controls, .away-hint, .batch-heading, .batch-actions, .chaos-choice) .button {
+  min-height: 40px;
+  padding: 4px 12px;
+  font-size: 14px;
+  line-height: 1.15;
+}
+
 .deal-board {
   display: grid;
   min-height: calc(100dvh - 104px);
@@ -1247,6 +1254,8 @@ body.flip-dark .deal-table {
   color: inherit;
 }
 
+.deal-hand-cards > span + span { margin-left: -34px; }
+
 .deal-hand-cards {
   display: flex;
   min-width: 0;
@@ -1397,69 +1406,134 @@ body.flip-dark .deal-table {
   .challenge-actions.has-batch > :last-child {
     grid-column: 1 / -1;
   }
+}
+
+@media (max-width: 640px), (max-height: 590px) {
+  .app-shell:has(> .deal-board) {
+    display: flex;
+    flex-direction: column;
+    min-height: 100dvh;
+    padding-block: max(4px, env(safe-area-inset-top)) max(5px, env(safe-area-inset-bottom));
+  }
 
   .deal-board {
-    min-height: calc(100dvh - 154px);
+    flex: 1;
+    min-height: 0;
+    gap: 6px;
+    overflow: visible;
   }
 
   .deal-table {
-    min-height: 430px;
-    gap: 8px;
-    padding: 12px 8px;
+    min-height: 0;
+    grid-template-rows: auto auto minmax(76px, 1fr) auto;
+    padding: 8px;
+    gap: 6px;
   }
 
-  .deal-heading {
-    align-items: start;
-  }
+  .deal-heading { gap: 6px; }
+  .deal-heading h2 { font-size: clamp(16px, 4.6vw, 20px); line-height: 1.15; }
+  .deal-progress { flex: none; font-size: 12px; }
+  .deal-progress span { font-size: 11px; }
 
-  .deal-heading h2 {
-    font-size: 20px;
-  }
-
+  /* Each target owns its count. The seat's normal score and fan would repeat it. */
   .deal-player-grid {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-    overflow-x: auto;
-    padding: 8px 4px 12px;
+    align-content: center;
+    gap: 8px 5px;
+    padding-top: 7px;
   }
 
-  .deal-target {
-    flex: 0 0 auto;
-    transform: scale(0.9);
+  .deal-player-grid > div {
+    width: calc((100% - 5px) / 2);
+    max-width: 194px;
   }
 
-  .deal-center {
-    min-height: 126px;
-    gap: 18px;
+  .deal-target { width: 100%; padding: 0; }
+  .deal-target .tableseat {
+    display: grid;
+    grid-template-columns: 30px minmax(0, 1fr);
+    grid-template-rows: 1fr 1fr;
+    align-items: center;
+    gap: 0 4px;
+    width: 100%;
+    height: clamp(44px, 6.8dvh, 56px);
+    padding: 3px;
+    border-radius: 10px;
   }
 
-  .deal-deck,
-  .deal-opening-slot {
-    min-height: 118px;
-    min-width: 82px;
-    transform: scale(0.86);
+  .deal-target .seat-avatar {
+    grid-row: span 2;
+    height: 30px;
+    transform: scale(.53);
+    transform-origin: left top;
   }
 
-  .deal-controls .button {
-    min-height: 42px;
-    padding-inline: 16px;
+  .deal-target .seat-name {
+    margin: 0;
+    max-width: 100%;
+    font-size: 13px;
+    text-align: left;
+  }
+  .deal-target .seat-score { display: none; }
+  .deal-target .deal-badge.count {
+    inset: auto auto 4px 36px;
+    padding: 2px 4px;
+  }
+  .deal-target .deal-badge.dealer {
+    inset: -7px 3px auto auto;
+    transform: none;
+    font-size: 9px;
+    padding: 1px 4px;
   }
 
+  .deal-center { min-height: 0; gap: 24px; }
+  .deal-center .card-normal { --card-size: clamp(44px, 9dvh, 78px); }
+  .deal-deck, .deal-opening-slot {
+    min-height: 0;
+    min-width: 0;
+    width: clamp(44px, 9dvh, 78px);
+    aspect-ratio: 5 / 7;
+    border-radius: 7px;
+  }
+  .deal-deck > span { font-size: 10px; padding: 2px 5px; }
+  .deal-controls { min-height: 44px; gap: 6px; }
+  .deal-controls .button { min-height: 44px; font-size: 13px; padding: 5px 10px; }
   .deal-hand {
-    min-height: 120px;
-    grid-template-columns: 1fr auto;
-    padding: 10px 12px;
+    min-height: 52px;
+    gap: 6px;
+    padding: 4px 10px;
   }
+  .deal-hand > :first-child { font-size: 10px; letter-spacing: .04em; }
+  .deal-hand-cards .card-small { --card-size: 34px; }
+  .deal-hand-cards > span + span { margin-left: -28px; }
+  .deal-board .flight-card-shell { width: 28px; }
+  .deal-board .flight-card-shell > .card-face { --card-width: 100%; }
+}
 
-  .deal-hand > :first-child {
-    grid-column: 1 / -1;
-  }
+@media (max-width: 640px) and (max-height: 699px), (max-height: 590px) {
+  .deal-player-grid > div { width: calc((100% - 10px) / 3); }
+  .deal-target .tableseat { height: 44px; }
+  .deal-target .seat-name { font-size: 10px; }
+  .deal-target .seat-name > .tabular-nums { display: none; }
+  .deal-player-grid { row-gap: 6px; }
+  .deal-table { padding: 5px; gap: 4px; }
+  .deal-center .card-normal { --card-size: 44px; }
+  .deal-deck, .deal-opening-slot { width: 44px; }
+  .deal-controls p { font-size: 12px; line-height: 1.25; }
+}
 
-  .deal-hand-cards {
-    justify-content: start;
-    transform: scale(0.82);
-    transform-origin: left center;
+@media (min-width: 530px) and (max-height: 590px) and (orientation: landscape) {
+  .deal-board { gap: 4px; }
+  .deal-table {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    grid-template-rows: auto minmax(76px, 1fr) auto;
+    column-gap: 10px;
   }
+  .deal-player-grid { grid-area: 1 / 1 / -1 / 2; }
+  .deal-heading h2 { font-size: 16px; }
+  .deal-controls .button { font-size: 12px; padding-inline: 6px; }
+  .deal-hand { min-height: 44px; padding-block: 1px; }
+  .deal-hand-cards .card-small { --card-size: 29px; }
+  .deal-hand-cards > span + span { margin-left: -23px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

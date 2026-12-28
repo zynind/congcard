@@ -22,7 +22,7 @@
 
 Ketuk ikon kisi di samping lima pilihan avatar untuk membuka [galeri 30 avatar](docs/galeri-avatar.jpg). Saat halaman dimuat ulang, avatar pilihan Anda muncul di urutan pertama. Urutan avatar lain diacak.
 
-Di [ponsel](docs/meja-ponsel.jpg), daftar lawan bergulir mengikuti giliran tanpa menggeser kartu Anda. Di [lobi tablet dalam orientasi potret](docs/lobi-tablet.jpg), daftar pemain dan pengaturan ruangan dapat digulir secara terpisah. Dalam [orientasi lanskap](docs/meja-tablet.jpg), papan skor tampil di samping meja.
+Di [ponsel](docs/meja-ponsel.jpg), layar dipakai untuk meja, lawan, dan kartu. Tombol menu (≡) membuka jeda, audio, bahasa, aturan, daftar kartu, log, papan skor, dan tombol keluar, sedangkan reaksi selalu tersedia. Daftar lawan bergulir mengikuti giliran tanpa menggeser kartu Anda. Di [lobi tablet dalam orientasi potret](docs/lobi-tablet.jpg), daftar pemain dan pengaturan ruangan dapat digulir secara terpisah. Dalam [orientasi lanskap](docs/meja-tablet.jpg), papan skor tampil di samping meja.
 
 ## Pilih mode permainan
 
@@ -43,7 +43,7 @@ Meja 3D menggunakan Three.js, material PBR, dan pencahayaan HDRI. Sorotan pada l
 
 Di layar lebar, [panel di samping meja](docs/meja-penonton.jpg) menampilkan skor dan kartu yang sedang diambil. Dalam Last Stand, panel mengurutkan pemain yang sudah selesai berdasarkan peringkat dan menampilkan jumlah kartu pemain yang masih bermain.
 
-Pada [layar hasil ronde](docs/hasil-ronde.jpg), pemain dapat mengobrol sambil melihat peringkat. Di ponsel, tombol piala membuka papan skor selama permainan.
+Pada [layar hasil ronde](docs/hasil-ronde.jpg), pemain dapat mengobrol sambil melihat peringkat. Di ponsel, tombol piala di dalam menu (≡) membuka papan skor selama permainan.
 
 ## Jalankan di komputer Anda
 

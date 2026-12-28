@@ -14,7 +14,7 @@ export default defineConfig({
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
     // Safari shows the timed One and Catch buttons, and starts and restores pages, through a different engine.
-    { name: "webkit", testMatch: /(one-window|language-and-reload|touch-layout)\.spec\.ts/, use: { ...devices["Desktop Safari"] } }
+    { name: "webkit", testMatch: /(one-window|language-and-reload|touch-layout|phone-play)\.spec\.ts/, use: { ...devices["Desktop Safari"] } }
   ],
   webServer: [
     {

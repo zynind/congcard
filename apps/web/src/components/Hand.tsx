@@ -70,7 +70,8 @@ export function Hand({
     // The CSS width changes with height as well as width, especially on rotation.
     const face = element.querySelector<HTMLElement>(".card-face");
     const update = () => {
-      setFaceWidth(face?.offsetWidth ?? 0);
+      // A rounded offsetWidth accumulates half a pixel of error for every card.
+      setFaceWidth(face ? parseFloat(window.getComputedStyle(face).width) || 0 : 0);
       const styles = window.getComputedStyle(element);
       const padding = (parseFloat(styles.paddingLeft) || 0) + (parseFloat(styles.paddingRight) || 0);
       setStackWidth(element.clientWidth - padding);
@@ -83,7 +84,7 @@ export function Hand({
   }, [grouped, batchActive, hand[0]?.id]);
 
   useEffect(() => {
-    const query = window.matchMedia("(max-width: 760px)");
+    const query = window.matchMedia("(max-width: 760px), (max-height: 590px)");
     const update = () => setIsNarrow(query.matches);
     update();
     query.addEventListener("change", update);
@@ -103,7 +104,7 @@ export function Hand({
         <motion.div
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex items-center justify-center gap-3 text-sm font-bold"
+          className="drawn-actions flex items-center justify-center gap-3 text-sm font-bold"
         >
           <span className="rounded-full bg-black/40 px-3 py-1.5">{t("board.drawnBadge", { count: drawnCount })} ✨</span>
           <button className="button secondary !min-h-9 !px-4 text-sm" disabled={actionLocked} onClick={onPassDrawn} aria-keyshortcuts="P">
@@ -221,8 +222,9 @@ function FanHand({
   const rowCount = Math.min(4, Math.max(rowCountBySize, Math.ceil(count / maxPerRow)));
   const rows = useMemo(() => chunkCards(hand, rowCount), [hand, rowCount]);
   const longestRow = rows.reduce((max, row) => Math.max(max, row.length), 1);
-  const step =
-    longestRow > 1 ? Math.min(cardWidth - MIN_OVERLAP, (usableWidth - cardWidth) / (longestRow - 1)) : 0;
+  // A landscape phone often has enough space for a full finger-width per card.
+  const preferredStep = isNarrow ? Math.max(44, cardWidth - MIN_OVERLAP) : cardWidth - MIN_OVERLAP;
+  const step = longestRow > 1 ? Math.min(preferredStep, (usableWidth - cardWidth) / (longestRow - 1)) : 0;
   const overlap = longestRow > 1 ? Math.max(0, cardWidth - step) : 0;
   const ruleCache = getRuleCache(snapshot);
   const hasActiveTurn = Boolean(snapshot.currentPlayerId);
@@ -231,8 +233,8 @@ function FanHand({
     <div ref={stackRef} className="hand-stack pb-2 pt-5">
       {rows.map((row, rowIndex) => {
         const center = (row.length - 1) / 2;
-        const spreadDeg = row.length > 1 ? Math.min(4, 26 / row.length) : 0;
-        const arcPx = row.length > 1 ? Math.min(3, 20 / row.length) : 0;
+        const spreadDeg = row.length > 1 ? Math.min(4, (isNarrow ? 16 : 26) / row.length) : 0;
+        const arcPx = row.length > 1 ? Math.min(3, (isNarrow ? 10 : 20) / row.length) : 0;
 
         return (
           <div key={rowIndex} ref={slideRef} className="hand-row">
@@ -240,7 +242,8 @@ function FanHand({
               {row.map((card, index) => {
                 const playable = !actionLocked && canPlayOwnedWithCache(ruleCache, card);
                 const isDrawn = card.id === drawnId;
-                const layer = rowIndex * 100 + index + (playable ? 1000 : 0) + (isDrawn ? 1000 : 0);
+                // In a tight fan, lifting a playable card above its neighbours hides their indices.
+                const layer = rowIndex * 100 + index + (playable && !isNarrow ? 1000 : 0) + (isDrawn ? 1000 : 0);
 
                 return (
                   <FanCard

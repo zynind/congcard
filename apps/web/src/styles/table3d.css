@@ -331,150 +331,200 @@
   }
 }
 
+.table-status {
+  display: contents;
+}
+
+.table-strip {
+  container: phone-table / size;
+}
+
 .table-strip .table-rim {
   border-radius: 26% / 42%;
-  margin-block: 9px 16px;
+  margin-block: 4px 12px;
 }
 
 .table-strip .table-felt {
   border-radius: 25% / 41%;
-  padding-block: 17px;
+  container-type: size;
+  padding: 5px;
 }
 
-.table-strip .direction-ring {
-  width: 185%;
-  max-width: none;
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
-  height: 94%;
-  top: 3%;
-  bottom: auto;
-}
-
+/* Measure the playable area after the browser bars, opponents and hand take their space. */
 .table-strip .table-center {
-  --face-width: clamp(54px, 8.5dvh, 80px);
+  --face-width: clamp(44px, min(21cqw, (100cqh - 98px) / 1.4), 94px);
+  --pile-distance: max(98px, var(--face-width) * 1.5);
+  gap: clamp(10px, 4cqh, 16px);
 }
 
-.table-strip .tableseat {
-  border-radius: 18px;
-  width: clamp(85px, 26vw, 105px);
+.table-strip .pile-row { gap: calc(var(--pile-distance) - var(--face-width)); }
+.table-strip .pile-slot { row-gap: clamp(8px, 4cqh, 14px); }
+/* The two labels share the distance between the piles. The longer color name gets more of it, up to the arrows. */
+.table-strip .draw-label { max-width: calc(var(--pile-distance) * .85 - 4px); }
+.table-strip .color-label { max-width: min(var(--pile-distance) * 1.15, 70cqw - 20px - var(--pile-distance)); }
+.table-strip :is(.color-label, .draw-label) {
+  padding-inline: 6px;
+  gap: 3px;
+  font-size: clamp(10px, 3.1cqw, 12px);
 }
 
-@media (min-width: 530px) and (max-height: 590px) {
-  .app-shell:has(.board) {
-    padding-block: 4px;
+.table-strip .table-status {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 86cqw;
+}
+
+.table-status .turn-chip { min-width: 0; }
+.table-status .turn-chip > :not(.display) { flex-shrink: 0; }
+.table-strip .stack-penalty {
+  flex: none;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+
+.table-strip .nuke-countdown-chip {
+  flex-basis: 36px;
+  width: 36px;
+}
+.table-strip .nuke-countdown-chip span { font-size: 16px; }
+
+@container (max-height: 210px) or (max-width: 340px) {
+  .table-strip .turn-chip { gap: 4px; padding: 3px 6px; }
+  .table-strip .turn-chip .display { font-size: 12px; }
+  .table-strip .stack-penalty { font-size: 11px; line-height: 1.2; }
+}
+
+@container (max-height: 170px) {
+  .table-strip .table-center {
+    --face-width: clamp(44px, (100cqh - 78px) / 1.4, 64px);
+    --pile-distance: max(96px, var(--face-width) * 1.6);
+    gap: 9px;
   }
 
-  .room-header.is-playing {
-    display: flex;
-    justify-content: space-between;
-    flex-wrap: wrap;
-    padding-block: 4px;
-  }
-
-  .room-header.is-playing .room-toolbar {
-    display: flex;
-    width: auto;
-    font-size: 12px;
-    gap: 5px;
-  }
-
-  .room-header.is-playing .room-toolbar > * {
-    width: auto;
-  }
-
-  .board {
-    min-height: calc(100dvh - 60px);
-    grid-template-rows: minmax(192px, 1fr) auto;
-    gap: 4px;
-  }
-
-  .table-strip .table-rim {
-    max-width: min(100%, 111dvh);
-  }
-
-  .table-strip .direction-ring {
-    width: 145%;
-  }
-
-  .table-strip .color-label, .table-strip .draw-label {
-    padding-inline: 4px;
-    max-width: calc(var(--face-width) * 1.62);
+  .table-strip .turn-chip { padding-block: 1px; }
+  .table-strip .draw-total { font-size: 10px; line-height: 1.2; }
+  .table-strip :is(.color-label, .draw-label) {
+    min-height: 18px;
+    padding: 2px 4px;
     font-size: 10px;
-    gap: 2px;
+  }
+  .table-strip .nuke-countdown-chip { flex-basis: 28px; width: 28px; }
+  .table-strip .nuke-countdown-chip span { font-size: 13px; }
+  .table-strip .nuke-countdown-chip small { font-size: 6px; }
+}
+
+@media (min-width: 530px) and (max-height: 590px) and (orientation: landscape) {
+  .app-shell:has(> .play-layout, > .deal-board) {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding: max(3px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
+             max(4px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
   }
 
-  .table-strip .pile-row {
-    gap: calc(var(--face-width) * 0.65);
+  /* Give the utility buttons their own column, including alongside the hand. */
+  .app-shell > .play-layout {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 44px;
+    grid-template-rows: minmax(0, 1fr);
+    gap: 6px;
   }
 
-  .hand-panel > .flex {
-    padding-right: 52px;
+  .play-layout .game-utility-root {
+    grid-area: 1 / 2;
+    position: relative;
+    inset: auto;
+    transform: none;
+    margin: 0;
+    display: grid;
+    align-items: center;
+  }
+
+  .game-utility-nav { grid-auto-flow: row; }
+  .play-layout .game-utility-nav button > span { display: none; }
+  .play-layout .game-utility-panel {
+    inset: 0 50px auto auto;
+    width: min(340px, 72vw);
+    max-height: 100%;
+  }
+
+  .play-layout .board {
+    grid-area: 1 / 1;
+    min-height: 0;
+    grid-template-rows: minmax(150px, 1fr) auto;
+    gap: 3px;
   }
 
   .table-strip {
-    grid-template-columns: minmax(190px, 34%) 1fr;
+    grid-template-columns: 43% minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
-    padding: 0 58px 0 0;
+    padding: 0;
+    gap: 4px;
   }
 
   .table-strip .opponent-strip {
-    contain: size;
     display: grid;
-    grid-template-columns: repeat(auto-fit, 85px);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     align-content: safe center;
-    justify-content: center;
-    align-items: center;
     padding: 4px;
-    gap: 6px;
-    overflow-y: auto;
+    gap: 5px;
+    overflow: hidden auto;
     mask-image: none;
+    scroll-padding: 4px;
+    scroll-snap-type: y proximity;
   }
 
-  .table-strip .tableseat {
-    width: 85px;
-    padding: 1px;
-  }
-
-  .table-strip .seat-score .opposite-mini-fan {
-    display: none;
-  }
-
-  .table-strip .seat-avatar {
-    height: 40px;
-    transform: scale(.7);
-    transform-origin: top center;
-  }
-
-  .table-strip .table-felt {
-    padding: 4px;
-  }
-
+  .table-strip .opponent-strip.is-centered { grid-template-columns: minmax(0, 150px); }
   .table-strip .table-rim {
-    padding: 8px;
-    margin-block: 6px 13px;
+    max-width: 116dvh;
+    margin-block: 2px 10px;
+    padding: 6px;
   }
 
-  .table-strip .table-center {
-    --face-width: clamp(48px, 12.5dvh, 62px);
-  }
+  .hand-panel.panel { padding: 3px 5px; }
+  .hand-panel .hand-stack { padding-block: 8px; }
+  .hand-panel .hand-row .card-face.playable { transform: translateY(-5px); }
+  .hand-panel .hand-row .card-normal { --card-size: clamp(44px, 17dvh, 76px); }
+  .hand-panel > .flex { padding-inline: 4px; }
+  .hand-panel > .flex img { width: 18px; height: 18px; }
+  .hand-panel .hand-title { display: none; }
 
-  .table-strip .turn-chip {
-    padding-block: 2px;
+  /* Keep one row for large hands too. The group rail and its cards scroll independently. */
+  .hand-panel .hand-group-mode {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 45%);
+    align-items: center;
   }
+  .hand-group-mode:not(:has(.open)) .hand-group-rail { grid-column: 1 / -1; }
+  .hand-panel .hand-group-expanded { padding: 1px 4px; gap: 4px; }
+  .hand-panel .hand-group-expanded-cards { padding-block: 9px 4px; }
+  .hand-panel .hand-group-expanded-cards .card-normal { --card-size: 44px; }
+  .hand-panel .hand-group-pile { padding-inline: 6px; min-width: 52px; justify-content: center; }
+  .hand-panel .hand-group-card .card-face.playable { transform: translateY(-5px); }
+  .hand-panel .hand-group-meta > span:nth-child(2) { display: none; }
+  .hand-panel .hand-group-meta > span:first-child { font-size: 12px; }
 
-  .hand-panel.panel {
-    padding: 5px;
+  .hand-panel > .grid:has(.batch-button, .drawn-actions) {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
   }
+  .hand-panel .drawn-actions { flex-direction: column; gap: 2px; }
+}
 
-  .hand-panel .hand-stack {
-    padding-block: 9px 8px;
+@media (min-width: 530px) and (max-height: 380px) {
+  .hand-panel.panel:has(.hand-stack) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
   }
-
-  .hand-row .card-normal {
-    --card-size: clamp(50px, 13dvh, 64px);
-  }
+  .hand-panel > .flex { flex-direction: column; gap: 3px; margin-bottom: 0; }
+  .hand-panel:has(.hand-group-mode) > .flex { display: none; }
+  .hand-panel:has(.hand-stack) > .flex { max-width: 104px; }
+  .hand-panel:has(.drawn-actions, .batch-button) > .flex { display: none; }
+  .hand-panel.panel:has(.drawn-actions, .batch-button) { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (min-width: 641px) and (max-width: 1170px) and (min-height: 591px) {
@@ -505,113 +555,6 @@
   }
 }
 
-@media (min-width: 530px) and (max-width: 760px) and (max-height: 590px) {
-  .room-header.is-playing {
-    gap: 4px;
-    margin-bottom: 4px;
-    padding: 3px;
-  }
-
-  .room-header.is-playing .room-title-row img,
-  .room-header.is-playing .room-title-row p {
-    display: none;
-  }
-
-  .room-header.is-playing .room-title-row h1 {
-    font-size: 13px;
-  }
-
-  .room-header.is-playing .room-toolbar {
-    font-size: 11px;
-    gap: 3px;
-  }
-
-  .room-header.is-playing .toolbar-pill {
-    min-height: 30px;
-    padding: 4px 6px;
-  }
-
-  .room-header.is-playing .room-toolbar > [role="group"] button {
-    padding-inline: 6px;
-  }
-
-  .game-utility-root {
-    position: fixed;
-    left: auto;
-    right: 6px;
-    top: max(148px, 42%);
-    transform: translateY(-50%);
-  }
-
-  .game-utility-nav {
-    grid-auto-flow: row;
-  }
-
-  .game-utility-panel {
-    top: 0;
-    left: auto;
-    right: 50px;
-    width: min(340px, 72vw);
-    max-height: 59dvh;
-  }
-
-  .table-strip {
-    grid-template-columns: 184px 1fr;
-    gap: 2px;
-    padding-right: 52px;
-  }
-
-  .table-strip .opponent-strip {
-    gap: 3px;
-  }
-
-  .board {
-    grid-template-rows: minmax(174px, 1fr) auto;
-    min-height: calc(100dvh - 52px);
-  }
-
-  .table-strip .pile-slot {
-    row-gap: 7px;
-  }
-
-  .hand-panel .hand-stack {
-    padding-block: 5px 9px;
-  }
-
-  .hand-panel > .flex img {
-    height: 16px;
-    width: 16px;
-  }
-}
-
-@media (min-width: 530px) and (max-height: 355px) {
-  .board {
-    grid-template-rows: minmax(154px, 1fr) auto;
-  }
-
-  .table-strip .table-rim {
-    padding: 5px;
-    margin-block: 2px 9px;
-  }
-
-  .table-strip .table-center {
-    --face-width: 44px;
-    gap: 5px;
-  }
-
-  .table-strip .pile-slot {
-    row-gap: 4px;
-  }
-
-  .hand-panel .hand-row .card-normal {
-    --card-size: 44px;
-  }
-
-  .hand-panel.panel {
-    padding-block: 3px;
-  }
-}
-
 @media (max-width: 640px) and (orientation: portrait) {
   .app-shell:has(> .play-layout) {
     padding-block: max(5px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom));
@@ -623,57 +566,15 @@
   .play-layout .board {
     flex: 1;
     min-height: 0;
-    grid-template-rows: minmax(250px, 1fr) auto;
+    grid-template-rows: minmax(230px, 1fr) auto;
     gap: 4px;
   }
 
   .board .table-strip {
     min-height: 0;
-    container: phone-table / size;
     grid-template-rows: auto minmax(0, 1fr);
     padding-block: 2px;
     gap: 4px;
-  }
-
-  .table-strip .table-rim {
-    margin-block: 4px 12px;
-  }
-
-  .table-strip .table-felt {
-    container-type: size;
-    padding-block: 5px;
-  }
-
-  .table-strip .direction-ring {
-    height: 74%;
-    top: 13%;
-  }
-
-  .table-strip .table-center {
-    --face-width: clamp(50px, min(22vw, (100cqh - 105px) / 1.4), 94px);
-    gap: clamp(4px, 3cqh, 12px);
-  }
-
-  .table-strip .pile-slot {
-    row-gap: clamp(4px, 3cqh, 10px);
-  }
-
-  /* Share the top row when a second chip would push the pile labels off the felt. */
-  @container (max-height: 260px) {
-    .table-strip .table-center:has(.stack-penalty) {
-      grid-template-columns: minmax(0, auto) auto;
-      align-items: center;
-      justify-content: center;
-      max-width: 94cqw;
-    }
-
-    .table-strip .table-center:has(.stack-penalty) .pile-row { grid-column: 1 / -1; }
-    .table-strip .table-center:has(.stack-penalty) .turn-chip {
-      max-width: 100%;
-      gap: 4px;
-      padding: 3px 6px;
-    }
-    .table-strip .stack-penalty { font-size: 12px; padding: 3px 7px; }
   }
 
   .table-strip .opponent-strip {
@@ -693,69 +594,19 @@
     overscroll-behavior: contain;
   }
 
-  .opponent-strip.is-scrollable .tableseat {
-    display: grid;
-    grid-template-columns: 32px minmax(0, 1fr);
-    width: 100%;
-    height: 44px;
-    align-items: center;
-    gap: 0 3px;
-    padding: 3px;
-    border-radius: 12px;
-  }
-
-  .opponent-strip.is-scrollable .seat-avatar {
-    grid-row: span 2;
-    height: 32px;
-    transform: scale(.57);
-    transform-origin: left top;
-  }
-
-  .opponent-strip.is-scrollable .seat-name,
-  .opponent-strip.is-scrollable .seat-result {
-    margin: 0;
-    text-align: left;
-    font-size: clamp(10px, 2.8vw, 13px);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .opponent-strip.is-scrollable .seat-score {
-    justify-content: start;
-    margin: 0;
-  }
-
-  .opponent-strip.is-scrollable .seat-score > span:last-child {
-    display: none;
-  }
-
   /* When the hand expands, keep whole rows of opponents and scroll to the active one. */
-  @container phone-table (max-height: 348px) {
+  @container phone-table (max-height: 333px) {
     .table-strip .opponent-strip.is-scrollable { max-height: 103px; }
   }
 
-  @container phone-table (max-height: 298px) {
+  @container phone-table (max-height: 284px) {
     .table-strip .opponent-strip.is-scrollable { max-height: 54px; }
   }
 
-  .table-strip .tableseat {
-    width: clamp(86px, 28vw, 112px);
-    padding-block: 3px 5px;
-  }
+  .table-strip .opponent-strip.is-centered .opponent-strip-item { flex: 0 1 132px; min-width: 0; }
 
-  .table-strip .seat-avatar {
-    height: 44px;
-    transform: scale(.78);
-    transform-origin: top center;
-  }
-
-  .table-strip .seat-score {
-    flex-wrap: nowrap;
-  }
-
-  .table-strip .seat-score .opposite-mini-fan {
-    display: none;
+  @container phone-table (max-width: 378px) {
+    .table-strip .opponent-strip:has(> :nth-child(3)) .seat-score > span:last-child { display: none; }
   }
 
   .hand-panel .hand-row .card-normal {
@@ -825,10 +676,7 @@
     margin-block: 2px 10px;
   }
 
-  .table-strip .color-label, .table-strip .draw-label {
-    font-size: 10px;
-    padding: 3px 6px;
-  }
+  .table-strip :is(.color-label, .draw-label) { font-size: 10px; }
 
   .hand-panel.panel {
     padding-block: 7px;
@@ -848,44 +696,77 @@
 }
 
 @media (max-width: 640px) and (orientation: portrait) and (max-height: 650px) {
-  .board .table-strip {
-    padding-block: 0;
-  }
+  .board .table-strip { padding-block: 0; }
+  .hand-panel .hand-stack { padding-block: 10px 8px; }
+  .hand-panel:has(.drawn-actions, .batch-button) > .flex { display: none; }
+  .board .table-strip .table-rim { margin-block: 2px 8px; }
+}
 
-  .table-strip .tableseat {
+/* Keep the card count beside the avatar in dense rows. */
+@media (max-width: 640px), (max-height: 590px) {
+  .table-strip .opponent-strip .tableseat {
     display: grid;
     grid-template-columns: 32px minmax(0, 1fr);
+    width: 100%;
+    height: 44px;
     align-items: center;
-    width: 94px;
+    gap: 0 3px;
     padding: 3px;
     border-radius: 12px;
   }
 
-  .table-strip .seat-avatar {
+  .table-strip .opponent-strip .seat-avatar {
     grid-row: span 2;
     height: 32px;
-    transform: scale(.56);
-    transform-origin: top left;
+    transform: scale(.57);
+    transform-origin: left top;
   }
 
-  .table-strip .seat-name {
-    margin-top: 0;
-    font-size: 11px;
+  .table-strip .opponent-strip .seat-name,
+  .table-strip .opponent-strip .seat-result {
+    margin: 0;
+    text-align: left;
+    font-size: clamp(10px, 2.8vw, 11px);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .table-strip .seat-score > span:last-child {
+  .table-strip .opponent-strip .seat-score {
+    justify-content: start;
+    flex-wrap: nowrap;
+    margin: 0;
+  }
+
+  .table-strip .seat-name .tabular-nums,
+  .table-strip .seat-score .opposite-mini-fan,
+  .table-strip .opponent-strip.is-scrollable .seat-score > span:last-child {
     display: none;
   }
 
-  .hand-panel .hand-stack {
-    padding-block: 10px 6px;
+  .table-strip .opponent-strip :is(.offline, .away) :is(.seat-score, .seat-result) {
+    display: none;
   }
+}
 
-  .board .table-strip .table-rim {
-    margin-block: 2px 8px;
+@media (min-width: 530px) and (max-width: 760px) and (max-height: 590px) {
+  .table-strip .opponent-strip.is-scrollable { gap: 4px; }
+  .table-strip .is-scrollable .tableseat {
+    grid-template-columns: 21px minmax(0, 36px);
+    grid-template-rows: 14px 21px;
+    justify-content: center;
+    gap: 1px;
   }
-
-  .table-strip .turn-chip {
-    padding-block: 3px;
+  .table-strip .is-scrollable .seat-avatar {
+    grid-row: 2;
+    height: 21px;
+    transform: scale(.37);
   }
+  .table-strip .is-scrollable .seat-name {
+    grid-area: 1 / 1 / 2 / -1;
+    text-align: center;
+    max-width: 100%;
+  }
+  .table-strip .opponent-strip .seat-name { font-size: 10px; }
+  .table-strip .seat-score > span:first-child { padding-inline: 2px; }
 }
