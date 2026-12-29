@@ -32,9 +32,11 @@ When either `REDIS_URL` (recommended — e.g. a Redis 7 database on Hive / priva
 
 1. On `SIGTERM`, the server settles in-flight animations, saves active rooms (one-shot snapshot, 5-minute TTL in Redis), and closes WebSockets with code `4001`.
 2. Connected web clients keep the table visible, show `reconnecting`, and retry automatically using their saved `resumeToken`.
-3. When the new server boots, it restores all saved rooms paused until players reconnect (~1-2 seconds), so every seat, hand, score, and turn resumes without kicking anyone out.
+3. The new server restores the saved rooms when it boots, and keeps looking for them every second during its first 5 minutes, so it may start before the old one ends. Rooms are paused until players reconnect, and every seat, hand, score, and turn resumes.
 
-Note: `apps/server-rs/Dockerfile` runs as UID `65532` (`nonroot`). Using `REDIS_URL` avoids filesystem volume permission issues and also works across overlapping rolling deploys.
+Rooms that cannot be read (damaged, or saved by a version with another format) are lost and logged as `state_restore_failed`. A crash or `SIGKILL` saves nothing.
+
+Note: `apps/server-rs/Dockerfile` runs as UID `65532` (`nonroot`). Using `REDIS_URL` avoids filesystem volume permission issues. Redis must be 6.2 or newer and reachable with `redis://` (no TLS). Give every environment its own database (`redis://.../1`), otherwise they take each other's rooms.
 
 ### Coming from the TypeScript server
 

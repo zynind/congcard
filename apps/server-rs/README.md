@@ -71,7 +71,7 @@ The engine never reads a clock. The caller sets `now` before each action.
 - `src/engine/tests/`: the rules, with hands and moves written as text. After every move each client's deltas are compared with a full snapshot.
 - `src/engine/tests/random.rs`: whole rounds with random rules, absences and nonsense requests. `SIM_ROUNDS` (default 200) sets how many rounds are played and `SIM_SEED` (default 1) which ones; a failure prints the `SIM_ROUND` to play again.
 - `tests/garbage.rs`: broken input for the parsers.
-- `tests/wire.test.ts`: what clients observe, with the real SDK and with raw sockets. `tests/run-wire.ts` runs its groups at the same time, each with its own server; `bun test ./tests/wire.test.ts -t <name>` runs one.
+- `tests/wire.test.ts`: what clients observe, with the real SDK and with raw sockets. `tests/run-wire.ts` runs its groups at the same time, each with its own server; the tests with Redis need `REDIS_URL` without a database number; `bun test ./tests/wire.test.ts -t <name>` runs one.
 
 ## Limits of the Colyseus protocol
 

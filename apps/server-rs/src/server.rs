@@ -11,7 +11,7 @@ use crate::types::*;
 use crate::wire::{Value, json_string, parse_json};
 use crate::ws::{self, close, protocol};
 use mio::net::{TcpListener, UnixStream};
-use mio::{Events, Interest, Poll, Token};
+use mio::{Events, Interest, Poll, Token, Waker};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 use std::io::{self, Read, Write};
@@ -21,6 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const LISTENER: Token = Token(usize::MAX - 1);
 const SIGNAL: Token = Token(usize::MAX - 2);
+const HANDOVER: Token = Token(usize::MAX - 3);
 /// Holds an unfinished message of the largest size and leaves room to read more.
 const BUFFER: usize = 2 * ws::MAX_MESSAGE;
 /// A connection that has more to say than this waits for the others.
@@ -54,6 +55,9 @@ pub struct Server {
     process: Id,
     started: i64,
     stops_at: Option<i64>,
+    store: Option<persist::Store>,
+    /// Looks for the rooms of the server before this one.
+    handover: Option<persist::Watch>,
 }
 
 /// Milliseconds since 1970 according to the system, whose clock may be set at any time.
@@ -90,6 +94,7 @@ impl Server {
 
         let clock = Clock { start: Instant::now(), start_time: system_time() };
         let now = clock.start_time;
+        let store = persist::Store::of(&config);
         let mut server = Self {
             cx: Context { net: Net::default(), now, grace_ms: config.reconnect_grace_ms, desk: Desk::default() },
             config,
@@ -109,31 +114,40 @@ impl Server {
             process: short_id(),
             started: now,
             stops_at: None,
+            store,
+            handover: None,
         };
-        server.restore_rooms();
+        if let Some(store) = server.store.clone() {
+            if let Some(found) = store.take().transpose() {
+                server.restore_rooms(found);
+            }
+            let waker = Waker::new(server.poll.registry(), HANDOVER)?;
+            server.handover = Some(persist::Watch::start(store, waker)?);
+        }
         Ok(server)
     }
 
-    fn restore_rooms(&mut self) {
-        if self.config.state_file.is_none() && self.config.redis_url.is_none() {
-            return;
-        }
+    fn restore_rooms(&mut self, found: io::Result<Vec<u8>>) {
         let now = self.cx.now;
         let keep_until = now + self.config.reconnect_grace_ms.max(60_000);
-        match persist::load(&self.config, now) {
+        match found.and_then(|bytes| persist::decode(&bytes, now)) {
             Ok(restored) => {
-                let count = restored.len();
+                let mut count = 0;
                 for (id, game) in restored {
+                    // People may already play in a new room with the same code.
+                    if self.rooms.contains_key(&id) || self.codes.contains_key(&game.code) {
+                        self.log(40, "", "room_not_restored");
+                        continue;
+                    }
                     let code = game.code.clone();
                     let mut room = Room::restored(game, keep_until);
                     room.scheduled = room.due();
                     self.timers.push(Reverse((room.scheduled, id)));
                     self.codes.insert(code, id);
                     self.rooms.insert(id, room);
+                    count += 1;
                 }
-                if count > 0 {
-                    self.log(30, &format!("\"rooms\":{count},"), "restored_rooms");
-                }
+                self.log(30, &format!("\"rooms\":{count},"), "restored_rooms");
             }
             Err(error) => {
                 self.log(40, &format!("\"error\":{},", json_string(&error.to_string())), "state_restore_failed");
@@ -142,13 +156,14 @@ impl Server {
     }
 
     fn save_rooms(&mut self) {
-        if self.config.state_file.is_none() && self.config.redis_url.is_none() {
-            return;
+        // Otherwise this server would take back what it saves.
+        for found in self.handover.take().map(persist::Watch::finish).unwrap_or_default() {
+            self.restore_rooms(found);
         }
-        let now = self.cx.now;
+        let Some(store) = &self.store else { return };
         let mut entries: Vec<(Id, &mut Game)> =
             self.rooms.iter_mut().map(|(id, room)| (*id, room.game_mut())).collect();
-        match persist::save(&self.config, now, &mut entries) {
+        match persist::save(store, self.cx.now, &mut entries) {
             Ok(count) => self.log(30, &format!("\"rooms\":{count},"), "saved_rooms"),
             Err(error) => {
                 self.log(40, &format!("\"error\":{},", json_string(&error.to_string())), "state_save_failed");
@@ -179,6 +194,11 @@ impl Server {
                 match event.token() {
                     LISTENER => self.accept(),
                     SIGNAL => self.stop(),
+                    HANDOVER => {
+                        while let Some(found) = self.handover.as_ref().and_then(persist::Watch::next) {
+                            self.restore_rooms(found);
+                        }
+                    }
                     Token(key) => {
                         if event.is_writable() {
                             self.cx.net.flush(key);

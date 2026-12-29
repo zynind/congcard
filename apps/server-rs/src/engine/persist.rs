@@ -7,7 +7,9 @@ use crate::wire::Dec;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Duration;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
 
 const MAGIC: &[u8; 4] = b"CCST";
 const VERSION: u16 = 1;
@@ -15,8 +17,102 @@ const MAX_VEC: usize = 10_000;
 const REDIS_KEY: &str = "congcard:state:v1";
 const REDIS_TTL_SEC: &str = "300";
 const REDIS_TIMEOUT: Duration = Duration::from_secs(2);
+/// A host may start the new server first and end the old one, which then saves its rooms, minutes later.
+const WATCH_FOR: Duration = Duration::from_secs(300);
+const WATCH_EVERY: Duration = Duration::from_secs(1);
 
-pub fn save(config: &Config, now: i64, rooms: &mut [(Id, &mut Game)]) -> io::Result<usize> {
+/// Where rooms wait between two servers. Whoever takes them removes them.
+#[derive(Clone)]
+pub enum Store {
+    Redis(String),
+    File(String),
+}
+
+impl Store {
+    pub fn of(config: &Config) -> Option<Self> {
+        let redis = config.redis_url.clone().map(Self::Redis);
+        redis.or_else(|| config.state_file.clone().map(Self::File))
+    }
+
+    pub fn take(&self) -> io::Result<Option<Vec<u8>>> {
+        match self {
+            Self::Redis(url) => redis_take(url),
+            Self::File(path) => {
+                // Moved away first, so that a file saved in the meantime is not removed unread.
+                let taken = format!("{path}.taken");
+                match fs::rename(path, &taken) {
+                    Ok(()) => {
+                        let bytes = fs::read(&taken);
+                        let _ = fs::remove_file(&taken);
+                        bytes.map(Some)
+                    }
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                    Err(error) => Err(error),
+                }
+            }
+        }
+    }
+
+    fn put(&self, bytes: &[u8]) -> io::Result<()> {
+        match self {
+            Self::Redis(url) => redis_set(url, bytes),
+            Self::File(path) => {
+                let tmp = format!("{path}.tmp");
+                fs::write(&tmp, bytes)?;
+                fs::rename(&tmp, path)
+            }
+        }
+    }
+}
+
+/// Looks for the rooms of a server that ends after this one has started, without holding up the games.
+pub struct Watch {
+    stop: Sender<()>,
+    found: Receiver<io::Result<Vec<u8>>>,
+    thread: JoinHandle<()>,
+}
+
+impl Watch {
+    pub fn start(store: Store, waker: mio::Waker) -> io::Result<Self> {
+        let (stop, stopped) = channel();
+        let (send, found) = channel();
+        let thread = thread::Builder::new().spawn(move || {
+            let started = Instant::now();
+            let mut last_error = String::new();
+            while started.elapsed() < WATCH_FOR && stopped.recv_timeout(WATCH_EVERY) == Err(RecvTimeoutError::Timeout) {
+                let error = match store.take() {
+                    Ok(None) => String::new(),
+                    Ok(Some(bytes)) => {
+                        let _ = send.send(Ok(bytes));
+                        let _ = waker.wake();
+                        String::new()
+                    }
+                    Err(error) => error.to_string(),
+                };
+                // The same trouble is reported once, not every second.
+                if !error.is_empty() && error != last_error {
+                    let _ = send.send(Err(io::Error::other(error.clone())));
+                    let _ = waker.wake();
+                }
+                last_error = error;
+            }
+        })?;
+        Ok(Self { stop, found, thread })
+    }
+
+    pub fn next(&self) -> Option<io::Result<Vec<u8>>> {
+        self.found.try_recv().ok()
+    }
+
+    /// Ends the search and returns what it has already taken. After this the rooms of this server can be saved.
+    pub fn finish(self) -> Vec<io::Result<Vec<u8>>> {
+        drop(self.stop);
+        let _ = self.thread.join();
+        self.found.try_iter().collect()
+    }
+}
+
+pub fn save(store: &Store, now: i64, rooms: &mut [(Id, &mut Game)]) -> io::Result<usize> {
     for (_, game) in rooms.iter_mut() {
         game.now = now;
         settle_for_save(game);
@@ -26,34 +122,24 @@ pub fn save(config: &Config, now: i64, rooms: &mut [(Id, &mut Game)]) -> io::Res
         .filter(|(_, game)| game.players.iter().any(|player| !player.is_bot) && game.phase != Phase::Dealing)
         .map(|(id, game)| (*id, &**game))
         .collect();
-    let bytes = encode_snapshot(now, &active);
-    if let Some(url) = &config.redis_url {
-        redis_set(url, &bytes)?;
-    } else if let Some(path) = &config.state_file {
-        let tmp = format!("{path}.tmp");
-        fs::write(&tmp, &bytes)?;
-        fs::rename(&tmp, path)?;
+    // Nothing must not replace rooms that still wait for a server.
+    if !active.is_empty() {
+        store.put(&encode_snapshot(now, &active))?;
     }
     Ok(active.len())
 }
 
-pub fn load(config: &Config, now: i64) -> io::Result<Vec<(Id, Game)>> {
-    let raw = if let Some(url) = &config.redis_url {
-        redis_take(url)?
-    } else if let Some(path) = &config.state_file {
-        match fs::read(path) {
-            Ok(bytes) => {
-                let _ = fs::remove_file(path);
-                Some(bytes)
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-            Err(error) => return Err(error),
-        }
-    } else {
-        None
+pub fn decode(bytes: &[u8], now: i64) -> io::Result<Vec<(Id, Game)>> {
+    let mut head = Reader(bytes);
+    let version = head.take(4).filter(|magic| *magic == MAGIC).and_then(|_| head.u16());
+    let problem = match version {
+        Some(version) if version != VERSION => format!("saved rooms have version {version} instead of {VERSION}"),
+        _ => match decode_snapshot(bytes, now) {
+            Some(rooms) => return Ok(rooms),
+            None => format!("saved rooms are damaged ({} bytes)", bytes.len()),
+        },
     };
-    let Some(bytes) = raw else { return Ok(Vec::new()) };
-    Ok(decode_snapshot(&bytes, now).unwrap_or_default())
+    Err(io::Error::new(io::ErrorKind::InvalidData, problem))
 }
 
 /// Finishes any in-flight sub-second animation or auto-deal so the saved snapshot is clean.
@@ -614,13 +700,9 @@ fn redis_set(url: &str, bytes: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+/// In one step, so that rooms saved in the meantime are not removed unread. Needs Redis 6.2.
 fn redis_take(url: &str) -> io::Result<Option<Vec<u8>>> {
-    let mut conn = redis_connect(url)?;
-    let value = redis_cmd(&mut conn, &[b"GET", REDIS_KEY.as_bytes()])?;
-    if value.is_some() {
-        let _ = redis_cmd(&mut conn, &[b"DEL", REDIS_KEY.as_bytes()]);
-    }
-    Ok(value)
+    redis_cmd(&mut redis_connect(url)?, &[b"GETDEL", REDIS_KEY.as_bytes()])
 }
 
 fn redis_cmd(reader: &mut BufReader<TcpStream>, args: &[&[u8]]) -> io::Result<Option<Vec<u8>>> {
@@ -707,6 +789,18 @@ mod tests {
         assert_eq!(restored_game.players[1].id, Id::new("b2"));
         assert_eq!(restored_game.players[0].hand, hand_a);
         assert_eq!(restored_game.players[1].hand, hand_b);
+    }
+
+    #[test]
+    fn unreadable_rooms_are_reported() {
+        let problem = |bytes: &[u8]| decode(bytes, 0).err().map(|error| error.to_string());
+        let good = encode_snapshot(0, &[]);
+        assert_eq!(problem(&good), None);
+        assert_eq!(problem(&good[..9]).unwrap(), "saved rooms are damaged (9 bytes)");
+        assert_eq!(problem(b"nonsense").unwrap(), "saved rooms are damaged (8 bytes)");
+        let mut newer = good;
+        newer[4] = 2;
+        assert_eq!(problem(&newer).unwrap(), "saved rooms have version 2 instead of 1");
     }
 
     #[test]

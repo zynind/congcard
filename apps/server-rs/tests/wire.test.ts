@@ -1265,102 +1265,114 @@ describe("shutdown", () => {
     await until(() => people.every((player) => player.closed !== undefined), "the clients are closed");
     expect(people.map((player) => player.closed)).toEqual([4001, 4001]);
   });
+});
 
-  it("persists an active match across a SIGTERM restart when STATE_FILE is set", async () => {
-    const stateFile = join(emptyDir, "rooms.bin");
-    const tempPort = await freePort();
-    const spawnWithState = () =>
-      Bun.spawn([BINARY], {
-        cwd: emptyDir,
-        env: {
-          PATH: process.env.PATH ?? "",
-          HOME: process.env.HOME ?? "",
-          NODE_ENV: "production",
-          PORT: String(tempPort),
-          CORS_ORIGINS: ORIGIN,
-          MAX_ROOMS: String(MAX_ROOMS),
-          RECONNECT_GRACE_SEC: "60",
-          TURN_TIMEOUT_DEFAULT: "30",
-          RANDOMIZE_FLIP_PAIRS: "0",
-          STATE_FILE: stateFile,
-          LOG_LEVEL: "info"
-        },
-        stdout: "pipe",
-        stderr: "pipe"
-      });
-    const waitReady = async (proc: ReturnType<typeof spawnWithState>) => {
-      let log = "";
-      const reader = proc.stdout.getReader();
+const REDIS_URL = process.env.REDIS_URL;
+
+describe("handover", () => {
+  /** Another server with the same store. */
+  async function launch(store: Record<string, string>) {
+    const at = await freePort();
+    const proc = Bun.spawn([BINARY], {
+      cwd: emptyDir,
+      env: {
+        PATH: process.env.PATH ?? "",
+        HOME: process.env.HOME ?? "",
+        NODE_ENV: "production",
+        PORT: String(at),
+        CORS_ORIGINS: ORIGIN,
+        LOG_LEVEL: "info",
+        ...store
+      },
+      stdout: "pipe",
+      stderr: "inherit"
+    });
+    const started = { url: `http://127.0.0.1:${at}`, proc, log: "" };
+    void (async () => {
       const decoder = new TextDecoder();
-      const deadline = Date.now() + 10_000;
-      while (!log.includes("congcard_server_ready")) {
-        if (Date.now() > deadline || proc.exitCode !== null) throw new Error(`Server did not start:\n${log}`);
-        const { value, done } = await reader.read();
-        if (done) break;
-        log += decoder.decode(value, { stream: true });
-      }
-      reader.releaseLock();
-    };
+      for await (const chunk of proc.stdout) started.log += decoder.decode(chunk, { stream: true });
+    })();
+    await until(() => started.log.includes("congcard_server_ready") || proc.exitCode !== null, "the server listens", 10_000);
+    expect(proc.exitCode).toBeNull();
+    return started;
+  }
 
-    const tempClient = () => new Client(`http://127.0.0.1:${tempPort}`);
-    const first = spawnWithState();
+  /** Plays on one server, ends it, and goes on with the same cards on the next one. */
+  async function handOver(store: Record<string, string>, overlap: boolean): Promise<void> {
+    const first = await launch(store);
+    let second: typeof first | undefined;
     try {
-      await waitReady(first);
-      const created = await fetch(`http://127.0.0.1:${tempPort}/rooms`, {
+      const created = await fetch(`${first.url}/rooms`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ settings: { turnTimeoutSec: 60 } })
       });
       expect(created.status).toBe(201);
       const room = (await created.json()) as RoomIds;
+      const join = (url: string, nickname: string, more: object = {}) =>
+        Player.from(new Client(url).joinById(room.roomId, { ...profile(nickname), supportsDelta: true, ...more }));
 
-      const host = await Player.from(tempClient().joinById(room.roomId, { ...profile("Ada"), supportsDelta: true }));
-      const guest = await Player.from(tempClient().joinById(room.roomId, { ...profile("Bo"), supportsDelta: true }));
+      const host = await join(first.url, "Ada");
+      const guest = await join(first.url, "Bo");
       guest.send("room.ready", { ready: true });
       await until(() => host.sees(guest)?.ready, "the guest is ready");
       host.send("game.start");
       await until(() => host.snapshot.phase === "playing" && guest.snapshot.phase === "playing", "playing starts", 10_000);
 
-      const hostHand = host.snapshot.self!.hand;
-      const guestHand = guest.snapshot.self!.hand;
-      const hostResume = host.snapshot.self!.resumeToken!;
-      const guestResume = guest.snapshot.self!.resumeToken!;
+      const find = (url: string) => fetch(`${url}/rooms/${room.code}`);
+      if (overlap) {
+        second = await launch(store);
+        expect((await find(second.url)).status).toBe(404);
+      }
+      const { hand: hostHand, resumeToken: hostToken } = host.snapshot.self!;
+      const { hand: guestHand, resumeToken: guestToken } = guest.snapshot.self!;
       const topCard = host.snapshot.discardTop;
 
-      first.kill("SIGTERM");
-      expect(await first.exited).toBe(0);
-      await until(() => host.closed === 4001 && guest.closed === 4001, "both clients receive 4001");
-      expect(existsSync(stateFile)).toBe(true);
+      first.proc.kill("SIGTERM");
+      expect(await first.proc.exited).toBe(0);
+      await until(() => host.closed === 4001 && guest.closed === 4001, "both clients are told");
+      expect(first.log).toContain('"rooms":1,"msg":"saved_rooms"');
 
-      const second = spawnWithState();
-      try {
-        await waitReady(second);
-        const resolved = await fetch(`http://127.0.0.1:${tempPort}/rooms/${room.code}`);
-        expect(resolved.status).toBe(200);
-        expect(await resolved.json()).toEqual(room);
+      second ??= await launch(store);
+      const { url } = second;
+      await until(async () => (await find(url)).status === 200 || Bun.sleep(100).then(() => false), "the room is there");
+      expect(await (await find(url)).json()).toEqual(room);
 
-        const hostBack = await Player.from(
-          tempClient().joinById(room.roomId, { ...profile("Ada"), resumeToken: hostResume, supportsDelta: true })
-        );
-        const guestBack = await Player.from(
-          tempClient().joinById(room.roomId, { ...profile("Bo"), resumeToken: guestResume, supportsDelta: true })
-        );
-        await until(() => hostBack.snapshot.pauseReason === undefined, "match resumes after both return");
-
-        expect(hostBack.snapshot.phase).toBe("playing");
-        expect(hostBack.snapshot.discardTop).toEqual(topCard);
-        expect(hostBack.snapshot.self!.hand).toEqual(hostHand);
-        expect(guestBack.snapshot.self!.hand).toEqual(guestHand);
-
-        await hostBack.room.leave();
-        await guestBack.room.leave();
-      } finally {
-        second.kill("SIGKILL");
-        await second.exited;
-      }
+      const hostBack = await join(url, "Ada", { resumeToken: hostToken });
+      const guestBack = await join(url, "Bo", { resumeToken: guestToken });
+      await until(() => hostBack.snapshot.pauseReason === undefined, "the game goes on");
+      expect(hostBack.snapshot.phase).toBe("playing");
+      expect(hostBack.snapshot.discardTop).toEqual(topCard);
+      expect(hostBack.snapshot.self!.hand).toEqual(hostHand);
+      expect(guestBack.snapshot.self!.hand).toEqual(guestHand);
+      await hostBack.room.leave();
+      await guestBack.room.leave();
     } finally {
-      first.kill("SIGKILL");
-      await first.exited;
+      for (const started of [first, second]) {
+        started?.proc.kill("SIGKILL");
+        await started?.proc.exited;
+      }
     }
+  }
+
+  it("goes through a file", () => handOver({ STATE_FILE: join(emptyDir, "restart.bin") }, false));
+
+  it("goes through a file to a server that already runs", () => handOver({ STATE_FILE: join(emptyDir, "overlap.bin") }, true));
+
+  // Never left out in CI, where a missing REDIS_URL fails.
+  const withRedis = it.skipIf(!REDIS_URL && !process.env.CI);
+
+  withRedis("goes through Redis", () => handOver({ REDIS_URL: `${REDIS_URL}/1` }, false));
+
+  withRedis("goes through Redis to a server that already runs", () => handOver({ REDIS_URL: `${REDIS_URL}/2` }, true));
+
+  it("reports rooms that it cannot read", async () => {
+    const path = join(emptyDir, "damaged.bin");
+    await Bun.write(path, "nonsense");
+    const { proc, log } = await launch({ STATE_FILE: path });
+    proc.kill("SIGKILL");
+    await proc.exited;
+    expect(log).toContain('"error":"saved rooms are damaged (8 bytes)","msg":"state_restore_failed"');
+    expect(existsSync(path)).toBe(false);
   });
 });
