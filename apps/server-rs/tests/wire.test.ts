@@ -1265,4 +1265,102 @@ describe("shutdown", () => {
     await until(() => people.every((player) => player.closed !== undefined), "the clients are closed");
     expect(people.map((player) => player.closed)).toEqual([4001, 4001]);
   });
+
+  it("persists an active match across a SIGTERM restart when STATE_FILE is set", async () => {
+    const stateFile = join(emptyDir, "rooms.bin");
+    const tempPort = await freePort();
+    const spawnWithState = () =>
+      Bun.spawn([BINARY], {
+        cwd: emptyDir,
+        env: {
+          PATH: process.env.PATH ?? "",
+          HOME: process.env.HOME ?? "",
+          NODE_ENV: "production",
+          PORT: String(tempPort),
+          CORS_ORIGINS: ORIGIN,
+          MAX_ROOMS: String(MAX_ROOMS),
+          RECONNECT_GRACE_SEC: "60",
+          TURN_TIMEOUT_DEFAULT: "30",
+          RANDOMIZE_FLIP_PAIRS: "0",
+          STATE_FILE: stateFile,
+          LOG_LEVEL: "info"
+        },
+        stdout: "pipe",
+        stderr: "pipe"
+      });
+    const waitReady = async (proc: ReturnType<typeof spawnWithState>) => {
+      let log = "";
+      const reader = proc.stdout.getReader();
+      const decoder = new TextDecoder();
+      const deadline = Date.now() + 10_000;
+      while (!log.includes("congcard_server_ready")) {
+        if (Date.now() > deadline || proc.exitCode !== null) throw new Error(`Server did not start:\n${log}`);
+        const { value, done } = await reader.read();
+        if (done) break;
+        log += decoder.decode(value, { stream: true });
+      }
+      reader.releaseLock();
+    };
+
+    const tempClient = () => new Client(`http://127.0.0.1:${tempPort}`);
+    const first = spawnWithState();
+    try {
+      await waitReady(first);
+      const created = await fetch(`http://127.0.0.1:${tempPort}/rooms`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ settings: { turnTimeoutSec: 60 } })
+      });
+      expect(created.status).toBe(201);
+      const room = (await created.json()) as RoomIds;
+
+      const host = await Player.from(tempClient().joinById(room.roomId, { ...profile("Ada"), supportsDelta: true }));
+      const guest = await Player.from(tempClient().joinById(room.roomId, { ...profile("Bo"), supportsDelta: true }));
+      guest.send("room.ready", { ready: true });
+      await until(() => host.sees(guest)?.ready, "the guest is ready");
+      host.send("game.start");
+      await until(() => host.snapshot.phase === "playing" && guest.snapshot.phase === "playing", "playing starts", 10_000);
+
+      const hostHand = host.snapshot.self!.hand;
+      const guestHand = guest.snapshot.self!.hand;
+      const hostResume = host.snapshot.self!.resumeToken!;
+      const guestResume = guest.snapshot.self!.resumeToken!;
+      const topCard = host.snapshot.discardTop;
+
+      first.kill("SIGTERM");
+      expect(await first.exited).toBe(0);
+      await until(() => host.closed === 4001 && guest.closed === 4001, "both clients receive 4001");
+      expect(existsSync(stateFile)).toBe(true);
+
+      const second = spawnWithState();
+      try {
+        await waitReady(second);
+        const resolved = await fetch(`http://127.0.0.1:${tempPort}/rooms/${room.code}`);
+        expect(resolved.status).toBe(200);
+        expect(await resolved.json()).toEqual(room);
+
+        const hostBack = await Player.from(
+          tempClient().joinById(room.roomId, { ...profile("Ada"), resumeToken: hostResume, supportsDelta: true })
+        );
+        const guestBack = await Player.from(
+          tempClient().joinById(room.roomId, { ...profile("Bo"), resumeToken: guestResume, supportsDelta: true })
+        );
+        await until(() => hostBack.snapshot.pauseReason === undefined, "match resumes after both return");
+
+        expect(hostBack.snapshot.phase).toBe("playing");
+        expect(hostBack.snapshot.discardTop).toEqual(topCard);
+        expect(hostBack.snapshot.self!.hand).toEqual(hostHand);
+        expect(guestBack.snapshot.self!.hand).toEqual(guestHand);
+
+        await hostBack.room.leave();
+        await guestBack.room.leave();
+      } finally {
+        second.kill("SIGKILL");
+        await second.exited;
+      }
+    } finally {
+      first.kill("SIGKILL");
+      await first.exited;
+    }
+  });
 });

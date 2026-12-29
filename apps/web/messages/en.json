@@ -68,11 +68,13 @@
     "leaveHint": "Leave the room and clear your saved name",
     "cards": "Cards",
     "connecting": "Connecting to room...",
+    "reconnect": "Reconnect",
     "chooseSeatName": "Choose your seat name",
     "join": "Join room",
     "status": {
       "idle": "idle",
       "connecting": "connecting",
+      "reconnecting": "reconnecting",
       "connected": "connected",
       "closed": "disconnected"
     }

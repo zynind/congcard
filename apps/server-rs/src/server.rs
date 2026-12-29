@@ -1,7 +1,7 @@
 //! The event loop: one thread that accepts connections, routes requests and wakes rooms.
 
 use crate::config::Config;
-use crate::engine::Game;
+use crate::engine::{Game, persist};
 use crate::http::{self, JSON, Reply, Request, TEXT};
 use crate::net::{Kind, Net, Received};
 use crate::rng;
@@ -90,7 +90,7 @@ impl Server {
 
         let clock = Clock { start: Instant::now(), start_time: system_time() };
         let now = clock.start_time;
-        Ok(Self {
+        let mut server = Self {
             cx: Context { net: Net::default(), now, grace_ms: config.reconnect_grace_ms, desk: Desk::default() },
             config,
             clock,
@@ -109,7 +109,51 @@ impl Server {
             process: short_id(),
             started: now,
             stops_at: None,
-        })
+        };
+        server.restore_rooms();
+        Ok(server)
+    }
+
+    fn restore_rooms(&mut self) {
+        if self.config.state_file.is_none() && self.config.redis_url.is_none() {
+            return;
+        }
+        let now = self.cx.now;
+        let keep_until = now + self.config.reconnect_grace_ms.max(60_000);
+        match persist::load(&self.config, now) {
+            Ok(restored) => {
+                let count = restored.len();
+                for (id, game) in restored {
+                    let code = game.code.clone();
+                    let mut room = Room::restored(game, keep_until);
+                    room.scheduled = room.due();
+                    self.timers.push(Reverse((room.scheduled, id)));
+                    self.codes.insert(code, id);
+                    self.rooms.insert(id, room);
+                }
+                if count > 0 {
+                    self.log(30, &format!("\"rooms\":{count},"), "restored_rooms");
+                }
+            }
+            Err(error) => {
+                self.log(40, &format!("\"error\":{},", json_string(&error.to_string())), "state_restore_failed");
+            }
+        }
+    }
+
+    fn save_rooms(&mut self) {
+        if self.config.state_file.is_none() && self.config.redis_url.is_none() {
+            return;
+        }
+        let now = self.cx.now;
+        let mut entries: Vec<(Id, &mut Game)> =
+            self.rooms.iter_mut().map(|(id, room)| (*id, room.game_mut())).collect();
+        match persist::save(&self.config, now, &mut entries) {
+            Ok(count) => self.log(30, &format!("\"rooms\":{count},"), "saved_rooms"),
+            Err(error) => {
+                self.log(40, &format!("\"error\":{},", json_string(&error.to_string())), "state_save_failed");
+            }
+        }
     }
 
     pub fn run(mut self) -> io::Result<()> {
@@ -232,6 +276,7 @@ impl Server {
             return;
         }
         self.log(30, "", "shutting_down");
+        self.save_rooms();
         self.stops_at = Some(self.cx.now + SHUTDOWN_MS);
         self.listener = None;
         let open: Vec<(usize, bool)> =

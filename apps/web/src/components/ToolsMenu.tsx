@@ -4,7 +4,7 @@ import { Menu, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 
-export type ConnectionStatus = "idle" | "connecting" | "connected" | "closed";
+export type ConnectionStatus = "idle" | "connecting" | "reconnecting" | "connected" | "closed";
 
 interface ToolsMenuProps {
   open: boolean;

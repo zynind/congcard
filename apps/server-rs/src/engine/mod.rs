@@ -9,6 +9,7 @@ mod draw;
 mod finish;
 mod lobby;
 mod one;
+pub mod persist;
 mod play;
 mod swap;
 #[cfg(test)]

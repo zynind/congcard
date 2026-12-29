@@ -102,6 +102,14 @@ pub struct Room {
 
 impl Room {
     pub fn new(game: Game, now: i64) -> Self {
+        Self::with_keep_until(game, now + SEAT_MS)
+    }
+
+    pub fn restored(game: Game, keep_until: i64) -> Self {
+        Self::with_keep_until(game, keep_until)
+    }
+
+    fn with_keep_until(game: Game, keep_until: i64) -> Self {
         Self {
             game,
             sessions: Vec::new(),
@@ -111,9 +119,13 @@ impl Room {
             ping_changed: false,
             next_ping_flush: 0,
             tick_at: NEVER,
-            keep_until: now + SEAT_MS,
+            keep_until,
             scheduled: NEVER,
         }
+    }
+
+    pub fn game_mut(&mut self) -> &mut Game {
+        &mut self.game
     }
 
     pub fn code(&self) -> &str {

@@ -68,11 +68,13 @@
     "leaveHint": "Keluar ruangan dan hapus nama tersimpan",
     "cards": "Kartu",
     "connecting": "Menyambung ke ruangan...",
+    "reconnect": "Sambung ulang",
     "chooseSeatName": "Pilih nama kursimu",
     "join": "Gabung ruangan",
     "status": {
       "idle": "siaga",
       "connecting": "menyambung",
+      "reconnecting": "menyambung ulang",
       "connected": "tersambung",
       "closed": "terputus"
     }

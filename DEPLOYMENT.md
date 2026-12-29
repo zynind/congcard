@@ -19,9 +19,22 @@ TURN_TIMEOUT_DEFAULT=30
 RECONNECT_GRACE_SEC=60
 LOG_LEVEL=info
 RANDOMIZE_FLIP_PAIRS=1
+# Optional: preserve active rooms across redeploys (choose one)
+REDIS_URL=redis://...
+# STATE_FILE=/data/rooms.bin
 ```
 
-Active rooms end on every deploy.
+Without `REDIS_URL` or `STATE_FILE`, active rooms end on every deploy.
+
+### Zero-Disruption Redeploys (Seamless Reconnect)
+
+When either `REDIS_URL` (recommended — e.g. a Redis 7 database on Hive / private network) or `STATE_FILE` (a writable persistent volume path such as `/data/rooms.bin`) is set:
+
+1. On `SIGTERM`, the server settles in-flight animations, saves active rooms (one-shot snapshot, 5-minute TTL in Redis), and closes WebSockets with code `4001`.
+2. Connected web clients keep the table visible, show `reconnecting`, and retry automatically using their saved `resumeToken`.
+3. When the new server boots, it restores all saved rooms paused until players reconnect (~1-2 seconds), so every seat, hand, score, and turn resumes without kicking anyone out.
+
+Note: `apps/server-rs/Dockerfile` runs as UID `65532` (`nonroot`). Using `REDIS_URL` avoids filesystem volume permission issues and also works across overlapping rolling deploys.
 
 ### Coming from the TypeScript server
 

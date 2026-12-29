@@ -30,6 +30,7 @@ import {
   Monitor,
   PanelRightClose,
   PanelRightOpen,
+  RotateCw,
   Settings2,
   SmilePlus,
   Sparkles,
@@ -38,7 +39,7 @@ import {
   X
 } from "lucide-react";
 import { anchorRef } from "@/lib/anchors";
-import { resolveRoom } from "@/lib/api";
+import { ApiError, resolveRoom } from "@/lib/api";
 import { asset } from "@/lib/asset";
 import { Avatar } from "./Avatar";
 import { AvatarGrid } from "./AvatarGrid";
@@ -109,6 +110,11 @@ const GameEventOverlay = gamePart(() => import("./GameEventOverlay").then((m) =>
 const Hand = gamePart(() => import("./Hand").then((m) => m.Hand));
 const RoundTable = gamePart(() => import("./RoundTable").then((m) => m.RoundTable));
 
+const CLOSE_CONSENTED = 4000;
+const CLOSE_SERVER_SHUTDOWN = 4001;
+const MAX_RECONNECT_ATTEMPTS = 15;
+const RECONNECT_DELAYS_MS = [700, 1100, 1600, 2200, 3000, 4000] as const;
+
 interface RoomClientProps {
   code: string;
 }
@@ -122,6 +128,11 @@ export function RoomClient({ code }: RoomClientProps) {
   const roomRef = useRef<Room | null>(null);
   const connectingRef = useRef(false);
   const goneRef = useRef(false);
+  const wasConnectedRef = useRef(false);
+  const reconnectAttemptsRef = useRef(0);
+  const reconnectTimerRef = useRef<number | null>(null);
+  const serverRestartRef = useRef(false);
+  const connectRef = useRef<(isRetry?: boolean) => Promise<void>>(async () => {});
   const pingIntervalRef = useRef<number | null>(null);
   const pingSamplesRef = useRef<number[]>([]);
   // Subscribe by selector: the bare hook re-renders this root (and the whole
@@ -167,6 +178,10 @@ export function RoomClient({ code }: RoomClientProps) {
     setProfileReady(true);
 
     return () => {
+      if (reconnectTimerRef.current !== null) {
+        window.clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
       if (pingIntervalRef.current) {
         window.clearInterval(pingIntervalRef.current);
         pingIntervalRef.current = null;
@@ -216,14 +231,41 @@ export function RoomClient({ code }: RoomClientProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [showRules, showCards, snapshot]);
 
-  const connect = useCallback(async () => {
+  const clearReconnectTimer = useCallback(() => {
+    if (reconnectTimerRef.current !== null) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+  }, []);
+
+  const scheduleReconnect = useCallback(() => {
+    if (goneRef.current || reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
+      setStatus("closed");
+      return false;
+    }
+    const attempt = reconnectAttemptsRef.current;
+    const delay = RECONNECT_DELAYS_MS[Math.min(attempt, RECONNECT_DELAYS_MS.length - 1)]!;
+    reconnectAttemptsRef.current = attempt + 1;
+    clearReconnectTimer();
+    setStatus("reconnecting");
+    reconnectTimerRef.current = window.setTimeout(() => {
+      reconnectTimerRef.current = null;
+      void connectRef.current(true);
+    }, delay);
+    return true;
+  }, [clearReconnectTimer]);
+
+  const connect = useCallback(async (isRetry = false) => {
     if (!nickname.trim() || connectingRef.current || roomRef.current) {
       return;
     }
 
+    clearReconnectTimer();
     connectingRef.current = true;
-    setStatus("connecting");
-    setError("");
+    setStatus(isRetry ? "reconnecting" : "connecting");
+    if (!isRetry) {
+      setError("");
+    }
 
     try {
       const client = new Client(GAME_SERVER_URL);
@@ -257,7 +299,11 @@ export function RoomClient({ code }: RoomClientProps) {
         return;
       }
       roomRef.current = room;
+      wasConnectedRef.current = true;
+      reconnectAttemptsRef.current = 0;
+      serverRestartRef.current = false;
       setStatus("connected");
+      setError("");
       safeSet("congcard:nickname", nickname.trim());
       safeSet("congcard:avatar", avatarId);
       if (room.reconnectionToken) {
@@ -305,21 +351,49 @@ export function RoomClient({ code }: RoomClientProps) {
       }, 1000);
       pingIntervalRef.current = pingInterval;
 
-      room.onLeave(() => {
-        setStatus("closed");
+      room.onLeave((leaveCode?: number) => {
         if (pingIntervalRef.current) {
           window.clearInterval(pingIntervalRef.current);
           pingIntervalRef.current = null;
         }
         roomRef.current = null;
+        if (goneRef.current || leaveCode === CLOSE_CONSENTED) {
+          setStatus("closed");
+          return;
+        }
+        if (leaveCode === CLOSE_SERVER_SHUTDOWN) {
+          safeRemove(reconnectKey);
+          serverRestartRef.current = true;
+        }
+        scheduleReconnect();
       });
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : tRef.current("landing.connectionFailed"));
-      setStatus("closed");
+      const notFound = caught instanceof ApiError && caught.status === 404;
+      if (isRetry && (!notFound || (serverRestartRef.current && reconnectAttemptsRef.current < 5))) {
+        if (!scheduleReconnect()) {
+          setError(caught instanceof Error ? caught.message : tRef.current("landing.connectionFailed"));
+        }
+      } else {
+        setError(caught instanceof Error ? caught.message : tRef.current("landing.connectionFailed"));
+        setStatus("closed");
+      }
     } finally {
       connectingRef.current = false;
     }
-  }, [addChat, applyDelta, avatarId, code, nickname, noteRoundTrip, setError, setSnapshot, showReaction]);
+  }, [addChat, applyDelta, avatarId, clearReconnectTimer, code, nickname, noteRoundTrip, scheduleReconnect, setError, setSnapshot, showReaction]);
+
+  connectRef.current = connect;
+
+  useEffect(() => {
+    const onOnline = () => {
+      if (!goneRef.current && !roomRef.current && reconnectTimerRef.current !== null) {
+        clearReconnectTimer();
+        void connectRef.current(true);
+      }
+    };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [clearReconnectTimer]);
 
   useEffect(() => {
     if (profileReady && nickname.trim()) {
@@ -364,6 +438,8 @@ export function RoomClient({ code }: RoomClientProps) {
 
   /** The way home from the logo. The resume token stays, so whoever opens the room again gets the seat back. */
   function goHome() {
+    goneRef.current = true;
+    clearReconnectTimer();
     safeRemove(reconnectStorageKey(code));
     roomRef.current?.leave();
     roomRef.current = null;
@@ -372,6 +448,8 @@ export function RoomClient({ code }: RoomClientProps) {
 
   function leaveToHome() {
     // Drop room session tokens so a later visit starts a fresh join.
+    goneRef.current = true;
+    clearReconnectTimer();
     clearRoomSession(safeStorage, code);
     roomRef.current?.leave();
     roomRef.current = null;
@@ -380,6 +458,8 @@ export function RoomClient({ code }: RoomClientProps) {
 
   function leaveAndForget() {
     // Full session reset for the header leave button.
+    goneRef.current = true;
+    clearReconnectTimer();
     clearRoomSession(safeStorage, code);
     safeRemove("congcard:nickname");
     safeRemove("congcard:avatar");
@@ -387,6 +467,11 @@ export function RoomClient({ code }: RoomClientProps) {
     roomRef.current = null;
     reset();
     router.push("/");
+  }
+
+  function retryConnect() {
+    reconnectAttemptsRef.current = 0;
+    void connect(true);
   }
 
   if (!profileReady) {
@@ -484,17 +569,32 @@ export function RoomClient({ code }: RoomClientProps) {
         <div id="room-tools" className="room-toolbar">
           <span
             className={`toolbar-pill ${
-              status === "closed" ? "text-red-300" : ""
+              status === "closed" ? "text-red-300" : status === "reconnecting" ? "text-[var(--gold)]" : ""
             }`}
           >
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${
-                status === "connected" ? "bg-green-400" : status === "connecting" ? "animate-pulse bg-[var(--gold)]" : "bg-red-400"
+                status === "connected"
+                  ? "bg-green-400"
+                  : status === "connecting" || status === "reconnecting"
+                    ? "animate-pulse bg-[var(--gold)]"
+                    : "bg-red-400"
               }`}
             />
             {t(`room.status.${status}`)}
             {status === "connected" ? <PingBadge ping={selfPlayer?.ping ?? 0} playerId={selfPlayer?.id} self /> : null}
           </span>
+          {status === "closed" && wasConnectedRef.current ? (
+            <button
+              type="button"
+              className="toolbar-pill border-[var(--gold)]/60 font-bold text-[var(--gold)] transition-colors hover:border-[var(--gold)]"
+              onClick={retryConnect}
+              title={t("room.reconnect")}
+            >
+              <RotateCw size={15} aria-hidden="true" />
+              <span className="tool-caption">{t("room.reconnect")}</span>
+            </button>
+          ) : null}
           {selfPlayer ? (
             <button
               type="button"

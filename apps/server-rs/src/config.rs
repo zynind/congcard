@@ -12,6 +12,10 @@ pub struct Config {
     /// Lines below this level are not written; the numbers are those of pino.
     pub log_level: u32,
     pub randomize_flip_pairs: bool,
+    /// Optional path to persist active rooms across restarts (e.g. `/data/rooms.bin`).
+    pub state_file: Option<String>,
+    /// Optional Redis URL to persist active rooms across restarts (e.g. `redis://redis:6379`).
+    pub redis_url: Option<String>,
 }
 
 impl Config {
@@ -53,6 +57,7 @@ impl Config {
         }
         const LEVELS: [&str; 7] = ["trace", "debug", "info", "warn", "error", "fatal", "silent"];
         let level = choice("LOG_LEVEL", "info", &LEVELS)?;
+        let opt_text = |name: &str| vars.get(name).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
         Ok(Self {
             port: number("PORT", 2567, 1, 65_535)? as u16,
             origins,
@@ -61,6 +66,8 @@ impl Config {
             reconnect_grace_ms: number("RECONNECT_GRACE_SEC", 60, 0, 600)? * 1000,
             log_level: LEVELS.iter().position(|name| *name == level).map_or(30, |index| index as u32 * 10 + 10),
             randomize_flip_pairs: env == "production" || choice("RANDOMIZE_FLIP_PAIRS", "0", &["0", "1"])? == "1",
+            state_file: opt_text("STATE_FILE"),
+            redis_url: opt_text("REDIS_URL"),
             env,
         })
     }

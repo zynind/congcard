@@ -21,6 +21,18 @@ function takeRemembered(code: string): RoomLookup | null {
   return lookup && lookup.code === code && Date.now() - lookup.at < LOOKUP_REUSE_MS ? lookup : null;
 }
 
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
 export async function createRoom(): Promise<RoomLookup> {
   const response = await fetch(`${API_BASE_URL}/rooms`, {
     method: "POST",
@@ -31,7 +43,7 @@ export async function createRoom(): Promise<RoomLookup> {
   });
 
   if (!response.ok) {
-    throw new Error(await readError(response, "Room could not be created."));
+    throw await readError(response, "Room could not be created.");
   }
 
   return remember((await response.json()) as RoomLookup);
@@ -40,7 +52,7 @@ export async function createRoom(): Promise<RoomLookup> {
 export async function resolveRoom(code: string): Promise<RoomLookup> {
   const roomCode = parseRoomCode(code);
   if (!roomCode) {
-    throw new Error("Enter a valid 6-character room code.");
+    throw new ApiError("Enter a valid 6-character room code.", 400, "invalid_room_code");
   }
 
   const known = takeRemembered(roomCode);
@@ -51,17 +63,17 @@ export async function resolveRoom(code: string): Promise<RoomLookup> {
   const response = await fetch(`${API_BASE_URL}/rooms/${encodeURIComponent(roomCode)}`);
 
   if (!response.ok) {
-    throw new Error(await readError(response, "Room was not found."));
+    throw await readError(response, "Room was not found.");
   }
 
   return remember((await response.json()) as RoomLookup);
 }
 
-async function readError(response: Response, fallback: string): Promise<string> {
+async function readError(response: Response, fallback: string): Promise<ApiError> {
   try {
-    const payload = (await response.json()) as { message?: string };
-    return payload.message ?? `${fallback} (${response.status})`;
+    const payload = (await response.json()) as { message?: string; code?: string };
+    return new ApiError(payload.message ?? `${fallback} (${response.status})`, response.status, payload.code);
   } catch {
-    return `${fallback} (${response.status})`;
+    return new ApiError(`${fallback} (${response.status})`, response.status);
   }
 }
