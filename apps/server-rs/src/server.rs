@@ -7,6 +7,7 @@ use crate::net::{Kind, Net, Received};
 use crate::rng;
 use crate::room::{Bucket, Context, Desk, Refusal, Room, short_id};
 use crate::settings::{Input, Settings};
+use crate::store::{Store, Watch};
 use crate::types::*;
 use crate::wire::{Value, json_string, parse_json};
 use crate::ws::{self, close, protocol};
@@ -55,9 +56,9 @@ pub struct Server {
     process: Id,
     started: i64,
     stops_at: Option<i64>,
-    store: Option<persist::Store>,
+    store: Option<Store>,
     /// Looks for the rooms of the server before this one.
-    handover: Option<persist::Watch>,
+    handover: Option<Watch>,
 }
 
 /// Milliseconds since 1970 according to the system, whose clock may be set at any time.
@@ -94,7 +95,7 @@ impl Server {
 
         let clock = Clock { start: Instant::now(), start_time: system_time() };
         let now = clock.start_time;
-        let store = persist::Store::of(&config);
+        let store = Store::of(&config);
         let mut server = Self {
             cx: Context { net: Net::default(), now, grace_ms: config.reconnect_grace_ms, desk: Desk::default() },
             config,
@@ -122,7 +123,7 @@ impl Server {
                 server.restore_rooms(found);
             }
             let waker = Waker::new(server.poll.registry(), HANDOVER)?;
-            server.handover = Some(persist::Watch::start(store, waker)?);
+            server.handover = Some(Watch::start(store, waker)?);
         }
         Ok(server)
     }
@@ -157,7 +158,7 @@ impl Server {
 
     fn save_rooms(&mut self) {
         // Otherwise this server would take back what it saves.
-        for found in self.handover.take().map(persist::Watch::finish).unwrap_or_default() {
+        for found in self.handover.take().map(Watch::finish).unwrap_or_default() {
             self.restore_rooms(found);
         }
         let Some(store) = &self.store else { return };
@@ -195,7 +196,7 @@ impl Server {
                     LISTENER => self.accept(),
                     SIGNAL => self.stop(),
                     HANDOVER => {
-                        while let Some(found) = self.handover.as_ref().and_then(persist::Watch::next) {
+                        while let Some(found) = self.handover.as_ref().and_then(Watch::next) {
                             self.restore_rooms(found);
                         }
                     }

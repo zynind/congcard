@@ -10,6 +10,7 @@ pub mod rng;
 pub mod room;
 pub mod server;
 pub mod settings;
+pub mod store;
 pub mod types;
 pub mod wire;
 pub mod ws;
