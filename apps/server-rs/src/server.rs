@@ -7,7 +7,7 @@ use crate::net::{Kind, Net, Received};
 use crate::rng;
 use crate::room::{Bucket, Context, Desk, Refusal, Room, short_id};
 use crate::settings::{Input, Settings};
-use crate::store::{Store, Watch};
+use crate::store::{Keeper, Store};
 use crate::types::*;
 use crate::wire::{Value, json_string, parse_json};
 use crate::ws::{self, close, protocol};
@@ -29,6 +29,7 @@ const BUFFER: usize = 2 * ws::MAX_MESSAGE;
 const READS_PER_TURN: usize = 8;
 const SWEEP_MS: i64 = 1_000;
 const SHUTDOWN_MS: i64 = 1_000;
+const SAVE_MS: i64 = 1_000;
 const RATE_WINDOW_MS: i64 = 60_000;
 const CREATE_LIMIT: u32 = 20;
 const RESOLVE_LIMIT: u32 = 180;
@@ -57,8 +58,10 @@ pub struct Server {
     started: i64,
     stops_at: Option<i64>,
     store: Option<Store>,
-    /// Looks for the rooms of the server before this one.
-    handover: Option<Watch>,
+    keeper: Option<Keeper>,
+    /// Every room as it was when nothing was under way in it.
+    saved: HashMap<Id, Vec<u8>>,
+    saves_at: i64,
 }
 
 /// Milliseconds since 1970 according to the system, whose clock may be set at any time.
@@ -95,7 +98,8 @@ impl Server {
 
         let clock = Clock { start: Instant::now(), start_time: system_time() };
         let now = clock.start_time;
-        let store = Store::of(&config);
+        let process = short_id();
+        let store = Store::of(&config, process.as_str());
         let mut server = Self {
             cx: Context { net: Net::default(), now, grace_ms: config.reconnect_grace_ms, desk: Desk::default() },
             config,
@@ -112,26 +116,40 @@ impl Server {
             unread: Vec::new(),
             buffer: vec![0; BUFFER],
             swept: now,
-            process: short_id(),
+            process,
             started: now,
             stops_at: None,
             store,
-            handover: None,
+            keeper: None,
+            saved: HashMap::new(),
+            saves_at: now,
         };
         if let Some(store) = server.store.clone() {
-            if let Some(found) = store.take().transpose() {
-                server.restore_rooms(found);
+            match store.take_abandoned() {
+                Ok(found) => found.iter().for_each(|rooms| server.restore_rooms(rooms)),
+                Err(error) => server.log_problem(&error, "state_store_failed"),
             }
             let waker = Waker::new(server.poll.registry(), HANDOVER)?;
-            server.handover = Some(Watch::start(store, waker)?);
+            server.keeper = Some(Keeper::start(store, waker)?);
         }
         Ok(server)
     }
 
-    fn restore_rooms(&mut self, found: io::Result<Vec<u8>>) {
+    fn log_problem(&self, error: &io::Error, message: &str) {
+        self.log(40, &format!("\"error\":{},", json_string(&error.to_string())), message);
+    }
+
+    fn receive_rooms(&mut self, found: io::Result<Vec<u8>>) {
+        match found {
+            Ok(rooms) => self.restore_rooms(&rooms),
+            Err(error) => self.log_problem(&error, "state_store_failed"),
+        }
+    }
+
+    fn restore_rooms(&mut self, rooms: &[u8]) {
         let now = self.cx.now;
         let keep_until = now + self.config.reconnect_grace_ms.max(60_000);
-        match found.and_then(|bytes| persist::decode(&bytes, now)) {
+        match persist::decode(rooms, now) {
             Ok(restored) => {
                 let mut count = 0;
                 for (id, game) in restored {
@@ -148,27 +166,61 @@ impl Server {
                     self.rooms.insert(id, room);
                     count += 1;
                 }
+                self.saves_at = now;
                 self.log(30, &format!("\"rooms\":{count},"), "restored_rooms");
             }
-            Err(error) => {
-                self.log(40, &format!("\"error\":{},", json_string(&error.to_string())), "state_restore_failed");
-            }
+            Err(error) => self.log_problem(&error, "state_restore_failed"),
         }
     }
 
-    fn save_rooms(&mut self) {
-        // Otherwise this server would take back what it saves.
-        for found in self.handover.take().map(Watch::finish).unwrap_or_default() {
-            self.restore_rooms(found);
-        }
-        let Some(store) = &self.store else { return };
-        let mut entries: Vec<(Id, &mut Game)> =
-            self.rooms.iter_mut().map(|(id, room)| (*id, room.game_mut())).collect();
-        match persist::save(store, self.cx.now, &mut entries) {
-            Ok(count) => self.log(30, &format!("\"rooms\":{count},"), "saved_rooms"),
-            Err(error) => {
-                self.log(40, &format!("\"error\":{},", json_string(&error.to_string())), "state_save_failed");
+    /// Notes every room that has changed, and tells whether there was one.
+    fn note_rooms(&mut self) -> bool {
+        let (rooms, before) = (&self.rooms, self.saved.len());
+        self.saved.retain(|id, _| rooms.get(id).is_some_and(|room| persist::is_worth_saving(room.game())));
+        let mut has_changed = self.saved.len() != before;
+        for (id, room) in rooms.iter().filter(|(_, room)| persist::is_worth_saving(room.game())) {
+            if let Some(bytes) = persist::encode_room(*id, room.game())
+                && self.saved.get(id) != Some(&bytes)
+            {
+                self.saved.insert(*id, bytes);
+                has_changed = true;
             }
+        }
+        has_changed
+    }
+
+    fn saved_rooms(&self) -> Option<Vec<u8>> {
+        (!self.saved.is_empty()).then(|| persist::encode(self.cx.now, self.saved.values()))
+    }
+
+    /// The host may end this server at any time without a word.
+    fn save_rooms(&mut self) {
+        self.saves_at = self.cx.now + SAVE_MS;
+        if self.keeper.is_some() && self.note_rooms() {
+            let rooms = self.saved_rooms();
+            self.keeper.as_ref().expect("just checked").save(rooms);
+        }
+    }
+
+    /// Leaves the rooms to the next server.
+    fn leave_rooms(&mut self) {
+        for found in self.keeper.take().map(Keeper::finish).unwrap_or_default() {
+            self.receive_rooms(found);
+        }
+        if self.store.is_none() {
+            return;
+        }
+        for room in self.rooms.values_mut() {
+            let game = room.game_mut();
+            game.now = self.cx.now;
+            persist::settle(game);
+        }
+        self.note_rooms();
+        let rooms = self.saved_rooms();
+        let Some(store) = &self.store else { return };
+        match store.leave(rooms.as_deref()) {
+            Ok(()) => self.log(30, &format!("\"rooms\":{},", self.saved.len()), "saved_rooms"),
+            Err(error) => self.log_problem(&error, "state_save_failed"),
         }
     }
 
@@ -196,8 +248,8 @@ impl Server {
                     LISTENER => self.accept(),
                     SIGNAL => self.stop(),
                     HANDOVER => {
-                        while let Some(found) = self.handover.as_ref().and_then(Watch::next) {
-                            self.restore_rooms(found);
+                        while let Some(found) = self.keeper.as_ref().and_then(Keeper::next) {
+                            self.receive_rooms(found);
                         }
                     }
                     Token(key) => {
@@ -214,6 +266,9 @@ impl Server {
             }
             self.run_timers();
             self.remove_broken();
+            if self.cx.now >= self.saves_at {
+                self.save_rooms();
+            }
             if self.stops_at.is_some_and(|time| self.cx.now >= time || self.cx.net.conns.is_empty()) {
                 return Ok(());
             }
@@ -240,7 +295,9 @@ impl Server {
         }
         let room = self.timers.peek().map(|Reverse((due, _))| *due);
         let sweep = (self.accepts_later || !self.cx.net.conns.is_empty()).then_some(self.swept + SWEEP_MS);
-        let next = room.into_iter().chain(sweep).chain(self.stops_at).min()?;
+        let has_rooms = !self.rooms.is_empty() || !self.saved.is_empty();
+        let save = (self.keeper.is_some() && has_rooms).then_some(self.saves_at);
+        let next = room.into_iter().chain(sweep).chain(save).chain(self.stops_at).min()?;
         Some(Duration::from_millis(next.saturating_sub(self.clock.now()).max(0) as u64))
     }
 
@@ -297,7 +354,7 @@ impl Server {
             return;
         }
         self.log(30, "", "shutting_down");
-        self.save_rooms();
+        self.leave_rooms();
         self.stops_at = Some(self.cx.now + SHUTDOWN_MS);
         self.listener = None;
         let open: Vec<(usize, bool)> =

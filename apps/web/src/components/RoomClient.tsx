@@ -113,6 +113,8 @@ const RoundTable = gamePart(() => import("./RoundTable").then((m) => m.RoundTabl
 const CLOSE_CONSENTED = 4000;
 const CLOSE_SERVER_SHUTDOWN = 4001;
 const MAX_RECONNECT_ATTEMPTS = 15;
+/** A new server needs some seconds to find the rooms of one that ended without a word. */
+const MAX_NOT_FOUND_ATTEMPTS = 6;
 const RECONNECT_DELAYS_MS = [700, 1100, 1600, 2200, 3000, 4000] as const;
 
 interface RoomClientProps {
@@ -131,7 +133,6 @@ export function RoomClient({ code }: RoomClientProps) {
   const wasConnectedRef = useRef(false);
   const reconnectAttemptsRef = useRef(0);
   const reconnectTimerRef = useRef<number | null>(null);
-  const serverRestartRef = useRef(false);
   const connectRef = useRef<(isRetry?: boolean) => Promise<void>>(async () => {});
   const pingIntervalRef = useRef<number | null>(null);
   const pingSamplesRef = useRef<number[]>([]);
@@ -301,7 +302,6 @@ export function RoomClient({ code }: RoomClientProps) {
       roomRef.current = room;
       wasConnectedRef.current = true;
       reconnectAttemptsRef.current = 0;
-      serverRestartRef.current = false;
       setStatus("connected");
       setError("");
       safeSet("congcard:nickname", nickname.trim());
@@ -363,13 +363,12 @@ export function RoomClient({ code }: RoomClientProps) {
         }
         if (leaveCode === CLOSE_SERVER_SHUTDOWN) {
           safeRemove(reconnectKey);
-          serverRestartRef.current = true;
         }
         scheduleReconnect();
       });
     } catch (caught) {
       const notFound = caught instanceof ApiError && caught.status === 404;
-      if (isRetry && (!notFound || (serverRestartRef.current && reconnectAttemptsRef.current < 5))) {
+      if (isRetry && (!notFound || reconnectAttemptsRef.current < MAX_NOT_FOUND_ATTEMPTS)) {
         if (!scheduleReconnect()) {
           setError(caught instanceof Error ? caught.message : tRef.current("landing.connectionFailed"));
         }

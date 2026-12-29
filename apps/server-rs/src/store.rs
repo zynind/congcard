@@ -1,108 +1,260 @@
-//! Keeps saved rooms between two servers, in a local file (`STATE_FILE`) or in Redis (`REDIS_URL`).
+//! Keeps saved rooms for the next server, in Redis (`REDIS_URL`) or in local files (`STATE_FILE`).
+//!
+//! A server cannot rely on being told before it ends, so it saves its rooms all the time, under an id of its own,
+//! and shows that it is alive. The next server takes the rooms of those that no longer are.
 
 use crate::config::Config;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-const REDIS_KEY: &str = "congcard:state:v1";
-const REDIS_TTL_SEC: &str = "300";
+const ROOMS_KEY: &str = "congcard:rooms:v1:";
+const ALIVE_KEY: &str = "congcard:alive:v1:";
+const ROOMS_TTL_SEC: &str = "300";
 const REDIS_TIMEOUT: Duration = Duration::from_secs(2);
-/// A host may start the new server first and end the old one, which then saves its rooms, minutes later.
+/// A server that has not shown itself for this long has ended.
+const ALIVE_MS: u64 = 3_000;
+const EVERY: Duration = Duration::from_secs(1);
+/// A host may start the new server first and end the old one minutes later.
 const WATCH_FOR: Duration = Duration::from_secs(300);
-const WATCH_EVERY: Duration = Duration::from_secs(1);
 
-/// Where rooms wait between two servers. Whoever takes them removes them.
 #[derive(Clone)]
-pub enum Store {
+enum Place {
     Redis(String),
+    /// Every server adds its id to this path.
     File(String),
 }
 
+#[derive(Clone)]
+pub struct Store {
+    place: Place,
+    id: String,
+}
+
 impl Store {
-    pub fn of(config: &Config) -> Option<Self> {
-        let redis = config.redis_url.clone().map(Self::Redis);
-        redis.or_else(|| config.state_file.clone().map(Self::File))
+    pub fn of(config: &Config, id: &str) -> Option<Self> {
+        let redis = config.redis_url.clone().map(Place::Redis);
+        let place = redis.or_else(|| config.state_file.clone().map(Place::File))?;
+        Some(Self { place, id: id.to_owned() })
     }
 
-    pub fn take(&self) -> io::Result<Option<Vec<u8>>> {
-        match self {
-            Self::Redis(url) => redis_take(url),
-            Self::File(path) => {
-                // Moved away first, so that a file saved in the meantime is not removed unread.
-                let taken = format!("{path}.taken");
-                match fs::rename(path, &taken) {
-                    Ok(()) => {
-                        let bytes = fs::read(&taken);
-                        let _ = fs::remove_file(&taken);
-                        bytes.map(Some)
-                    }
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-                    Err(error) => Err(error),
-                }
+    /// Shows that this server is alive before its rooms appear, so that nobody takes them.
+    fn put(&self, rooms: &[u8]) -> io::Result<()> {
+        self.show_alive()?;
+        match &self.place {
+            Place::Redis(url) => {
+                let key = format!("{ROOMS_KEY}{}", self.id);
+                redis(url, &[b"SET", key.as_bytes(), rooms, b"EX", ROOMS_TTL_SEC.as_bytes()]).map(drop)
             }
-        }
-    }
-
-    pub fn put(&self, bytes: &[u8]) -> io::Result<()> {
-        match self {
-            Self::Redis(url) => redis_set(url, bytes),
-            Self::File(path) => {
+            Place::File(path) => {
+                let path = format!("{path}.{}", self.id);
                 let tmp = format!("{path}.tmp");
-                fs::write(&tmp, bytes)?;
+                fs::write(&tmp, rooms)?;
                 fs::rename(&tmp, path)
             }
         }
     }
+
+    fn show_alive(&self) -> io::Result<()> {
+        match &self.place {
+            Place::Redis(url) => {
+                let key = format!("{ALIVE_KEY}{}", self.id);
+                redis(url, &[b"SET", key.as_bytes(), b"1", b"PX", ALIVE_MS.to_string().as_bytes()]).map(drop)
+            }
+            Place::File(path) => fs::write(format!("{path}.{}.alive", self.id), b"1"),
+        }
+    }
+
+    /// Keeps the saved rooms, and tells whether they are still there.
+    fn keep(&self) -> io::Result<bool> {
+        self.show_alive()?;
+        match &self.place {
+            Place::Redis(url) => {
+                let key = format!("{ROOMS_KEY}{}", self.id);
+                let reply = redis(url, &[b"EXPIRE", key.as_bytes(), ROOMS_TTL_SEC.as_bytes()])?;
+                Ok(matches!(reply, Reply::Number(1)))
+            }
+            Place::File(path) => fs::exists(format!("{path}.{}", self.id)),
+        }
+    }
+
+    fn clear(&self) -> io::Result<()> {
+        match &self.place {
+            Place::Redis(url) => {
+                let (rooms, alive) = (format!("{ROOMS_KEY}{}", self.id), format!("{ALIVE_KEY}{}", self.id));
+                redis(url, &[b"DEL", rooms.as_bytes(), alive.as_bytes()]).map(drop)
+            }
+            Place::File(path) => {
+                remove(&format!("{path}.{}", self.id))?;
+                remove(&format!("{path}.{}.alive", self.id))
+            }
+        }
+    }
+
+    /// Leaves the rooms to the next server, which may take them at once.
+    pub fn leave(&self, rooms: Option<&[u8]>) -> io::Result<()> {
+        let Some(rooms) = rooms else { return self.clear() };
+        self.put(rooms)?;
+        match &self.place {
+            Place::Redis(url) => redis(url, &[b"DEL", format!("{ALIVE_KEY}{}", self.id).as_bytes()]).map(drop),
+            Place::File(path) => remove(&format!("{path}.{}.alive", self.id)),
+        }
+    }
+
+    /// Takes the rooms of all servers that have ended. Only one server gets them.
+    pub fn take_abandoned(&self) -> io::Result<Vec<Vec<u8>>> {
+        let mut taken = Vec::new();
+        match &self.place {
+            Place::Redis(url) => {
+                let Reply::List(keys) = redis(url, &[b"KEYS", format!("{ROOMS_KEY}*").as_bytes()])? else {
+                    return Ok(taken);
+                };
+                for key in keys {
+                    let Reply::Text(key) = key else { continue };
+                    let id = String::from_utf8_lossy(&key[ROOMS_KEY.len().min(key.len())..]).into_owned();
+                    let is_alive = || redis(url, &[b"EXISTS", format!("{ALIVE_KEY}{id}").as_bytes()]);
+                    if id == self.id || !matches!(is_alive()?, Reply::Number(0)) {
+                        continue;
+                    }
+                    // In one step, so that two servers cannot both get them. Needs Redis 6.2.
+                    if let Reply::Text(rooms) = redis(url, &[b"GETDEL", &key])? {
+                        taken.push(rooms);
+                    }
+                }
+            }
+            Place::File(path) => {
+                let path = Path::new(path);
+                let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty()).unwrap_or(Path::new("."));
+                let prefix = format!("{}.", path.file_name().unwrap_or_default().to_string_lossy());
+                for entry in fs::read_dir(folder)? {
+                    let name = entry?.file_name().to_string_lossy().into_owned();
+                    let Some(id) = name.strip_prefix(&prefix).filter(|id| !id.contains('.') && *id != self.id) else {
+                        continue;
+                    };
+                    let file = |ending: &str| folder.join(format!("{prefix}{id}{ending}"));
+                    let shown = fs::metadata(file(".alive")).and_then(|data| data.modified());
+                    if shown.is_ok_and(|time| time.elapsed().is_ok_and(|age| age < Duration::from_millis(ALIVE_MS))) {
+                        continue;
+                    }
+                    // Another server that was faster has moved it away.
+                    if fs::rename(file(""), file(".taken")).is_ok() {
+                        let rooms = fs::read(file(".taken"));
+                        let _ = fs::remove_file(file(".taken"));
+                        let _ = fs::remove_file(file(".alive"));
+                        taken.push(rooms?);
+                    }
+                }
+            }
+        }
+        Ok(taken)
+    }
 }
 
-/// Looks for the rooms of a server that ends after this one has started, without holding up the games.
-pub struct Watch {
-    stop: Sender<()>,
+fn remove(path: &str) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// Does the work with the store on a thread of its own, because the games must not wait for it.
+pub struct Keeper {
+    orders: Sender<Option<Vec<u8>>>,
     found: Receiver<io::Result<Vec<u8>>>,
     thread: JoinHandle<()>,
 }
 
-impl Watch {
+struct Worker {
+    store: Store,
+    found: Sender<io::Result<Vec<u8>>>,
+    waker: mio::Waker,
+    started: Instant,
+    rooms: Option<Vec<u8>>,
+    is_written: bool,
+}
+
+impl Keeper {
     pub fn start(store: Store, waker: mio::Waker) -> io::Result<Self> {
-        let (stop, stopped) = channel();
+        let (orders, inbox) = channel();
         let (send, found) = channel();
-        let thread = thread::Builder::new().spawn(move || {
-            let started = Instant::now();
-            let mut last_error = String::new();
-            while started.elapsed() < WATCH_FOR && stopped.recv_timeout(WATCH_EVERY) == Err(RecvTimeoutError::Timeout) {
-                let error = match store.take() {
-                    Ok(None) => String::new(),
-                    Ok(Some(bytes)) => {
-                        let _ = send.send(Ok(bytes));
-                        let _ = waker.wake();
-                        String::new()
-                    }
-                    Err(error) => error.to_string(),
-                };
-                // The same trouble is reported once, not every second.
-                if !error.is_empty() && error != last_error {
-                    let _ = send.send(Err(io::Error::other(error.clone())));
-                    let _ = waker.wake();
-                }
-                last_error = error;
-            }
-        })?;
-        Ok(Self { stop, found, thread })
+        let mut worker = Worker { store, found: send, waker, started: Instant::now(), rooms: None, is_written: true };
+        let thread = thread::Builder::new().spawn(move || worker.run(&inbox))?;
+        Ok(Self { orders, found, thread })
     }
 
+    /// The rooms as they are now, or nothing when there are none.
+    pub fn save(&self, rooms: Option<Vec<u8>>) {
+        let _ = self.orders.send(rooms);
+    }
+
+    /// Rooms of a server that has ended, or a problem with the store.
     pub fn next(&self) -> Option<io::Result<Vec<u8>>> {
         self.found.try_recv().ok()
     }
 
-    /// Ends the search and returns what it has already taken. After this the rooms of this server can be saved.
+    /// Ends the thread and returns what it has already taken.
     pub fn finish(self) -> Vec<io::Result<Vec<u8>>> {
-        drop(self.stop);
+        drop(self.orders);
         let _ = self.thread.join();
         self.found.try_iter().collect()
+    }
+}
+
+impl Worker {
+    fn run(&mut self, inbox: &Receiver<Option<Vec<u8>>>) {
+        let mut next = Instant::now() + EVERY;
+        let mut last_error = String::new();
+        loop {
+            let is_due = match inbox.recv_timeout(next.saturating_duration_since(Instant::now())) {
+                Ok(rooms) => {
+                    self.rooms = rooms;
+                    self.is_written = false;
+                    // Only the latest rooms count when the store is slow.
+                    for rooms in inbox.try_iter() {
+                        self.rooms = rooms;
+                    }
+                    Instant::now() >= next
+                }
+                Err(RecvTimeoutError::Timeout) => true,
+                Err(RecvTimeoutError::Disconnected) => return,
+            };
+            if is_due {
+                next = Instant::now() + EVERY;
+            }
+            let error = self.work(is_due).err().map(|error| error.to_string()).unwrap_or_default();
+            // The same trouble is reported once, not every second.
+            if !error.is_empty() && error != last_error {
+                self.report(Err(io::Error::other(error.clone())));
+            }
+            last_error = error;
+        }
+    }
+
+    fn report(&self, found: io::Result<Vec<u8>>) {
+        let _ = self.found.send(found);
+        let _ = self.waker.wake();
+    }
+
+    fn work(&mut self, is_due: bool) -> io::Result<()> {
+        if !self.is_written {
+            match &self.rooms {
+                Some(rooms) => self.store.put(rooms)?,
+                None => self.store.clear()?,
+            }
+            self.is_written = true;
+        } else if is_due && self.rooms.is_some() {
+            self.is_written = self.store.keep()?;
+        }
+        if is_due && self.started.elapsed() < WATCH_FOR {
+            for rooms in self.store.take_abandoned()? {
+                self.report(Ok(rooms));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -172,18 +324,18 @@ fn redis_connect(url: &str) -> io::Result<BufReader<TcpStream>> {
     Ok(reader)
 }
 
-fn redis_set(url: &str, bytes: &[u8]) -> io::Result<()> {
-    let mut conn = redis_connect(url)?;
-    redis_cmd(&mut conn, &[b"SET", REDIS_KEY.as_bytes(), bytes, b"EX", REDIS_TTL_SEC.as_bytes()])?;
-    Ok(())
+enum Reply {
+    Nothing,
+    Number(i64),
+    Text(Vec<u8>),
+    List(Vec<Reply>),
 }
 
-/// In one step, so that rooms saved in the meantime are not removed unread. Needs Redis 6.2.
-fn redis_take(url: &str) -> io::Result<Option<Vec<u8>>> {
-    redis_cmd(&mut redis_connect(url)?, &[b"GETDEL", REDIS_KEY.as_bytes()])
+fn redis(url: &str, args: &[&[u8]]) -> io::Result<Reply> {
+    redis_cmd(&mut redis_connect(url)?, args)
 }
 
-fn redis_cmd(reader: &mut BufReader<TcpStream>, args: &[&[u8]]) -> io::Result<Option<Vec<u8>>> {
+fn redis_cmd(reader: &mut BufReader<TcpStream>, args: &[&[u8]]) -> io::Result<Reply> {
     let mut buf = Vec::new();
     let _ = write!(buf, "*{}\r\n", args.len());
     for arg in args {
@@ -192,30 +344,29 @@ fn redis_cmd(reader: &mut BufReader<TcpStream>, args: &[&[u8]]) -> io::Result<Op
         buf.extend_from_slice(b"\r\n");
     }
     reader.get_mut().write_all(&buf)?;
-    reader.get_mut().flush()?;
+    read_reply(reader)
+}
 
+fn read_reply(reader: &mut impl BufRead) -> io::Result<Reply> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "unexpected Redis reply");
     let mut line = String::new();
     reader.read_line(&mut line)?;
-    let trimmed = line.trim_end_matches(['\r', '\n']);
-    let mut chars = trimmed.chars();
-    match chars.next() {
-        Some('+') | Some(':') => Ok(None),
-        Some('-') => Err(io::Error::other(chars.as_str().to_owned())),
-        Some('$') => {
-            let len: isize = chars
-                .as_str()
-                .parse()
-                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid Redis bulk length"))?;
-            if len < 0 {
-                return Ok(None);
-            }
-            let mut data = vec![0u8; len as usize];
+    let line = line.trim_end_matches(['\r', '\n']);
+    let (kind, rest) = line.split_at_checked(1).ok_or_else(invalid)?;
+    let number = || rest.parse::<i64>().map_err(|_| invalid());
+    match kind {
+        "+" => Ok(Reply::Nothing),
+        "-" => Err(io::Error::other(rest.to_owned())),
+        ":" => Ok(Reply::Number(number()?)),
+        "$" => {
+            let Ok(size) = usize::try_from(number()?) else { return Ok(Reply::Nothing) };
+            let mut data = vec![0; size + 2];
             reader.read_exact(&mut data)?;
-            let mut crlf = [0u8; 2];
-            reader.read_exact(&mut crlf)?;
-            Ok(Some(data))
+            data.truncate(size);
+            Ok(Reply::Text(data))
         }
-        _ => Err(io::Error::new(io::ErrorKind::InvalidData, "unexpected Redis reply")),
+        "*" => (0..number()?).map(|_| read_reply(reader)).collect::<io::Result<_>>().map(Reply::List),
+        _ => Err(invalid()),
     }
 }
 

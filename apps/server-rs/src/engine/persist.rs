@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::settings::Input;
-use crate::store::Store;
 use crate::wire::Dec;
 use std::io;
 
@@ -10,21 +9,32 @@ const MAGIC: &[u8; 4] = b"CCST";
 const VERSION: u16 = 1;
 const MAX_VEC: usize = 10_000;
 
-pub fn save(store: &Store, now: i64, rooms: &mut [(Id, &mut Game)]) -> io::Result<usize> {
-    for (_, game) in rooms.iter_mut() {
-        game.now = now;
-        settle_for_save(game);
+/// Whether somebody could come back to it.
+pub fn is_worth_saving(game: &Game) -> bool {
+    game.players.iter().any(|player| !player.is_bot)
+}
+
+/// One room, unless something is under way that the bytes cannot hold.
+pub fn encode_room(id: Id, game: &Game) -> Option<Vec<u8>> {
+    if game.phase == Phase::Dealing || game.is_busy() {
+        return None;
     }
-    let active: Vec<(Id, &Game)> = rooms
-        .iter()
-        .filter(|(_, game)| game.players.iter().any(|player| !player.is_bot) && game.phase != Phase::Dealing)
-        .map(|(id, game)| (*id, &**game))
-        .collect();
-    // Nothing must not replace rooms that still wait for a server.
-    if !active.is_empty() {
-        store.put(&encode_snapshot(now, &active))?;
+    let mut w = Writer(Vec::with_capacity(4096));
+    w.id(id);
+    write_game(&mut w, game);
+    Some(w.0)
+}
+
+pub fn encode<'a>(saved_at: i64, rooms: impl ExactSizeIterator<Item = &'a Vec<u8>>) -> Vec<u8> {
+    let mut w = Writer(Vec::with_capacity(4096));
+    w.0.extend_from_slice(MAGIC);
+    w.u16(VERSION);
+    w.i64(saved_at);
+    w.u32(rooms.len() as u32);
+    for room in rooms {
+        w.0.extend_from_slice(room);
     }
-    Ok(active.len())
+    w.0
 }
 
 pub fn decode(bytes: &[u8], now: i64) -> io::Result<Vec<(Id, Game)>> {
@@ -41,7 +51,7 @@ pub fn decode(bytes: &[u8], now: i64) -> io::Result<Vec<(Id, Game)>> {
 }
 
 /// Finishes any in-flight sub-second animation or auto-deal so the saved snapshot is clean.
-fn settle_for_save(game: &mut Game) {
+pub fn settle(game: &mut Game) {
     for _ in 0..200 {
         if game.phase != Phase::Dealing && !game.is_busy() {
             break;
@@ -292,19 +302,6 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn encode_snapshot(saved_at: i64, rooms: &[(Id, &Game)]) -> Vec<u8> {
-    let mut w = Writer(Vec::with_capacity(4096));
-    w.0.extend_from_slice(MAGIC);
-    w.u16(VERSION);
-    w.i64(saved_at);
-    w.u32(rooms.len() as u32);
-    for (id, game) in rooms {
-        w.id(*id);
-        write_game(&mut w, game);
-    }
-    w.0
-}
-
 fn decode_snapshot(bytes: &[u8], now: i64) -> Option<Vec<(Id, Game)>> {
     let mut r = Reader(bytes);
     if r.take(4)? != MAGIC || r.u16()? != VERSION {
@@ -539,7 +536,7 @@ mod tests {
         game.add_player(Id::new("b"), "Ben".into(), Avatar::Moon, None).ok().unwrap();
         game.set_ready(Id::new("b"), true).ok().unwrap();
         game.start_round().ok().unwrap();
-        settle_for_save(&mut game);
+        settle(&mut game);
         assert_eq!(game.phase, Phase::Playing);
         let hand_a = game.players[0].hand.clone();
         let hand_b = game.players[1].hand.clone();
@@ -548,7 +545,7 @@ mod tests {
         let top = game.discard.last().copied();
 
         let room_id = Id::new("room12345");
-        let bytes = encode_snapshot(game.now, &[(room_id, &game)]);
+        let bytes = encode(game.now, [encode_room(room_id, &game).unwrap()].iter());
         let mut restored = decode_snapshot(&bytes, game.now + 2_500).unwrap();
         assert_eq!(restored.len(), 1);
         let (restored_id, mut restored_game) = restored.pop().unwrap();
@@ -580,7 +577,7 @@ mod tests {
     #[test]
     fn unreadable_rooms_are_reported() {
         let problem = |bytes: &[u8]| decode(bytes, 0).err().map(|error| error.to_string());
-        let good = encode_snapshot(0, &[]);
+        let good = encode(0, [].iter());
         assert_eq!(problem(&good), None);
         assert_eq!(problem(&good[..9]).unwrap(), "saved rooms are damaged (9 bytes)");
         assert_eq!(problem(b"nonsense").unwrap(), "saved rooms are damaged (8 bytes)");

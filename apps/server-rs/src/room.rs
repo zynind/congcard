@@ -124,6 +124,10 @@ impl Room {
         }
     }
 
+    pub fn game(&self) -> &Game {
+        &self.game
+    }
+
     pub fn game_mut(&mut self) -> &mut Game {
         &mut self.game
     }

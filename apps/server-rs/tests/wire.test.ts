@@ -1269,101 +1269,109 @@ describe("shutdown", () => {
 
 const REDIS_URL = process.env.REDIS_URL;
 
-describe("handover", () => {
-  /** Another server with the same store. */
-  async function launch(store: Record<string, string>) {
-    const at = await freePort();
-    const proc = Bun.spawn([BINARY], {
-      cwd: emptyDir,
-      env: {
-        PATH: process.env.PATH ?? "",
-        HOME: process.env.HOME ?? "",
-        NODE_ENV: "production",
-        PORT: String(at),
-        CORS_ORIGINS: ORIGIN,
-        LOG_LEVEL: "info",
-        ...store
-      },
-      stdout: "pipe",
-      stderr: "inherit"
+// Never left out in CI, where a missing REDIS_URL fails.
+const withRedis = it.skipIf(!REDIS_URL && !process.env.CI);
+
+/** Another server with the same store. */
+async function launch(store: Record<string, string>) {
+  const at = await freePort();
+  const proc = Bun.spawn([BINARY], {
+    cwd: emptyDir,
+    env: {
+      PATH: process.env.PATH ?? "",
+      HOME: process.env.HOME ?? "",
+      NODE_ENV: "production",
+      PORT: String(at),
+      CORS_ORIGINS: ORIGIN,
+      LOG_LEVEL: "info",
+      ...store
+    },
+    stdout: "pipe",
+    stderr: "inherit"
+  });
+  const started = { url: `http://127.0.0.1:${at}`, proc, log: "" };
+  void (async () => {
+    const decoder = new TextDecoder();
+    for await (const chunk of proc.stdout) started.log += decoder.decode(chunk, { stream: true });
+  })();
+  await until(() => started.log.includes("congcard_server_ready") || proc.exitCode !== null, "the server listens", 10_000);
+  expect(proc.exitCode).toBeNull();
+  return started;
+}
+
+/** Plays on one server, ends it, and goes on with the same cards on the next one. */
+async function handOver(store: Record<string, string>, overlap: boolean, signal: "SIGTERM" | "SIGKILL" = "SIGTERM"): Promise<void> {
+  const first = await launch(store);
+  let second: typeof first | undefined;
+  try {
+    const created = await fetch(`${first.url}/rooms`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ settings: { turnTimeoutSec: 60 } })
     });
-    const started = { url: `http://127.0.0.1:${at}`, proc, log: "" };
-    void (async () => {
-      const decoder = new TextDecoder();
-      for await (const chunk of proc.stdout) started.log += decoder.decode(chunk, { stream: true });
-    })();
-    await until(() => started.log.includes("congcard_server_ready") || proc.exitCode !== null, "the server listens", 10_000);
-    expect(proc.exitCode).toBeNull();
-    return started;
-  }
+    expect(created.status).toBe(201);
+    const room = (await created.json()) as RoomIds;
+    const join = (url: string, nickname: string, more: object = {}) =>
+      Player.from(new Client(url).joinById(room.roomId, { ...profile(nickname), supportsDelta: true, ...more }));
 
-  /** Plays on one server, ends it, and goes on with the same cards on the next one. */
-  async function handOver(store: Record<string, string>, overlap: boolean): Promise<void> {
-    const first = await launch(store);
-    let second: typeof first | undefined;
-    try {
-      const created = await fetch(`${first.url}/rooms`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ settings: { turnTimeoutSec: 60 } })
-      });
-      expect(created.status).toBe(201);
-      const room = (await created.json()) as RoomIds;
-      const join = (url: string, nickname: string, more: object = {}) =>
-        Player.from(new Client(url).joinById(room.roomId, { ...profile(nickname), supportsDelta: true, ...more }));
+    const host = await join(first.url, "Ada");
+    const guest = await join(first.url, "Bo");
+    guest.send("room.ready", { ready: true });
+    await until(() => host.sees(guest)?.ready, "the guest is ready");
+    host.send("game.start");
+    await until(() => host.snapshot.phase === "playing" && guest.snapshot.phase === "playing", "playing starts", 10_000);
+    // An opening +2 is still being drawn, and the server finishes that before it saves.
+    const hands = () => [host, guest].map((player) => player.snapshot.self!.hand.length);
+    if (host.snapshot.discardTop?.value === "draw2") await until(() => hands().includes(9), "the opening +2 is drawn");
 
-      const host = await join(first.url, "Ada");
-      const guest = await join(first.url, "Bo");
-      guest.send("room.ready", { ready: true });
-      await until(() => host.sees(guest)?.ready, "the guest is ready");
-      host.send("game.start");
-      await until(() => host.snapshot.phase === "playing" && guest.snapshot.phase === "playing", "playing starts", 10_000);
-      // An opening +2 is still being drawn, and the server finishes that before it saves.
-      const hands = () => [host, guest].map((player) => player.snapshot.self!.hand.length);
-      if (host.snapshot.discardTop?.value === "draw2") await until(() => hands().includes(9), "the opening +2 is drawn");
+    const find = (url: string) => fetch(`${url}/rooms/${room.code}`);
+    if (overlap) {
+      second = await launch(store);
+      expect((await find(second.url)).status).toBe(404);
+    }
+    const { hand: hostHand, resumeToken: hostToken } = host.snapshot.self!;
+    const { hand: guestHand, resumeToken: guestToken } = guest.snapshot.self!;
+    const topCard = host.snapshot.discardTop;
 
-      const find = (url: string) => fetch(`${url}/rooms/${room.code}`);
-      if (overlap) {
-        second = await launch(store);
-        expect((await find(second.url)).status).toBe(404);
-      }
-      const { hand: hostHand, resumeToken: hostToken } = host.snapshot.self!;
-      const { hand: guestHand, resumeToken: guestToken } = guest.snapshot.self!;
-      const topCard = host.snapshot.discardTop;
-
+    if (signal === "SIGKILL") {
+      // Longer than a server may stay silent: one that lives keeps its rooms, also when nothing happens in them.
+      await Bun.sleep(overlap ? 4_500 : 1_500);
+      if (second) expect((await find(second.url)).status).toBe(404);
+      first.proc.kill("SIGKILL");
+      await first.proc.exited;
+    } else {
       first.proc.kill("SIGTERM");
       expect(await first.proc.exited).toBe(0);
       await until(() => host.closed === 4001 && guest.closed === 4001, "both clients are told");
       expect(first.log).toContain('"rooms":1,"msg":"saved_rooms"');
+    }
 
-      second ??= await launch(store);
-      const { url } = second;
-      await until(async () => (await find(url)).status === 200 || Bun.sleep(100).then(() => false), "the room is there");
-      expect(await (await find(url)).json()).toEqual(room);
+    second ??= await launch(store);
+    const { url } = second;
+    await until(async () => (await find(url)).status === 200 || Bun.sleep(100).then(() => false), "the room is there", 10_000);
+    expect(await (await find(url)).json()).toEqual(room);
 
-      const hostBack = await join(url, "Ada", { resumeToken: hostToken });
-      const guestBack = await join(url, "Bo", { resumeToken: guestToken });
-      await until(() => hostBack.snapshot.pauseReason === undefined, "the game goes on");
-      expect(hostBack.snapshot.phase).toBe("playing");
-      expect(hostBack.snapshot.discardTop).toEqual(topCard);
-      expect(hostBack.snapshot.self!.hand).toEqual(hostHand);
-      expect(guestBack.snapshot.self!.hand).toEqual(guestHand);
-      await hostBack.room.leave();
-      await guestBack.room.leave();
-    } finally {
-      for (const started of [first, second]) {
-        started?.proc.kill("SIGKILL");
-        await started?.proc.exited;
-      }
+    const hostBack = await join(url, "Ada", { resumeToken: hostToken });
+    const guestBack = await join(url, "Bo", { resumeToken: guestToken });
+    await until(() => hostBack.snapshot.pauseReason === undefined, "the game goes on");
+    expect(hostBack.snapshot.phase).toBe("playing");
+    expect(hostBack.snapshot.discardTop).toEqual(topCard);
+    expect(hostBack.snapshot.self!.hand).toEqual(hostHand);
+    expect(guestBack.snapshot.self!.hand).toEqual(guestHand);
+    await hostBack.room.leave();
+    await guestBack.room.leave();
+  } finally {
+    for (const started of [first, second]) {
+      started?.proc.kill("SIGKILL");
+      await started?.proc.exited;
     }
   }
+}
 
+describe("handover", () => {
   it("goes through a file", () => handOver({ STATE_FILE: join(emptyDir, "restart.bin") }, false));
 
   it("goes through a file to a server that already runs", () => handOver({ STATE_FILE: join(emptyDir, "overlap.bin") }, true));
-
-  // Never left out in CI, where a missing REDIS_URL fails.
-  const withRedis = it.skipIf(!REDIS_URL && !process.env.CI);
 
   withRedis("goes through Redis", () => handOver({ REDIS_URL: `${REDIS_URL}/1` }, false));
 
@@ -1371,11 +1379,19 @@ describe("handover", () => {
 
   it("reports rooms that it cannot read", async () => {
     const path = join(emptyDir, "damaged.bin");
-    await Bun.write(path, "nonsense");
+    await Bun.write(`${path}.before`, "nonsense");
     const { proc, log } = await launch({ STATE_FILE: path });
     proc.kill("SIGKILL");
     await proc.exited;
     expect(log).toContain('"error":"saved rooms are damaged (8 bytes)","msg":"state_restore_failed"');
-    expect(existsSync(path)).toBe(false);
+    expect(existsSync(`${path}.before`)).toBe(false);
   });
+});
+
+describe("crash", () => {
+  it("leaves the rooms in a file for a server that already runs", () => handOver({ STATE_FILE: join(emptyDir, "crash.bin") }, true, "SIGKILL"));
+
+  withRedis("leaves the rooms in Redis", () => handOver({ REDIS_URL: `${REDIS_URL}/3` }, false, "SIGKILL"));
+
+  withRedis("leaves the rooms in Redis for a server that already runs", () => handOver({ REDIS_URL: `${REDIS_URL}/4` }, true, "SIGKILL"));
 });

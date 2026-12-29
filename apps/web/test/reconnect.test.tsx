@@ -101,6 +101,20 @@ describe("seamless auto-reconnect", () => {
     expect(screen.getAllByText("connected").length).toBeGreaterThan(0);
   });
 
+  it("waits for the room when the server ended without a word (4003)", async () => {
+    renderWithIntl(<RoomClient code="ABC234" />);
+    await waitFor(() => expect(mock.joinById).toHaveBeenCalledTimes(1));
+    act(() => mock.handlers.get("state")!(gameSnapshot({ phase: "playing" })));
+
+    // The new server does not know the room yet.
+    mock.resolveRoom.mockRejectedValueOnce(new ApiError("Room was not found.", 404, "room_not_found"));
+    act(() => mock.leaveListeners.at(-1)!(4003));
+
+    await waitFor(() => expect(mock.joinById).toHaveBeenCalledTimes(2), { timeout: 4_000 });
+    expect(mock.resolveRoom).toHaveBeenCalledTimes(3);
+    expect(screen.getAllByText("connected").length).toBeGreaterThan(0);
+  });
+
   it("does not auto-reconnect after an intentional close (4000) and offers a manual Reconnect button", async () => {
     renderWithIntl(<RoomClient code="ABC234" />);
 

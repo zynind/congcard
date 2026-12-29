@@ -28,13 +28,13 @@ Without `REDIS_URL` or `STATE_FILE`, active rooms end on every deploy.
 
 ### Zero-Disruption Redeploys (Seamless Reconnect)
 
-When either `REDIS_URL` (recommended — e.g. a Redis 7 database on Hive / private network) or `STATE_FILE` (a writable persistent volume path such as `/data/rooms.bin`) is set:
+When either `REDIS_URL` (recommended — e.g. a Redis 7 database on Hive / private network) or `STATE_FILE` (a writable persistent volume path such as `/data/rooms.bin`, to which every server adds its id) is set:
 
-1. On `SIGTERM`, the server settles in-flight animations, saves active rooms (one-shot snapshot, 5-minute TTL in Redis), and closes WebSockets with code `4001`.
+1. While it runs, the server saves its rooms every second when they have changed, and shows that it is alive. On `SIGTERM` it also finishes running animations, saves once more, and closes WebSockets with code `4001`.
 2. Connected web clients keep the table visible, show `reconnecting`, and retry automatically using their saved `resumeToken`.
-3. The new server restores the saved rooms when it boots, and keeps looking for them every second during its first 5 minutes, so it may start before the old one ends. Rooms are paused until players reconnect, and every seat, hand, score, and turn resumes.
+3. The new server takes the rooms of a server that has ended: at once after a `SIGTERM`, and after 3 to 4 seconds when the old one was killed or crashed. It keeps looking during its first 5 minutes, so it may start before the old one ends. Rooms are paused until players reconnect, and every seat, hand, score, and turn resumes.
 
-Rooms that cannot be read (damaged, or saved by a version with another format) are lost and logged as `state_restore_failed`. A crash or `SIGKILL` saves nothing.
+After a kill or a crash the last second is lost, and so is a move whose animation was still running. Rooms that cannot be read (damaged, or saved by a version with another format) are lost and logged as `state_restore_failed`; problems with the store itself are logged as `state_store_failed`.
 
 Note: `apps/server-rs/Dockerfile` runs as UID `65532` (`nonroot`). Using `REDIS_URL` avoids filesystem volume permission issues. Redis must be 6.2 or newer and reachable with `redis://` (no TLS). Give every environment its own database (`redis://.../1`), otherwise they take each other's rooms.
 

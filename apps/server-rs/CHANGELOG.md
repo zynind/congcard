@@ -13,7 +13,7 @@ The protocol changed. Release the backend and the frontend together.
 - 2v2 teams (`teamsEnabled`) for Standard, 0-7, and Flip, with alternating seats and shared round scores.
 - Teams can be dropped between rounds with `room.updateSettings { teamsEnabled: false }` when a player is gone; all other settings stay locked.
 - `chat.emote` as a light broadcast with a cooldown; it no longer writes to the action log.
-- Rooms survive a restart with `REDIS_URL` or `STATE_FILE`, also when the new server starts before the old one ends.
+- Rooms survive a restart with `REDIS_URL` or `STATE_FILE`, also when the new server starts before the old one ends, or when the old one is killed.
 - Seeded random rounds in the tests (`SIM_SEED`, `SIM_ROUNDS`, `SIM_ROUND`).
 
 ### Changed
