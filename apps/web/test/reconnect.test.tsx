@@ -89,7 +89,7 @@ describe("seamless auto-reconnect", () => {
     // Stale Colyseus reconnect token is cleared, resumeToken stays, and the board remains mounted.
     expect(localStorage.getItem(reconnectStorageKey("ABC234"))).toBeNull();
     expect(localStorage.getItem(resumeStorageKey("ABC234"))).toBe("resume-token");
-    expect(screen.getAllByText("reconnecting").length).toBeGreaterThan(0);
+    expect((await screen.findAllByText("reconnecting")).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Chat" })).toBeInTheDocument();
 
     // First retry fails with 502 (~700ms); second retry succeeds (~1100ms) with the preserved resumeToken.
