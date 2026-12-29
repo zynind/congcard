@@ -51,7 +51,7 @@ A variable of the process wins over a `.env` file in the working directory. The 
 - `src/main.rs`: raises the limit of open files and starts the server.
 - `src/config.rs`: environment variables.
 - `src/server.rs`: the event loop; accepts connections, routes requests, wakes rooms.
-- `src/store.rs`: saved rooms on their way from one server to the next, in Redis or a file.
+- `src/store.rs`: saves rooms in Redis or a file while the games go on, and takes over those of a server that has ended.
 - `src/net.rs`: open connections and the bytes that wait for them.
 - `src/http.rs`: the HTTP/1.1 the server needs.
 - `src/ws.rs`: WebSocket frames and the Colyseus messages inside them.
