@@ -25,7 +25,7 @@ jobs:
       web: ${{ steps.diff.outputs.web }}
       server: ${{ steps.diff.outputs.server }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: diff
@@ -49,11 +49,11 @@ jobs:
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.5.0"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.17.0
       - run: bun install --frozen-lockfile
@@ -74,7 +74,7 @@ jobs:
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.5.0"
@@ -99,7 +99,7 @@ jobs:
     if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: docker build -t congcard-server apps/server-rs
       - name: Start the image and read its memory
         run: |
@@ -117,7 +117,7 @@ jobs:
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build the image
         run: |
           docker build -f apps/web/Dockerfile -t congcard-web \
@@ -153,23 +153,32 @@ jobs:
     needs: changes
     if: needs.changes.outputs.web == 'true' || needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
+    # Each browser plays on a machine of its own.
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, webkit]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.5.0"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24.17.0
       # The Rust of the runner is recent enough to build a server to play on. The server job tests with the latest one.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: apps/server-rs
+          # Both build the same server.
+          save-if: ${{ matrix.project == 'chromium' }}
       - run: bun install --frozen-lockfile
-      - run: cargo build --locked -j 4
-        working-directory: apps/server-rs
-      - run: bunx playwright install --with-deps --only-shell chromium webkit
-        working-directory: apps/web
+      - name: Build the server and install the browser
+        run: |
+          (cd apps/server-rs && cargo build --locked -j 4) &
+          server=$!
+          (cd apps/web && bunx playwright install --with-deps --only-shell ${{ matrix.project }})
+          wait $server
       # Plays on the static site, as players get it. The other browser tests take too long for every push.
-      - run: bunx playwright test language-and-reload new-release
+      - run: bunx playwright test language-and-reload new-release --project=${{ matrix.project }} --fully-parallel
         working-directory: apps/web

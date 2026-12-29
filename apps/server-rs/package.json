@@ -8,7 +8,7 @@
     "start": "target/release/congcard-server",
     "build": "cargo build --release --locked -j 4",
     "test": "cargo test --locked -j 4",
-    "test:wire": "bun test ./tests/wire.test.ts",
+    "test:wire": "bun tests/run-wire.ts",
     "bench": "bun bench/run.ts"
   },
   "devDependencies": {
