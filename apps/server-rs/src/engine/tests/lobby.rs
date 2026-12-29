@@ -209,7 +209,7 @@ fn messages_with_wrong_contents_are_refused() {
 
 #[test]
 fn chat_opens_during_and_after_a_round_for_seated_players() {
-    let mut t = lobby(2, "");
+    let t = lobby(2, "");
     let id = Id::new;
     let code = |result: Res<usize>| result.map_or_else(|error| error.code, |_| "ok");
     assert_eq!(code(t.ensure_can_chat(id("a"))), "chat_closed");
