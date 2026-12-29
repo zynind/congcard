@@ -819,9 +819,9 @@ export function Lobby({
       : null;
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const { tier, setTier, autoDetected, manualTier } = useGraphicsPreset();
+  const { tier, setTier, autoDetected } = useGraphicsPreset();
   useEffect(() => afterFirstPaint(preloadGame), []);
-  useEffect(() => (tier === "high" ? afterFirstPaint(() => preloadTable3d(manualTier)) : undefined), [manualTier, tier]);
+  useEffect(() => (tier === "high" ? afterFirstPaint(preloadTable3d) : undefined), [tier]);
   const [pointer, setPointer] = useState<PointerSetting>(pointerSetting);
 
   function updateSetting(input: Partial<RoomSettings>) {

@@ -115,7 +115,6 @@ const FLAT_CASES: Array<{ name: string; options?: Partial<SeatOptions>; prepare?
         } as typeof HTMLCanvasElement.prototype.getContext;
       })
   },
-  { name: "the player prefers reduced motion", options: { reducedMotion: "reduce" } },
   { name: "graphics are set to low", options: { graphics: "low" } }
 ];
 

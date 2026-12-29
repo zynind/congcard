@@ -142,18 +142,8 @@ describe("TableScene", () => {
     expect(created).toHaveLength(0);
   });
 
-  it("defaults to high on a fresh browser (no storage) and loads 3D when explicitly switched from low to high", async () => {
+  it("activates 3D by default on a fresh browser even with reduced motion and WebGL caveat, and reloads when switching low to high", async () => {
     window.localStorage.clear();
-    const fresh = render(scene(gameSnapshot()));
-    await settle();
-    expect(created).toHaveLength(1);
-    fresh.unmount();
-
-    // Switching from low -> high explicitly must load 3D resources even if reduced motion is on and strict caveat rejected WebGL2.
-    dropParkedTable();
-    created.length = 0;
-    resetTable3dSupport();
-    window.localStorage.setItem("congcard:graphics-tier", "low");
     vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
       matches: query.includes("prefers-reduced-motion"),
       media: query,
@@ -169,6 +159,17 @@ describe("TableScene", () => {
       if (opts?.failIfMajorPerformanceCaveat) return null;
       return { getExtension: () => null };
     }) as typeof HTMLCanvasElement.prototype.getContext);
+
+    const fresh = render(scene(gameSnapshot()));
+    await settle();
+    expect(created).toHaveLength(1);
+    fresh.unmount();
+
+    // Switching from low -> high explicitly reloads 3D resources.
+    dropParkedTable();
+    created.length = 0;
+    resetTable3dSupport();
+    window.localStorage.setItem("congcard:graphics-tier", "low");
 
     function Switcher() {
       const { setTier } = useGraphicsPreset();
