@@ -26,6 +26,7 @@ import {
   Link2,
   List,
   Loader2,
+  MessageCircle,
   Monitor,
   PanelRightClose,
   PanelRightOpen,
@@ -33,6 +34,7 @@ import {
   SmilePlus,
   Sparkles,
   Trophy,
+  UserPen,
   X
 } from "lucide-react";
 import { anchorRef } from "@/lib/anchors";
@@ -62,6 +64,10 @@ import { ModeDeck, modeTitle } from "./ModeDeck";
 import { MusicLayer } from "./MusicLayer";
 import { NewReleaseNotice } from "./NewReleaseNotice";
 import { AudioControls } from "./AudioControls";
+import { GraphicsToggle } from "./GraphicsToggle";
+import { LagMonitor } from "./LagMonitor";
+import { ProfileDialog } from "./ProfileDialog";
+import { RoundChat } from "./RoundChat";
 import { preloadTable3d, TableScene } from "./TableScene";
 import { TurnBanner } from "./TurnBanner";
 import { ToolsMenu, type ConnectionStatus } from "./ToolsMenu";
@@ -138,14 +144,23 @@ export function RoomClient({ code }: RoomClientProps) {
   const [selectedCard, setSelectedCard] = useState<Card | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showCards, setShowCards] = useState(false);
+  const [showProfile, setShowProfile] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [askHome, setAskHome] = useState(false);
 
   useEffect(() => {
     goneRef.current = false;
-    const savedName = safeGet("congcard:nickname");
+    const savedName = safeGet("congcard:nickname")?.trim() ?? "";
     const savedAvatar = safeGet("congcard:avatar");
-    setNickname(savedName ?? "");
+    const hasRoomSession = Boolean(safeGet(reconnectStorageKey(code)) || safeGet(resumeStorageKey(code)));
+    let confirmedInTab = false;
+    try {
+      confirmedInTab = window.sessionStorage.getItem("congcard:profile-confirmed") === "1";
+    } catch {
+      // sessionStorage may be unavailable in restricted contexts
+    }
+    const needsInviteProfile = !savedName || (savedName === "Player" && !hasRoomSession && !confirmedInTab);
+    setNickname(needsInviteProfile ? "" : savedName);
     if (savedAvatar && AVATARS.includes(savedAvatar as (typeof AVATARS)[number])) {
       setAvatarId(savedAvatar as (typeof AVATARS)[number]);
     }
@@ -160,7 +175,7 @@ export function RoomClient({ code }: RoomClientProps) {
       roomRef.current?.leave();
       reset();
     };
-  }, [reset]);
+  }, [code, reset]);
 
   useEffect(() => {
     tRef.current = t;
@@ -316,8 +331,29 @@ export function RoomClient({ code }: RoomClientProps) {
     event.preventDefault();
     const name = draftNickname.trim();
     if (name) {
+      try {
+        window.sessionStorage.setItem("congcard:profile-confirmed", "1");
+      } catch {
+        // ignore storage errors
+      }
       setNickname(name);
     }
+  }
+
+  function saveProfile(nextName: string, nextAvatar: (typeof AVATARS)[number]) {
+    const clean = nextName.trim();
+    if (!clean) return;
+    setNickname(clean);
+    setAvatarId(nextAvatar);
+    safeSet("congcard:nickname", clean);
+    safeSet("congcard:avatar", nextAvatar);
+    try {
+      window.sessionStorage.setItem("congcard:profile-confirmed", "1");
+    } catch {
+      // ignore storage errors
+    }
+    send("room.updateProfile", { nickname: clean, avatarId: nextAvatar });
+    setShowProfile(false);
   }
 
   function send(type: string, payload?: unknown) {
@@ -379,6 +415,7 @@ export function RoomClient({ code }: RoomClientProps) {
             value={draftNickname}
             onChange={(event) => setDraftNickname(event.target.value)}
             maxLength={20}
+            autoFocus
             placeholder={t("landing.nicknamePlaceholder")}
           />
           <AvatarGrid value={avatarId} onChange={setAvatarId} />
@@ -397,6 +434,12 @@ export function RoomClient({ code }: RoomClientProps) {
   }
 
   const selfPlayer = snapshot?.players.find((player) => player.id === snapshot.self?.id);
+  const selfViewer = snapshot?.viewers.find((viewer) => viewer.id === snapshot.self?.id);
+  const currentNickname = selfPlayer?.nickname ?? selfViewer?.nickname ?? nickname;
+  const rawAvatar = selfPlayer?.avatarId ?? selfViewer?.avatarId ?? avatarId;
+  const currentAvatar = AVATARS.includes(rawAvatar as (typeof AVATARS)[number])
+    ? (rawAvatar as (typeof AVATARS)[number])
+    : avatarId;
 
   const inGame = Boolean(snapshot && snapshot.phase !== "lobby");
   // A game goes on without its player, so a stray tap on the logo asks first.
@@ -450,6 +493,7 @@ export function RoomClient({ code }: RoomClientProps) {
               }`}
             />
             {t(`room.status.${status}`)}
+            {status === "connected" ? <PingBadge ping={selfPlayer?.ping ?? 0} playerId={selfPlayer?.id} self /> : null}
           </span>
           {selfPlayer ? (
             <button
@@ -469,6 +513,21 @@ export function RoomClient({ code }: RoomClientProps) {
               <span className="tool-caption">{selfPlayer.away ? t("room.return") : t("room.away")}</span>
             </button>
           ) : null}
+          {inGame ? (
+            <button
+              type="button"
+              className="toolbar-pill text-[var(--text)] transition-colors hover:border-[var(--gold)]"
+              title={t("room.profileTitle")}
+              onClick={() => {
+                setShowProfile(true);
+                setToolsOpen(false);
+              }}
+            >
+              <UserPen size={16} aria-hidden="true" />
+              <span className="tool-caption">{t("room.profile")}</span>
+            </button>
+          ) : null}
+          {inGame ? <GraphicsToggle /> : null}
           <AudioControls />
           <NotifyToggle />
           <LanguageToggle />
@@ -516,11 +575,20 @@ export function RoomClient({ code }: RoomClientProps) {
       </header>
 
       <ErrorToast />
+      <LagMonitor active={inGame} />
 
       {askHome ? (
         <Suspense fallback={null}>
           <HomeDialog code={code} onStay={() => setAskHome(false)} onLeave={goHome} />
         </Suspense>
+      ) : null}
+      {showProfile ? (
+        <ProfileDialog
+          nickname={currentNickname}
+          avatarId={currentAvatar}
+          onSave={saveProfile}
+          onClose={() => setShowProfile(false)}
+        />
       ) : null}
       {showRules ? (
         <Suspense fallback={null}>
@@ -544,7 +612,7 @@ export function RoomClient({ code }: RoomClientProps) {
       ) : snapshot.phase === "lobby" ? (
         <>
           <NewReleaseNotice />
-          <Lobby snapshot={snapshot} code={code} send={send} />
+          <Lobby snapshot={snapshot} code={code} send={send} onEditProfile={() => setShowProfile(true)} />
         </>
       ) : snapshot.phase === "dealing" ? (
         <Suspense fallback={null}><RoundDealBoard snapshot={snapshot} send={send} /></Suspense>
@@ -555,7 +623,7 @@ export function RoomClient({ code }: RoomClientProps) {
           onLeave={leaveToHome}
           selectedCard={selectedCard}
           setSelectedCard={setSelectedCard}
-          rulesOpen={showRules || askHome}
+          rulesOpen={showRules || askHome || showProfile}
           onOpenRules={() => setShowRules(true)}
         />
       )}
@@ -708,11 +776,13 @@ function SettingsSection({
 export function Lobby({
   snapshot,
   code,
-  send
+  send,
+  onEditProfile
 }: {
   snapshot: GameSnapshot;
   code: string;
   send: (type: string, payload?: unknown) => void;
+  onEditProfile?: () => void;
 }) {
   const t = useTranslations();
   const slideRef = useListSlide(DEFAULT_SLIDE);
@@ -749,9 +819,9 @@ export function Lobby({
       : null;
   const [copied, setCopied] = useState<"code" | "link" | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const { tier, setTier, autoDetected } = useGraphicsPreset();
+  const { tier, setTier, autoDetected, manualTier } = useGraphicsPreset();
   useEffect(() => afterFirstPaint(preloadGame), []);
-  useEffect(() => (tier === "high" ? afterFirstPaint(preloadTable3d) : undefined), [tier]);
+  useEffect(() => (tier === "high" ? afterFirstPaint(() => preloadTable3d(manualTier)) : undefined), [manualTier, tier]);
   const [pointer, setPointer] = useState<PointerSetting>(pointerSetting);
 
   function updateSetting(input: Partial<RoomSettings>) {
@@ -846,22 +916,37 @@ export function Lobby({
                       {t("lobby.kick")}
                     </button>
                   ) : null}
-                  {teamsOn && player.id === snapshot.self?.id ? (
-                    <div className="team-picker" role="group" aria-label={t("teams.choose")}>
-                      {TEAMS.map((team) => (
+                  {player.id === snapshot.self?.id && (onEditProfile || teamsOn) ? (
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                      {onEditProfile ? (
                         <button
-                          key={team}
                           type="button"
-                          className={`team-choice ${team === 0 ? "is-a" : "is-b"}`}
-                          aria-pressed={player.team === team}
-                          disabled={player.away}
-                          onClick={() => {
-                            if (player.team !== team) send("room.setTeam", { team });
-                          }}
+                          className="button secondary lobby-edit-profile"
+                          onClick={onEditProfile}
+                          title={t("room.profileTitle")}
                         >
-                          {t("teams.name", { team: teamLetter(team) })}
+                          <UserPen size={15} aria-hidden="true" />
+                          {t("room.rename")}
                         </button>
-                      ))}
+                      ) : null}
+                      {teamsOn ? (
+                        <div className="team-picker" role="group" aria-label={t("teams.choose")}>
+                          {TEAMS.map((team) => (
+                            <button
+                              key={team}
+                              type="button"
+                              className={`team-choice ${team === 0 ? "is-a" : "is-b"}`}
+                              aria-pressed={player.team === team}
+                              disabled={player.away}
+                              onClick={() => {
+                                if (player.team !== team) send("room.setTeam", { team });
+                              }}
+                            >
+                              {t("teams.name", { team: teamLetter(team) })}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                 </motion.div>
@@ -1508,6 +1593,7 @@ export function Board({
       <div className={`play-layout${docked ? " is-docked" : ""}${watching ? " is-watching" : ""}`}>
         <GameUtilityDock
           snapshot={snapshot}
+          send={send}
           docked={docked}
           canDock={canDock}
           onToggleSidebar={toggleSidebar}
@@ -1827,17 +1913,19 @@ function ViewerStatus({ role, finishedRank }: { role: ParticipantRole; finishedR
   );
 }
 
-type UtilityPanel = "log" | "scores" | "viewers" | "reactions";
+type UtilityPanel = "log" | "scores" | "viewers" | "chat" | "reactions";
 
 const UTILITY_PANEL_TITLES: Record<UtilityPanel, string> = {
   log: "board.log",
   scores: "board.scoreboard",
   viewers: "board.viewers",
+  chat: "chat.title",
   reactions: "reactions.title"
 };
 
 function GameUtilityDock({
   snapshot,
+  send,
   docked,
   canDock,
   onToggleSidebar,
@@ -1848,6 +1936,7 @@ function GameUtilityDock({
   reactions
 }: {
   snapshot: GameSnapshot;
+  send: (type: string, payload?: unknown) => void;
   docked: boolean;
   canDock: boolean;
   onToggleSidebar: () => void;
@@ -1859,6 +1948,14 @@ function GameUtilityDock({
 }) {
   const t = useTranslations();
   const away = Boolean(snapshot.players.find((player) => player.id === snapshot.self?.id)?.away);
+  const chatCount = useRoomStore((state) => state.chat.length);
+  const [seenChatCount, setSeenChatCount] = useState(chatCount);
+  useEffect(() => {
+    if (panel === "chat" || chatCount < seenChatCount) {
+      setSeenChatCount(chatCount);
+    }
+  }, [chatCount, panel, seenChatCount]);
+  const unreadChat = panel === "chat" ? 0 : Math.max(0, chatCount - seenChatCount);
   const reactionTrigger = useRef<HTMLButtonElement | null>(null);
   const reactionsOpen = panel === "reactions";
   const close = () => {
@@ -1940,6 +2037,22 @@ function GameUtilityDock({
           <Eye size={18} aria-hidden="true" />
           <span>{snapshot.viewers.length}</span>
         </button>
+        <button
+          type="button"
+          className={`relative ${panel === "chat" ? "is-active" : ""}`}
+          aria-pressed={panel === "chat"}
+          aria-label={t("chat.title")}
+          title={t("chat.title")}
+          onClick={() => onSelect("chat")}
+        >
+          <MessageCircle size={18} aria-hidden="true" />
+          <span>{t("chat.title")}</span>
+          {unreadChat > 0 ? (
+            <em className="chat-unread-dot" aria-label={String(unreadChat)}>
+              {unreadChat > 9 ? "9+" : unreadChat}
+            </em>
+          ) : null}
+        </button>
         {snapshot.self?.role === "player" ? (
           <button
             ref={reactionTrigger}
@@ -1978,6 +2091,7 @@ function GameUtilityDock({
               away={away}
               reactions={reactions}
               snapshot={snapshot}
+              send={send}
             />
           </aside>
         ) : null
@@ -2009,6 +2123,7 @@ function GameUtilityDock({
                 away={away}
                 reactions={reactions}
                 snapshot={snapshot}
+                send={send}
               />
             </motion.aside>
           ) : null}
@@ -2027,7 +2142,8 @@ function UtilityPanelBody({
   docked,
   away,
   reactions,
-  snapshot
+  snapshot,
+  send
 }: {
   panel: UtilityPanel;
   entries: GameSnapshot["actionLog"];
@@ -2037,6 +2153,7 @@ function UtilityPanelBody({
   away: boolean;
   reactions: ReactionSender;
   snapshot: GameSnapshot;
+  send: (type: string, payload?: unknown) => void;
 }) {
   const t = useTranslations();
   return (
@@ -2057,6 +2174,17 @@ function UtilityPanelBody({
       ) : null}
 
       {panel === "reactions" ? <ReactionMenu disabled={reactions.coolingDown || away} onSend={reactions.sendReaction} /> : null}
+
+      {panel === "chat" ? (
+        <div className="game-utility-chat">
+          <RoundChat
+            players={snapshot.players}
+            selfId={snapshot.self?.id}
+            canSend={Boolean(snapshot.self?.role === "player" && !away)}
+            send={send}
+          />
+        </div>
+      ) : null}
 
       {panel === "scores" ? (
         <div className="game-utility-list viewer-scores">

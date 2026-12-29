@@ -53,6 +53,15 @@
     "homeStay": "Tetap main",
     "homeLeave": "Ke beranda",
     "rules": "Aturan",
+    "profile": "Profil",
+    "rename": "Ubah",
+    "profileTitle": "Ubah profil",
+    "saveProfile": "Simpan",
+    "graphicsShort": "Grafis: {level}",
+    "graphicsToggle": "Kualitas grafis: {level}",
+    "lagDetected": "Terdeteksi lag — turunkan grafis ke Rendah agar lebih lancar?",
+    "switchToLow": "Turunkan ke Rendah",
+    "dismissLag": "Nanti",
     "away": "Jeda",
     "return": "Kembali",
     "leave": "Keluar",
@@ -351,6 +360,7 @@
     "joinedWaiting": "{name} menunggu ronde berikutnya.",
     "joinedSpectator": "{name} bergabung sebagai penonton.",
     "joinedNextRound": "{name} masuk ke ronde berikutnya.",
+    "renamed": "{oldName} mengganti nama menjadi {name}.",
     "left": "{name} keluar.",
     "reconnected": "{name} tersambung kembali.",
     "reconnectedWaiting": "{name} tersambung kembali sebagai pemain menunggu.",
@@ -524,7 +534,7 @@
     "teamsUnbalanced": "Tim harus 2 lawan 2.",
     "kickLockedTeams": "Pemain tidak dapat dikeluarkan selama permainan tim.",
     "cannotCatchPartner": "Kamu tidak dapat menangkap rekan setimmu.",
-    "chatClosed": "Obrolan terbuka setelah ronde selesai."
+    "chatClosed": "Obrolan terbuka saat permainan dimulai."
   },
   "challenge": {
     "title": "Tantangan Wild +4",

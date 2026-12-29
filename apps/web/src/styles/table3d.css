@@ -170,17 +170,6 @@
   filter: brightness(1.12);
 }
 
-/* A dot in the color of the ping leaves the room on a seat to the name. The lobby shows the number. */
-.tableseat .ping-badge {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  font-size: 0;
-  vertical-align: middle;
-}
-
 /* The two labels share the distance between the piles, and the name of the color is the longer one. */
 .color-label { max-width: calc(var(--face-width) * 1.65); }
 
@@ -252,6 +241,8 @@
 }
 
 .table-stage .seat-name {
+  max-width: none;
+  justify-content: flex-start;
   text-align: left;
   align-self: end;
   font-size: 13px;
@@ -775,6 +766,8 @@
 
   .table-strip .opponent-strip .seat-name,
   .table-strip .opponent-strip .seat-result {
+    max-width: none;
+    justify-content: flex-start;
     margin: 0;
     text-align: left;
     font-size: clamp(10px, 2.8vw, 11px);

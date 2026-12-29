@@ -101,6 +101,11 @@ export default function HomePage() {
     try {
       safeSet("congcard:nickname", nickname.trim() || "Player");
       safeSet("congcard:avatar", avatarId);
+      try {
+        window.sessionStorage.setItem("congcard:profile-confirmed", "1");
+      } catch {
+        // ignore storage errors
+      }
       await action();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : t("common.actionFailed"));

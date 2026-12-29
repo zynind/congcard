@@ -2,8 +2,8 @@
 
 import { m as motion } from "framer-motion";
 import { useTranslations } from "next-intl";
-import type { Color, FlipSide } from "@congcard/shared";
-import { DARK_COLORS, LIGHT_COLORS } from "@congcard/shared";
+import type { Color, FlipSide } from "@congcard/shared/protocol";
+import { DARK_COLORS, LIGHT_COLORS } from "@congcard/shared/protocol";
 
 interface ColorPickerProps {
   disabled?: boolean;

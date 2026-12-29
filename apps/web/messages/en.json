@@ -53,6 +53,15 @@
     "homeStay": "Keep playing",
     "homeLeave": "Go to home",
     "rules": "Rules",
+    "profile": "Profile",
+    "rename": "Edit",
+    "profileTitle": "Edit profile",
+    "saveProfile": "Save",
+    "graphicsShort": "Graphics: {level}",
+    "graphicsToggle": "Graphics quality: {level}",
+    "lagDetected": "Lag detected — switch graphics to Low for smoother play?",
+    "switchToLow": "Switch to Low",
+    "dismissLag": "Later",
     "away": "Away",
     "return": "Return",
     "leave": "Leave",
@@ -351,6 +360,7 @@
     "joinedWaiting": "{name} is waiting for the next round.",
     "joinedSpectator": "{name} joined as a spectator.",
     "joinedNextRound": "{name} joined the next round.",
+    "renamed": "{oldName} is now known as {name}.",
     "left": "{name} left the room.",
     "reconnected": "{name} reconnected.",
     "reconnectedWaiting": "{name} reconnected as a waiting player.",
@@ -524,7 +534,7 @@
     "teamsUnbalanced": "Teams must be 2 against 2.",
     "kickLockedTeams": "Players cannot be kicked during a team game.",
     "cannotCatchPartner": "You cannot catch your own partner.",
-    "chatClosed": "Chat opens when the round is over."
+    "chatClosed": "Chat opens when the match starts."
   },
   "challenge": {
     "title": "Wild +4 challenge",

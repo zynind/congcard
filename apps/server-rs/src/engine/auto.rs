@@ -348,8 +348,8 @@ impl Game {
 
     pub fn ensure_can_chat(&self, id: Id) -> Res<usize> {
         let index = self.ensure_can_emote(id)?;
-        if !matches!(self.phase, Phase::RoundEnd | Phase::GameEnd) {
-            return fail("chat_closed", "Chat opens when the round is over.");
+        if self.phase == Phase::Lobby {
+            return fail("chat_closed", "Chat opens when the match starts.");
         }
         Ok(index)
     }

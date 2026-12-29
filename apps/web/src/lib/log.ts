@@ -269,6 +269,10 @@ export function translateLog(message: string, t: Translate): string {
   }
 
   // Hot path 4: two-player templates without RegExp
+  const renamedIdx = message.indexOf(" is now known as ");
+  if (renamedIdx > 0) {
+    return t("log.renamed", { oldName: message.slice(0, renamedIdx), name: message.slice(renamedIdx + 17, len - 1) });
+  }
   const caughtIdx = message.indexOf(" caught ");
   if (caughtIdx > 0) {
     return t("log.caught", { name: message.slice(0, caughtIdx), target: message.slice(caughtIdx + 8, len - 1) });

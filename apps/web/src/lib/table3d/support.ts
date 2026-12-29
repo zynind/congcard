@@ -1,6 +1,7 @@
 const BLOCK_KEY = "congcard:table3d-off";
 let blocked = false;
-let webgl2: boolean | null = null;
+let webgl2Strict: boolean | null = null;
+let webgl2Relaxed: boolean | null = null;
 
 export function isTable3dBlocked(): boolean {
   if (blocked) return true;
@@ -21,20 +22,48 @@ export function blockTable3d(): void {
   }
 }
 
-/** Software renderers count as unsupported: the flat table is faster there. */
-export function canCreateWebGL2(): boolean {
-  if (webgl2 !== null) return webgl2;
+/** Re-enables the 3D table when the player explicitly switches back to high graphics. */
+export function unblockTable3d(): void {
+  blocked = false;
+  webgl2Strict = null;
+  webgl2Relaxed = null;
   try {
-    const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
-    webgl2 = Boolean(gl);
-    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    window.sessionStorage.removeItem(BLOCK_KEY);
   } catch {
-    webgl2 = false;
+    // Storage may be denied; the module flag still covers this page.
   }
-  return webgl2;
+}
+
+/**
+ * Checks for WebGL2 support. By default refuses software renderers (`failIfMajorPerformanceCaveat`),
+ * but when `allowCaveat` is true (user explicitly chose High), falls back to standard WebGL2 so
+ * GPUs on Chromium's caveat list can still render 3D while FrameBudget guards frame rate.
+ */
+export function canCreateWebGL2(allowCaveat = false): boolean {
+  if (webgl2Strict === null) {
+    try {
+      const gl = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true });
+      webgl2Strict = Boolean(gl);
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      webgl2Strict = false;
+    }
+  }
+  if (webgl2Strict || !allowCaveat) return webgl2Strict;
+  if (webgl2Relaxed === null) {
+    try {
+      const gl = document.createElement("canvas").getContext("webgl2");
+      webgl2Relaxed = Boolean(gl);
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      webgl2Relaxed = false;
+    }
+  }
+  return webgl2Relaxed;
 }
 
 export function resetTable3dSupport(): void {
   blocked = false;
-  webgl2 = null;
+  webgl2Strict = null;
+  webgl2Relaxed = null;
 }

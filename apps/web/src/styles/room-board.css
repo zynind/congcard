@@ -66,6 +66,8 @@
 .home-dialog p { color: var(--muted); line-height: 1.5; }
 .home-dialog-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; }
 .home-dialog-actions .button { padding-inline: 10px; }
+.profile-dialog { width: min(460px, calc(100% - 24px)); }
+.lobby-edit-profile { min-height: 36px; padding: 6px 12px; font-size: 13px; }
 
 .room-title-row h1 {
   overflow-wrap: anywhere;

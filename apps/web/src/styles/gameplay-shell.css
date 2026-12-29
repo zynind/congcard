@@ -334,7 +334,7 @@
 }
 
 /* Keep every tool accessible without letting the toolbar wrap over the table. */
-@media (max-width: 1070px) {
+@media (max-width: 1220px) {
   .room-toolbar .tool-caption {
     position: absolute;
     width: 1px;
@@ -411,6 +411,10 @@
     min-height: 8px;
     background: transparent;
     border: 0;
+  }
+
+  .app-shell .room-toolbar > span:first-child .ping-badge {
+    display: none;
   }
 
   .app-shell .room-toolbar > [role="group"] {
@@ -686,6 +690,39 @@
 }
 
 .round-chat-count[data-low] { color: var(--red-strong); }
+
+.game-utility-chat {
+  padding: 10px;
+}
+
+.game-utility-chat .round-chat {
+  background: rgba(4, 16, 13, 0.72);
+  border: 1px solid var(--border-soft);
+}
+
+.game-utility-chat .round-chat-list {
+  min-height: 120px;
+  max-height: min(320px, 42dvh);
+}
+
+.chat-unread-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  display: inline-grid;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #221a07;
+  font-size: 10px;
+  font-style: normal;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
 
 /* Waiting for a turn is not a fault: cards stay solid instead of turning see-through. */
 button.card-face:disabled,

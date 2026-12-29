@@ -19,8 +19,8 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)";
 const loadScene = () => import("@/lib/table3d/scene");
 
 /** For players with high graphics, before the game starts. Whoever cannot have the 3D table does not load it. */
-export function preloadTable3d(): void {
-  if (window.matchMedia(REDUCED_MOTION).matches || isTable3dBlocked() || !canCreateWebGL2()) return;
+export function preloadTable3d(manual = false): void {
+  if ((!manual && window.matchMedia(REDUCED_MOTION).matches) || isTable3dBlocked() || !canCreateWebGL2(manual)) return;
   loadScene().catch(() => undefined);
 }
 
@@ -46,8 +46,11 @@ export function TableScene({ snapshot }: { snapshot: GameSnapshot }) {
   const tableRef = useRef<Table3d | null>(null);
   const snapshotRef = useRef(snapshot);
   const active = useTable3dActive();
-  const { tier } = useGraphicsPreset();
-  const enabled = useMotionAllowed() && tier === "high";
+  const { tier, manualTier, reloadNonce, reportLag } = useGraphicsPreset();
+  const reportLagRef = useRef(reportLag);
+  reportLagRef.current = reportLag;
+  const motionAllowed = useMotionAllowed();
+  const enabled = tier === "high" && (motionAllowed || manualTier);
   const enabledRef = useRef(enabled);
   enabledRef.current = enabled;
 
@@ -64,7 +67,10 @@ export function TableScene({ snapshot }: { snapshot: GameSnapshot }) {
         console.warn("[table3d] falling back to flat table:", reason);
         if (getActiveTable() === table) setActiveTable(null);
         tableRef.current = null;
-        if (reason === "slow") blockTable3d();
+        if (reason === "slow") {
+          blockTable3d();
+          reportLagRef.current();
+        }
       }
     };
     const adopt = (next: Table3d) => {
@@ -73,7 +79,7 @@ export function TableScene({ snapshot }: { snapshot: GameSnapshot }) {
       next.sync(tableStateFromSnapshot(snapshotRef.current));
     };
     const start = async () => {
-      if (!canCreateWebGL2()) return;
+      if (!canCreateWebGL2(manualTier)) return;
       const { createTable3d } = await loadScene();
       if (cancelled) return;
       const created = await createTable3d(options);
@@ -105,7 +111,7 @@ export function TableScene({ snapshot }: { snapshot: GameSnapshot }) {
       if (table?.alive && enabledRef.current) parkTable(table);
       else table?.dispose();
     };
-  }, [enabled]);
+  }, [enabled, manualTier, reloadNonce]);
 
   useEffect(() => {
     const previous = snapshotRef.current;

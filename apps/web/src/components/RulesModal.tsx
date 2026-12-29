@@ -3,8 +3,8 @@
 import { useEffect } from "react";
 import { AnimatePresence, m as motion } from "framer-motion";
 import { useTranslations } from "next-intl";
-import { getChaosSpecialSpawnMode, getChaosSpecialSpawnPercent, supportsTeams } from "@congcard/shared";
-import type { RoomSettings } from "@congcard/shared";
+import { getChaosSpecialSpawnMode, getChaosSpecialSpawnPercent, supportsTeams } from "@congcard/shared/protocol";
+import type { RoomSettings } from "@congcard/shared/protocol";
 import { shouldIgnoreShortcut } from "@/lib/shortcuts";
 
 interface RulesModalProps {
@@ -68,7 +68,7 @@ export function RulesModal({ open, onClose, settings }: RulesModalProps) {
             animate={{ scale: 1, y: 0, opacity: 1 }}
             exit={{ scale: 0.9, y: 10, opacity: 0 }}
             transition={{ type: "spring", stiffness: 320, damping: 26 }}
-            className="mobile-modal modal-medium panel no-scrollbar relative flex flex-col gap-5 p-5 shadow-[var(--shadow-pop)] md:p-7"
+            className="mobile-modal modal-medium panel premium-scroll relative flex flex-col gap-5 p-5 shadow-[var(--shadow-pop)] md:p-7"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">

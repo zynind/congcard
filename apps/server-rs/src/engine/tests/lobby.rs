@@ -208,17 +208,51 @@ fn messages_with_wrong_contents_are_refused() {
 }
 
 #[test]
-fn chat_opens_after_a_round_for_seated_players() {
-    let mut t = table("g1 | g2", "");
-    t.join("watcher");
+fn chat_opens_during_and_after_a_round_for_seated_players() {
+    let mut t = lobby(2, "");
     let id = Id::new;
     let code = |result: Res<usize>| result.map_or_else(|error| error.code, |_| "ok");
     assert_eq!(code(t.ensure_can_chat(id("a"))), "chat_closed");
+
+    let mut t = table("g1 | g2", "");
+    t.join("watcher");
+    assert_eq!(code(t.ensure_can_chat(id("a"))), "ok");
     assert_eq!(code(t.ensure_can_emote(id("a"))), "ok");
     assert_eq!(code(t.ensure_can_emote(id("watcher"))), "player_not_found");
+    assert_eq!(code(t.ensure_can_chat(id("watcher"))), "player_not_found");
     t.ok("b leaves");
     assert_eq!(code(t.ensure_can_emote(id("b"))), "player_away");
+    assert_eq!(code(t.ensure_can_chat(id("b"))), "player_away");
     t.phase = Phase::RoundEnd;
     assert_eq!(code(t.ensure_can_chat(id("a"))), "ok");
     assert_eq!(code(t.ensure_can_chat(id("b"))), "player_away");
+}
+
+#[test]
+fn players_and_viewers_can_rename_their_profile_anytime() {
+    let mut t = table("g1 | g2", "");
+    t.join("c");
+
+    let body = |nickname: &str, avatar: Option<&str>| {
+        let mut fields = vec![("nickname".into(), Value::Str(nickname.to_owned()))];
+        if let Some(avatar) = avatar {
+            fields.push(("avatarId".into(), Value::Str(avatar.to_owned())));
+        }
+        Value::Map(fields)
+    };
+
+    must(perform(&mut t.game, Id::new("a"), "room.updateProfile", &body("  Zainal  ", Some("dragon"))).unwrap());
+    t.sync();
+    t.shows("players.0: nickname=Zainal avatarId=dragon");
+
+    must(perform(&mut t.game, Id::new("c"), "room.updateProfile", &body("ViewerBaru", Some("panda"))).unwrap());
+    t.sync();
+    t.shows("viewers.0: nickname=ViewerBaru avatarId=panda");
+
+    // Reject empty, over-long, or unknown avatar payloads without mutating state.
+    for bad in [body("   ", None), body("123456789012345678901", None), body("OkName", Some("not-an-avatar"))] {
+        let res = perform(&mut t.game, Id::new("a"), "room.updateProfile", &bad).unwrap();
+        assert!(res.is_err_and(|error| error.code == "invalid_action"));
+    }
+    t.shows("players.0: nickname=Zainal avatarId=dragon");
 }

@@ -179,6 +179,7 @@ describe("monorepo cross-module invariants and regressions", () => {
       "Ana joined as a waiting player.",
       "Ana joined as a spectator.",
       "Ana joined the next round.",
+      "Ana is now known as Budi.",
       "Ana began dealing.",
       "Ana reshuffled the deck.",
       "Ana is now the dealer.",

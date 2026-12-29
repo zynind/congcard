@@ -65,6 +65,11 @@ export const joinOptionsSchema = z.object({
   supportsDelta: z.boolean().optional()
 });
 
+export const updateProfileSchema = z.object({
+  nickname: z.string().trim().min(1).max(20),
+  avatarId: z.enum(AVATARS).optional()
+});
+
 export const playCardSchema = z.object({
   cardId: z.string().min(1),
   declaredColor: z.enum(COLORS).optional()

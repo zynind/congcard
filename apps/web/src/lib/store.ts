@@ -24,6 +24,8 @@ interface RoomStore {
   pingOnlySnapshot: GameSnapshot | null;
   /** Per-player live ping map subscribed exclusively by PingBadge leaves. */
   pings: Record<string, number>;
+  /** Local client round-trip latency in ms for the header badge (also covers viewers). */
+  selfPing: number;
   events: UiEvent[];
   /** Latest reaction per player id; entries remove themselves after REACTION_VISIBLE_MS. */
   reactions: Record<string, ActiveReaction>;
@@ -200,6 +202,7 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
   boardSnapshot: null,
   pingOnlySnapshot: null,
   pings: {},
+  selfPing: 0,
   events: [],
   reactions: {},
   chat: [],
@@ -293,13 +296,21 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
   addChat: (message) => set((state) => ({ chat: [...state.chat, message].slice(-MAX_CHAT_MESSAGES) })),
   noteRoundTrip: (ms) => {
     if (!Number.isFinite(ms) || ms < 0) return;
+    const rounded = ms > 0 ? Math.max(1, Math.round(ms)) : 0;
     roundTrips.push(ms);
     if (roundTrips.length > ROUND_TRIP_WINDOW) roundTrips.shift();
     const next = Math.min(MAX_ONE_WAY_MS, Math.min(...roundTrips) / 2);
-    // Small changes would only re-render the board.
-    if (clockOffsetSamples.length === 0 || Math.abs(next - oneWayMs) < CLOCK_STEP_MS) return;
-    oneWayMs = next;
-    set({ clockOffset: Math.max(...clockOffsetSamples) + oneWayMs });
+    const shouldUpdateOffset = clockOffsetSamples.length > 0 && Math.abs(next - oneWayMs) >= CLOCK_STEP_MS;
+    if (shouldUpdateOffset) {
+      oneWayMs = next;
+    }
+    const prevSelfPing = get().selfPing;
+    if (!shouldUpdateOffset && prevSelfPing === rounded) return;
+    set(
+      shouldUpdateOffset
+        ? { clockOffset: Math.max(...clockOffsetSamples) + oneWayMs, selfPing: rounded }
+        : { selfPing: rounded }
+    );
   },
   setError: (message, code) => {
     if (!message) {
@@ -322,6 +333,7 @@ export const useRoomStore = create<RoomStore>((set, get) => ({
       boardSnapshot: null,
       pingOnlySnapshot: null,
       pings: {},
+      selfPing: 0,
       events: [],
       reactions: {},
       chat: [],

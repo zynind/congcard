@@ -47,13 +47,5 @@ export const PRESETS: Record<GraphicsTier, AnimationPreset> = {
 };
 
 export function detectGraphicsTier(): GraphicsTier {
-  if (typeof window === "undefined") return "high";
-
-  const mem = (navigator as any).deviceMemory ?? 8;
-  const cores = navigator.hardwareConcurrency ?? 8;
-  const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-  if (prefersReduced) return "low";
-  if (mem < 4 || cores < 4) return "low";
   return "high";
 }

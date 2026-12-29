@@ -13,6 +13,7 @@ pub fn perform(game: &mut Game, id: Id, kind: &str, body: &Value) -> Option<Res>
         "room.ready" => game.set_ready(id, matches!(body.get("ready"), None | Some(Value::Nil)) || flag(body, "ready")),
         "room.updateSettings" => settings(body).and_then(|input| game.update_settings(id, input)),
         "room.setAway" => boolean(body, "away").and_then(|away| game.set_away(id, away)),
+        "room.updateProfile" => update_profile(game, id, body),
         "room.setTeam" => team(body).and_then(|team| game.set_team(id, team)),
         "room.addBot" => game.add_bot(id),
         "room.kick" => person(body, "playerId").and_then(|target| game.kick(id, target)),
@@ -63,6 +64,19 @@ fn settings(body: &Value) -> Res<Input> {
         Value::Undefined | Value::Nil => Ok(Input::default()),
         body => Input::parse(body).ok_or(INVALID),
     }
+}
+
+fn update_profile(game: &mut Game, id: Id, body: &Value) -> Res {
+    let raw = body.get("nickname").and_then(Value::as_str).ok_or(INVALID)?;
+    let nickname = crate::chat::trim(raw);
+    if !(1..=20).contains(&crate::chat::utf16_len(nickname)) {
+        return Err(INVALID);
+    }
+    let avatar = match body.get("avatarId") {
+        None | Some(Value::Nil) => None,
+        Some(value) => Some(value.as_str().and_then(Avatar::parse).ok_or(INVALID)?),
+    };
+    game.update_profile(id, nickname.into(), avatar)
 }
 
 fn team(body: &Value) -> Res<u32> {

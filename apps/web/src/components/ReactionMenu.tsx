@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { EMOTE_COOLDOWN_MS, EMOTE_IDS, type EmoteId, type PublicPlayer } from "@congcard/shared";
+import { EMOTE_COOLDOWN_MS, EMOTE_IDS, type EmoteId, type PublicPlayer } from "@congcard/shared/protocol";
 import { useRoomStore } from "@/lib/store";
 
 export function useReactionSender(send: (type: string, payload?: unknown) => void) {

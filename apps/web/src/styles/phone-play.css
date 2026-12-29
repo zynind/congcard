@@ -104,6 +104,10 @@
     font-size: 12px;
   }
 
+  [data-tools="open"] .room-header.is-playing .room-toolbar > span:first-child .ping-badge {
+    display: inline;
+  }
+
   [data-tools="open"] .room-header.is-playing .room-toolbar button.toolbar-pill {
     width: 100%;
     min-height: 44px;

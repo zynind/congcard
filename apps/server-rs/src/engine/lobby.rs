@@ -181,6 +181,36 @@ impl Game {
         Ok(())
     }
 
+    pub fn update_profile(&mut self, id: Id, nickname: Rc<str>, avatar: Option<Avatar>) -> Res {
+        if let Some(index) = self.find(id) {
+            if !self.players[index].connected {
+                return fail("player_disconnected", "You must be connected to update your profile.");
+            }
+            let previous = std::mem::replace(&mut self.players[index].nickname, nickname.clone());
+            if let Some(avatar) = avatar {
+                self.players[index].avatar = avatar;
+            }
+            if previous != nickname {
+                self.log(Log::Room, &format!("{previous} is now known as {nickname}."));
+            }
+            return Ok(());
+        }
+        if let Some(viewer) = self.viewers.iter_mut().find(|viewer| viewer.id == id) {
+            if !viewer.connected {
+                return fail("player_disconnected", "You must be connected to update your profile.");
+            }
+            let previous = std::mem::replace(&mut viewer.nickname, nickname.clone());
+            if let Some(avatar) = avatar {
+                viewer.avatar = avatar;
+            }
+            if previous != nickname {
+                self.log(Log::Room, &format!("{previous} is now known as {nickname}."));
+            }
+            return Ok(());
+        }
+        fail("player_not_found", "Player was not found.")
+    }
+
     /// Players keep their seat when they leave; viewers do not have one. Returns whether `id` was watching.
     pub fn remove_viewer(&mut self, id: Id) -> bool {
         let Some(index) = self.viewers.iter().position(|viewer| viewer.id == id) else { return false };

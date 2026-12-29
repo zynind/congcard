@@ -1,8 +1,8 @@
 import { StrictMode } from "react";
-import { act, render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GameSnapshot, PresentationEvent } from "@congcard/shared";
-import { AnimationProvider } from "../src/components/AnimationProvider";
+import { AnimationProvider, useGraphicsPreset } from "../src/components/AnimationProvider";
 import { exchangeFlights, exchangeGainPlayerIds, toTableFlight } from "../src/components/FlightLayer";
 import { TableScene } from "../src/components/TableScene";
 import { PARK_MS, dropParkedTable } from "../src/lib/table3d/parking";
@@ -140,6 +140,53 @@ describe("TableScene", () => {
     render(scene(gameSnapshot()));
     await settle();
     expect(created).toHaveLength(0);
+  });
+
+  it("defaults to high on a fresh browser (no storage) and loads 3D when explicitly switched from low to high", async () => {
+    window.localStorage.clear();
+    const fresh = render(scene(gameSnapshot()));
+    await settle();
+    expect(created).toHaveLength(1);
+    fresh.unmount();
+
+    // Switching from low -> high explicitly must load 3D resources even if reduced motion is on and strict caveat rejected WebGL2.
+    dropParkedTable();
+    created.length = 0;
+    resetTable3dSupport();
+    window.localStorage.setItem("congcard:graphics-tier", "low");
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addListener() {},
+      removeListener() {},
+      addEventListener() {},
+      removeEventListener() {},
+      dispatchEvent: () => false
+    }));
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((kind: string, opts?: { failIfMajorPerformanceCaveat?: boolean }) => {
+      if (kind !== "webgl2") return null;
+      if (opts?.failIfMajorPerformanceCaveat) return null;
+      return { getExtension: () => null };
+    }) as typeof HTMLCanvasElement.prototype.getContext);
+
+    function Switcher() {
+      const { setTier } = useGraphicsPreset();
+      return <button type="button" onClick={() => setTier("high")}>go-high</button>;
+    }
+
+    render(
+      <AnimationProvider>
+        <Switcher />
+        <TableScene snapshot={gameSnapshot()} />
+      </AnimationProvider>
+    );
+    await settle();
+    expect(created).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "go-high" }));
+    await settle();
+    expect(created).toHaveLength(1);
   });
 });
 

@@ -234,7 +234,7 @@ export function CardsModal({ open, onClose, modeId, settings }: CardsModalProps)
               animate={{ scale: 1, y: 0, opacity: 1 }}
               exit={{ scale: 0.9, y: 10, opacity: 0 }}
               transition={{ type: "spring", stiffness: 320, damping: 26 }}
-              className="mobile-modal modal-medium panel no-scrollbar relative flex max-h-[90dvh] flex-col gap-5 p-5 shadow-[var(--shadow-pop)] md:p-7"
+              className="mobile-modal modal-medium panel relative flex max-h-[90dvh] flex-col gap-5 p-5 shadow-[var(--shadow-pop)] md:p-7"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="flex items-center justify-between gap-3">
@@ -244,7 +244,7 @@ export function CardsModal({ open, onClose, modeId, settings }: CardsModalProps)
                 </button>
               </div>
 
-              <div className="flex flex-col gap-6 overflow-y-auto pr-1">
+              <div className="premium-scroll flex flex-col gap-6 overflow-y-auto pr-2">
                 {groups.map((group) => (
                   <section key={group.label}>
                     <h3 className="mb-2 text-sm font-bold uppercase tracking-wider text-[var(--muted)]">

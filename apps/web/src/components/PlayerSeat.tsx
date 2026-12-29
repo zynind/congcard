@@ -138,10 +138,10 @@ export const PlayerSeat = memo(function PlayerSeat({
         ) : null}
       </div>
 
-      <div className="seat-name mt-1 max-w-[96px] truncate text-center text-xs font-black leading-tight">
-        {player.team !== undefined ? <><TeamBadge team={player.team} /> </> : null}
-        {player.nickname}
-        {isSelf ? <span className="text-[var(--gold)]"> ★</span> : null}
+      <div className="seat-name mt-1 flex max-w-[104px] items-baseline justify-center gap-0.5 text-center text-xs font-black leading-tight">
+        {player.team !== undefined ? <TeamBadge team={player.team} /> : null}
+        <span className="min-w-0 truncate">{player.nickname}</span>
+        {isSelf ? <span className="shrink-0 text-[var(--gold)]">★</span> : null}
         {player.connected ? <PingBadge ping={player.ping} playerId={player.id} /> : null}
       </div>
 
