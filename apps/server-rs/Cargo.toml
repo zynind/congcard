@@ -26,8 +26,8 @@ unicode-properties = { version = "0.1", default-features = false, features = ["g
 
 [profile.release]
 opt-level = 3
-lto = "fat"
-codegen-units = 1
+lto = "thin"
+codegen-units = 4
 strip = true
 
 # Tests play hundreds of whole rounds.

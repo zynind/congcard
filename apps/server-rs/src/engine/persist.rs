@@ -667,10 +667,10 @@ mod tests {
     fn roundtrip_preserves_playing_room_and_resumes_on_reconnect() {
         let mut game = Game::new("ABC234".to_owned(), Settings::merge(Input::default()), false);
         game.now = 1_000_000;
-        game.add_player(Id::new("a"), "Ava".into(), Avatar::Sun, None).unwrap();
-        game.add_player(Id::new("b"), "Ben".into(), Avatar::Moon, None).unwrap();
-        game.set_ready(Id::new("b"), true).unwrap();
-        game.start_round().unwrap();
+        game.add_player(Id::new("a"), "Ava".into(), Avatar::Sun, None).ok().unwrap();
+        game.add_player(Id::new("b"), "Ben".into(), Avatar::Moon, None).ok().unwrap();
+        game.set_ready(Id::new("b"), true).ok().unwrap();
+        game.start_round().ok().unwrap();
         settle_for_save(&mut game);
         assert_eq!(game.phase, Phase::Playing);
         let hand_a = game.players[0].hand.clone();
@@ -694,12 +694,12 @@ mod tests {
 
         // Players auto-reconnect with their resume tokens and the match resumes cleanly.
         assert_eq!(
-            restored_game.add_player(Id::new("a2"), "Ava".into(), Avatar::Sun, Some(token_a.as_str())).unwrap(),
+            restored_game.add_player(Id::new("a2"), "Ava".into(), Avatar::Sun, Some(token_a.as_str())).ok().unwrap(),
             Role::Player
         );
         assert!(restored_game.paused);
         assert_eq!(
-            restored_game.add_player(Id::new("b2"), "Ben".into(), Avatar::Moon, Some(token_b.as_str())).unwrap(),
+            restored_game.add_player(Id::new("b2"), "Ben".into(), Avatar::Moon, Some(token_b.as_str())).ok().unwrap(),
             Role::Player
         );
         assert!(!restored_game.paused);
