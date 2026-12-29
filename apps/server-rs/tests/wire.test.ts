@@ -1318,6 +1318,9 @@ describe("handover", () => {
       await until(() => host.sees(guest)?.ready, "the guest is ready");
       host.send("game.start");
       await until(() => host.snapshot.phase === "playing" && guest.snapshot.phase === "playing", "playing starts", 10_000);
+      // An opening +2 is still being drawn, and the server finishes that before it saves.
+      const hands = () => [host, guest].map((player) => player.snapshot.self!.hand.length);
+      if (host.snapshot.discardTop?.value === "draw2") await until(() => hands().includes(9), "the opening +2 is drawn");
 
       const find = (url: string) => fetch(`${url}/rooms/${room.code}`);
       if (overlap) {

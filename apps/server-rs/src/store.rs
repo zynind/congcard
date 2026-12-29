@@ -132,7 +132,8 @@ fn parse_redis_url(raw: &str) -> io::Result<RedisEndpoint> {
         None => (None, None),
     };
     let (host_port, db) = match host_and_path.split_once('/') {
-        Some((addr, path)) => (addr, (!path.is_empty()).then(|| path.to_owned())),
+        // Redis numbers its databases. Some hosts put a name here, as in the addresses of other databases.
+        Some((addr, path)) => (addr, path.parse::<u32>().is_ok().then(|| path.to_owned())),
         None => (host_and_path, None),
     };
     let (host, port) = match host_port.rsplit_once(':') {
@@ -236,6 +237,8 @@ mod tests {
         assert_eq!(full.user.as_deref(), Some("default"));
         assert_eq!(full.password.as_deref(), Some("secret"));
         assert_eq!(full.db.as_deref(), Some("2"));
+
+        assert_eq!(parse_redis_url("redis://user:pw@redis:6379/app").unwrap().db, None);
 
         let pass_only = parse_redis_url("redis://:pw@cache.internal").unwrap();
         assert_eq!(pass_only.host, "cache.internal");
