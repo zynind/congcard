@@ -1,3 +1,5 @@
+//! Raises the limit of open files and starts the server.
+
 use congcard::config::Config;
 use congcard::server::Server;
 use std::process::ExitCode;

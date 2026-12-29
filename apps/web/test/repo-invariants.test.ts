@@ -219,4 +219,68 @@ describe("executable repository invariants (replacing prose rules)", () => {
     }
     expect(rawClocks).toEqual([]);
   });
+
+  it("mounts a room once per code and loads the parts of a running game with gamePart()", () => {
+    // Another key, or a second place that mounts it, would leave the room in the middle of a game.
+    const mounts = webSourceFiles.flatMap((file) => [...readFileSync(file, "utf8").matchAll(/<RoomClient\b[^>]*>/g)].map((match) => match[0]));
+    expect(mounts).toEqual(["<RoomClient key={code} code={code} />"]);
+
+    // A bare dynamic() is neither preloaded in the lobby nor reloaded after a release has removed its file.
+    const roomClient = readFileSync(join(SRC_ROOT, "components", "RoomClient.tsx"), "utf8");
+    expect(roomClient.match(/\bdynamic\(/g)).toHaveLength(1);
+    const parts = [...roomClient.matchAll(/= gamePart\(\(\) => import\("\.\/(\w+)"\)/g)].map((match) => match[1]!);
+    expect(parts.length).toBeGreaterThan(5);
+    // Everything else loads with the lobby. Add a component here only if the lobby or the bare board shows it.
+    const withTheLobby = [
+      "AnimationProvider",
+      "AudioControls",
+      "Avatar",
+      "AvatarGrid",
+      "CardView",
+      "ChallengeModal",
+      "ColorPicker",
+      "GraphicsToggle",
+      "HandSwapPanel",
+      "LagMonitor",
+      "LanguageToggle",
+      "ModeDeck",
+      "MusicLayer",
+      "NewReleaseNotice",
+      "NotifyToggle",
+      "PingBadge",
+      "ProfileDialog",
+      "ReactionMenu",
+      "RoundChat",
+      "TableScene",
+      "TeamBadge",
+      "ToolsMenu",
+      "TurnAlertLayer",
+      "TurnBanner",
+      "UnoButton"
+    ];
+    const imported = [...roomClient.matchAll(/^import (?!type\b)[^;]*? from "\.\/(\w+)";/gm)].map((match) => match[1]!);
+    expect(
+      imported.filter((name) => !withTheLobby.includes(name)),
+      "a part that only a running game shows must be loaded with gamePart(() => import(...)) in RoomClient.tsx"
+    ).toEqual([]);
+  });
+
+  it("lets endless animations change only opacity and transform", () => {
+    const css = walkFiles(join(SRC_ROOT, "styles"), [".css"]).map((file) => readFileSync(file, "utf8")).join("\n");
+    const frames = new Map(
+      [...css.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g)].map((match) => [
+        match[1]!,
+        [...match[2]!.matchAll(/([\w-]+)\s*:/g)].map((property) => property[1]!)
+      ])
+    );
+    const endless = [...css.matchAll(/animation(?:-name)?:([^;]*\binfinite\b[^;]*);/g)].flatMap((match) => match[1]!.split(/[\s,]+/).filter((word) => frames.has(word)));
+    expect(endless.length).toBeGreaterThan(5);
+    const repainting = endless.flatMap((name) => frames.get(name)!.filter((property) => !["opacity", "transform"].includes(property)).map((property) => `${name}: ${property}`));
+    expect(repainting).toEqual([]);
+  });
+
+  it("creates audio contexts only in lib/audio.ts, which waits for a gesture", () => {
+    const users = webSourceFiles.filter((file) => /new (?:window\.)?(?:webkit)?AudioContext\b|new AudioContextClass/i.test(readFileSync(file, "utf8")));
+    expect(users.map((file) => relative(SRC_ROOT, file).replace(/\\/g, "/")).filter((file) => file !== "lib/audio.ts")).toEqual([]);
+  });
 });

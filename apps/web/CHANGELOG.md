@@ -11,6 +11,7 @@ The protocol changed. Release the backend and the frontend together.
 - 0-7 mode, deflect rule, and 2v2 teams in the lobby, board, rules, cards, and round results.
 - Quick reactions shown next to a player's seat.
 - Lazily loaded 3D table with stacked piles, flying cards, and landing chips, plus a flat fallback.
+- A lost connection is taken up again by itself, also after the server was replaced. The table stays visible, and a button reconnects by hand when it takes too long.
 
 ### Changed
 
@@ -45,6 +46,7 @@ The protocol changed. Release the backend and the frontend together.
 - The table could freeze for seconds at a time in Safari. The page background is now a small tile, the avatars no longer use masks, and the timer ring is painted apart from its seat.
 - One and Catch could sit under the table tools or wait for an animation, which cost Safari players the penalty.
 - The 3D table no longer turns flat at a steady 30 frames per second, the cap of Safari in Low Power Mode.
+- Indonesian texts that were still English, such as the messages of a paused and a resumed game.
 - Garbled trophy symbol in the Last Stand results.
 - The turn banner no longer covers an effect that is still resolving, and an unseen announcement no longer plays again on the next turn.
 - The jump-in shortcut stays off while a challenge is open.

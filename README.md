@@ -92,4 +92,4 @@ bun run build:server
 bun run test:server:wire
 ```
 
-[Panduan deployment](DEPLOYMENT.md) menjelaskan penggunaan Railway, Vercel, dan Cloudflare Tunnel.
+[Panduan deployment](DEPLOYMENT.md) menjelaskan server, situs, Redis untuk mempertahankan ruang saat server diperbarui, dan Cloudflare Tunnel.

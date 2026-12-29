@@ -1,10 +1,12 @@
-# Deployment Guide (Monorepo)
+# Deployment Guide
 
-## Railway Backend (`apps/server-rs`)
+## Backend (`apps/server-rs`)
 
-1. In the settings of the Railway service, set Root Directory to `apps/server-rs`. Railway then builds the `Dockerfile` in it.
+The production site runs on Hive. Railway and other hosts that build a `Dockerfile` work the same way.
+
+1. In the settings of the service, set the root directory to `apps/server-rs`. The host then builds the `Dockerfile` in it.
 2. Leave the custom build and start commands empty. The image has no shell and starts the server itself.
-3. Set the health check path to `/healthz` and use a single replica, because rooms are stored in memory.
+3. Set the health check path to `/healthz` and use a single replica, because every room lives in one process.
 4. Set the variables below and deploy.
 5. Open `/healthz` (should return `{"ok":true,...}`) and play a round from the frontend.
 
@@ -13,22 +15,17 @@ Environment variables:
 ```bash
 NODE_ENV=production
 PORT=2567
-CORS_ORIGINS=https://your-vercel-domain.vercel.app
-MAX_ROOMS=100
-TURN_TIMEOUT_DEFAULT=30
-RECONNECT_GRACE_SEC=60
-LOG_LEVEL=info
-RANDOMIZE_FLIP_PAIRS=1
-# Optional: preserve active rooms across redeploys (choose one)
+CORS_ORIGINS=https://your-site.example
 REDIS_URL=redis://...
-# STATE_FILE=/data/rooms.bin
 ```
+
+The [server README](apps/server-rs/README.md#environment) lists the others. On Hive, create a Redis 7 database in the same environment and set `REDIS_URL` to `${{service.redis.DATABASE_URL}}`.
 
 Without `REDIS_URL` or `STATE_FILE`, active rooms end on every deploy.
 
-### Zero-Disruption Redeploys (Seamless Reconnect)
+### Rooms outlive a deploy
 
-When either `REDIS_URL` (recommended — e.g. a Redis 7 database on Hive / private network) or `STATE_FILE` (a writable persistent volume path such as `/data/rooms.bin`, to which every server adds its id) is set:
+When either `REDIS_URL` (recommended) or `STATE_FILE` (a writable persistent volume path such as `/data/rooms.bin`, to which every server adds its id) is set:
 
 1. While it runs, the server saves its rooms every second when they have changed, and shows that it is alive. On `SIGTERM` it also finishes running animations, saves once more, and closes WebSockets with code `4001`.
 2. Connected web clients keep the table visible, show `reconnecting`, and retry automatically using their saved `resumeToken`.
@@ -38,15 +35,6 @@ After a kill or a crash the last second is lost, and so is a move whose animatio
 
 Note: `apps/server-rs/Dockerfile` runs as UID `65532` (`nonroot`). Using `REDIS_URL` avoids filesystem volume permission issues. Redis must be 6.2 or newer and reachable with `redis://` (no TLS). Give every environment its own database (`redis://.../1`), otherwise they take each other's rooms.
 
-### Coming from the TypeScript server
-
-The variables, the port, and the health check stay the same, and the frontend needs no change. Do this once:
-
-- Railway: follow steps 1 and 2. Until then new builds fail, because the old build has no Rust, and the last deployment keeps running.
-- Your own PC: install Rust and move `apps/server/.env` to `apps/server-rs/.env`. Without that file the server only accepts `http://localhost:3000`.
-
-To roll back, redeploy the last TypeScript deployment in Railway, or check out an older commit on your PC. The last commit that has the TypeScript server is `bbc5c05`.
-
 ## Frontend (`apps/web`)
 
 The build is a folder of plain files, `apps/web/out`. No Next.js server runs in production.
@@ -54,8 +42,8 @@ The build is a folder of plain files, `apps/web/out`. No Next.js server runs in 
 Set these variables for the build. They become part of the files, so a change needs a new build:
 
 ```bash
-NEXT_PUBLIC_API_BASE_URL=https://your-railway-domain.up.railway.app
-NEXT_PUBLIC_GAME_SERVER_URL=wss://your-railway-domain.up.railway.app
+NEXT_PUBLIC_API_BASE_URL=https://your-server.example
+NEXT_PUBLIC_GAME_SERVER_URL=wss://your-server.example
 ```
 
 ### With the server in this repository
@@ -73,8 +61,8 @@ bun run start:web
 
 ```bash
 docker build -f apps/web/Dockerfile -t congcard-web \
-  --build-arg NEXT_PUBLIC_API_BASE_URL=https://your-railway-domain.up.railway.app \
-  --build-arg NEXT_PUBLIC_GAME_SERVER_URL=wss://your-railway-domain.up.railway.app .
+  --build-arg NEXT_PUBLIC_API_BASE_URL=https://your-server.example \
+  --build-arg NEXT_PUBLIC_GAME_SERVER_URL=wss://your-server.example .
 docker run -p 3000:3000 congcard-web
 ```
 
@@ -105,16 +93,12 @@ Configure `apps/server-rs/.env` with your exact Vercel origin (no trailing slash
 
 ```bash
 NODE_ENV=production
-PORT=2567
 CORS_ORIGINS=https://your-vercel-domain.vercel.app
-MAX_ROOMS=100
-TURN_TIMEOUT_DEFAULT=30
-RECONNECT_GRACE_SEC=60
-LOG_LEVEL=info
-RANDOMIZE_FLIP_PAIRS=1
+# Keeps rooms when the server restarts.
+STATE_FILE=rooms.bin
 ```
 
-Build and start the server from the repository root (requires a stable Rust toolchain from [rustup.rs](https://rustup.rs)):
+Build and start the server from the repository root (requires a stable Rust toolchain from [rustup.rs](https://rustup.rs); on Windows, use WSL):
 
 ```bash
 bun run build:server
@@ -143,4 +127,4 @@ NEXT_PUBLIC_API_BASE_URL=https://api.yourdomain.com
 NEXT_PUBLIC_GAME_SERVER_URL=wss://api.yourdomain.com
 ```
 
-Verify connectivity by opening `https://api.yourdomain.com/healthz` (should return `{"ok":true,...}`). Keep the PC awake while rooms are active because rooms are stored in memory.
+Verify connectivity by opening `https://api.yourdomain.com/healthz` (should return `{"ok":true,...}`). Keep the PC awake while people play.

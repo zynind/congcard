@@ -1,12 +1,6 @@
-# CongCard Frontend v1.1.1
+# CongCard Frontend
 
 Next.js frontend for CongCard, a private-room multiplayer card game supporting Standard, 0-7, Flip, and Chaos modes.
-
-## Runtime
-
-- Bun 1.5+
-- Next.js 16.5.3
-- React 19.3
 
 ## Local Development
 
@@ -28,12 +22,7 @@ NEXT_PUBLIC_API_BASE_URL=http://localhost:2567
 NEXT_PUBLIC_GAME_SERVER_URL=ws://localhost:2567
 ```
 
-For Vercel, set these values to the Railway backend URL:
-
-```bash
-NEXT_PUBLIC_API_BASE_URL=https://your-railway-domain.up.railway.app
-NEXT_PUBLIC_GAME_SERVER_URL=wss://your-railway-domain.up.railway.app
-```
+In production, set them to the address of the backend, with `https://` and `wss://`.
 
 ## Checks
 
@@ -79,10 +68,8 @@ bunx playwright test -c playwright.perf.config.ts -g frames  # cost of one frame
 bunx playwright test -c playwright.perf.config.ts -g profile # CPU profile by file and function
 ```
 
-They need a production build and a running backend. Animations that run without end may only change `opacity` and `transform`: a single endless `box-shadow` or `background-position` repaints the page in every frame. `idle` lists every running animation with the properties it changes.
+They need a production build and a running backend. `idle` lists every running animation with the properties it changes.
 
 ## Production
 
 `bun run build` writes a static site to `out/` and `bun run start` serves it; see the [deployment guide](../../DEPLOYMENT.md#frontend-appsweb). Configure the backend HTTP and WebSocket URLs from `.env.example` before the build. Rooms are intentionally private and require a six-character room code.
-
-Current limitation: rooms are stored in memory on the backend.

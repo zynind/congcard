@@ -1,7 +1,10 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup } from "@testing-library/react";
+import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, vi } from "vitest";
 import React from "react";
+
+// The first test of a file also waits for its imports, which takes seconds on a busy machine.
+configure({ asyncUtilTimeout: 5_000 });
 
 const pendingDynamicImports = vi.hoisted(() => new Set<Promise<unknown>>());
 

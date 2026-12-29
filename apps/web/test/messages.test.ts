@@ -31,4 +31,11 @@ describe("message files", () => {
       expect(placeholders(indonesian.get(key) ?? ""), key).toEqual(placeholders(message));
     }
   });
+
+  it("have no English words that Indonesian texts translate elsewhere", () => {
+    const english = /\b(?:room|lobby|paused|resumed|away|offline|shortcut|drawn|value|special|the|is|was|until|players?|cards?(?! ?s\b))\b/i;
+    const names = /Batch Cards/g;
+    const left = [...indonesian].filter(([, message]) => english.test(message.replace(/\{\w+/g, "").replace(names, "")));
+    expect(left).toEqual([]);
+  });
 });

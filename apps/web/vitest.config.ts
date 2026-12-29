@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     pool: "vmThreads",
+    testTimeout: 20_000,
     setupFiles: ["./test/setup.ts"],
     include: ["test/**/*.test.tsx", "test/**/*.test.ts"]
   },

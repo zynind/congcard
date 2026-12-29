@@ -2,11 +2,11 @@
 
 The authoritative game server of CongCard. It speaks the Colyseus 0.18 wire protocol, so the web client talks to it with the normal `@colyseus/sdk`.
 
-One process, one thread, one event loop (`mio`). Rooms live in memory and end with the process.
+One process, one thread, one event loop (`mio`). Rooms live in memory. With `REDIS_URL` or `STATE_FILE` they are also saved every second, and the next process goes on with them; see [DEPLOYMENT.md](../../DEPLOYMENT.md#rooms-outlive-a-deploy).
 
 ## Commands
 
-Run from the repository root. Building needs a current stable Rust toolchain; the connection tests and the benchmark also need Bun and `bun install`.
+Run from the repository root. Building needs a current stable Rust toolchain and a Unix system (WSL on Windows); the connection tests and the benchmark also need Bun and `bun install`.
 
 ```bash
 bun run dev:server         # debug build on port 2567; restart it after a change
@@ -17,8 +17,6 @@ bun run test:server:wire   # connections, HTTP and protocol; needs the release b
 ```
 
 `dev:server` and `start:server` read `apps/server-rs/.env`. Copy `.env.example` to start.
-
-[AGENTS.md](AGENTS.md) has the rules for changes and how the tests are written.
 
 ## Container image
 
@@ -45,27 +43,16 @@ A variable of the process wins over a `.env` file in the working directory. The 
 | `RECONNECT_GRACE_SEC` | `60` | 0 to 600 seconds |
 | `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent` |
 | `RANDOMIZE_FLIP_PAIRS` | `0` | `0`, `1`; always on in production |
+| `REDIS_URL` | none | `redis://user:password@host:port/number`, Redis 6.2 or newer, no TLS; wins over `STATE_FILE` |
+| `STATE_FILE` | none | a path in a folder that can be written |
 
 ## Source files
 
-- `src/main.rs`: raises the limit of open files and starts the server.
-- `src/config.rs`: environment variables.
-- `src/server.rs`: the event loop; accepts connections, routes requests, wakes rooms.
-- `src/store.rs`: saves rooms in Redis or a file while the games go on, and takes over those of a server that has ended.
-- `src/net.rs`: open connections and the bytes that wait for them.
-- `src/http.rs`: the HTTP/1.1 the server needs.
-- `src/ws.rs`: WebSocket frames and the Colyseus messages inside them.
-- `src/room.rs`: one table; who is connected, what they may send, what they get to see.
-- `src/actions.rs`: turns client messages into moves of the game.
-- `src/wire.rs`: MessagePack and JSON, limited to what the protocol uses.
-- `src/frame.rs`: snapshots and deltas for each client.
-- `src/settings.rs`: room settings.
-- `src/types.rs`, `src/cards.rs`: ids, colors, cards and decks.
-- `src/chat.rs`: names and chat text.
-- `src/rng.rs`: randomness from the operating system, or from a seed in tests.
-- `src/engine/`: the rules. `mod.rs` holds `Game`, which every change goes through; the other files are `lobby`, `deal`, `play`, `draw`, `one` (One and Catch), `chaos`, `swap` (0-7), `finish` (end of a round) and `auto` (timers, bots, absent players).
+Every file starts with a line that says what it does. The event loop is `src/server.rs`, one table is `src/room.rs`.
 
-The engine never reads a clock. The caller sets `now` before each action.
+`src/engine/` has the rules. `mod.rs` holds `Game`, which every change goes through; the other files are `lobby`, `deal`, `play`, `draw`, `one` (One and Catch), `chaos`, `swap` (0-7), `finish` (end of a round) and `auto` (timers, bots, absent players).
+
+The caller sets `now` before each action.
 
 ## Tests
 
@@ -78,7 +65,7 @@ The engine never reads a clock. The caller sets `now` before each action.
 
 - Matchmaking offers `joinById` and `reconnect`, which is all the web client uses. `create`, `joinOrCreate` and `join` answer with status 520, because `create` would bypass `MAX_ROOMS`.
 - Room requests that expect a reply (`room.request` in the SDK, unused by the web client) and binary messages close the connection with code 4002.
-- On SIGTERM clients are closed with code 4001.
+- On SIGTERM clients are closed with code 4001. When a host kills the server instead, they see a lost connection.
 - A crash inside one room closes that room only.
 - A change of the system clock does not cut connections or end the time to reconnect, and game deadlines do not jump with it.
 

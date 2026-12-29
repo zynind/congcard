@@ -21,7 +21,7 @@ function assetVersion(): string {
 
 const nextConfig: NextConfig = {
   env: { ASSET_VERSION: assetVersion() },
-  // AGENTS.md is written by hand; `next dev` would add its own sections on every start.
+  // Without this, `next dev` writes an AGENTS.md. The rules of this repository are tests in test/.
   agentRules: false,
   experimental: {
     agentUpgrade: false,
